@@ -5,7 +5,6 @@
 //! touched.
 
 use std::collections::BTreeSet;
-use std::io::Write;
 use std::path::{Path, PathBuf};
 
 const MARKERS: [&str; 2] = ["al-localrunner:", "al.localrunner:"];
@@ -202,7 +201,10 @@ fn one(
     let all = services(&text);
     if old.is_empty() {
         return match all.iter().any(|s| s.tagged) {
-            true => vec![format!("compose {shown}: images are already {}", inputs.new)],
+            true => vec![format!(
+                "compose {shown}: images are already {}",
+                inputs.new
+            )],
             false => vec![format!(
                 "warn  compose {shown}: no al-localrunner image tag found, nothing to update"
             )],
@@ -224,7 +226,11 @@ fn one(
     let mut lines = vec![format!(
         "compose {shown}: image tag {was} -> {}; recreates: {}",
         inputs.new,
-        if now.is_empty() { "none".into() } else { now.join(", ") }
+        if now.is_empty() {
+            "none".into()
+        } else {
+            now.join(", ")
+        }
     )];
     if !later.is_empty() {
         lines.push(format!(

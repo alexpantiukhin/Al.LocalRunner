@@ -41,11 +41,7 @@ impl Docker for Calls {
     }
 }
 
-fn console<'a>(
-    input: &'a mut &[u8],
-    out: &'a mut Vec<u8>,
-    terminal: bool,
-) -> Console<'a> {
+fn console<'a>(input: &'a mut &[u8], out: &'a mut Vec<u8>, terminal: bool) -> Console<'a> {
     Console {
         terminal,
         input,
@@ -71,7 +67,10 @@ fn only_the_localrunner_image_tags_are_replaced() {
     assert_eq!(text.matches("al-localrunner:0.14.0").count(), 1);
     assert_eq!(text.matches("al.localrunner:0.14.0").count(), 2);
     assert!(text.contains("postgres:16") && text.contains("name: al-localrunner\n"));
-    assert!(text.contains("al-localrunner:\n"), "a volume name is not a tag");
+    assert!(
+        text.contains("al-localrunner:\n"),
+        "a volume name is not a tag"
+    );
     let (again, none) = retag(&text, "0.14.0");
     assert_eq!(again, text);
     assert!(none.is_empty());
@@ -127,7 +126,10 @@ fn an_idle_runner_is_recreated_and_a_busy_one_is_named_with_the_command() {
         lines.contains("linux-heavy") && lines.contains("up -d --build"),
         "{lines}"
     );
-    assert!(lines.contains("broker"), "the broker waits for the busy runner: {lines}");
+    assert!(
+        lines.contains("broker"),
+        "the broker waits for the busy runner: {lines}"
+    );
 }
 
 #[test]
@@ -150,7 +152,10 @@ fn dry_run_lists_the_plan_and_changes_nothing() {
     )
     .join("\n");
     assert!(lines.contains("0.12.0 -> 0.14.0"), "{lines}");
-    assert!(lines.contains("broker") && lines.contains("linux-heavy"), "{lines}");
+    assert!(
+        lines.contains("broker") && lines.contains("linux-heavy"),
+        "{lines}"
+    );
     assert_eq!(std::fs::read_to_string(&path).unwrap(), COMPOSE);
     assert!(calls.0.lock().unwrap().is_empty());
 }
@@ -176,13 +181,19 @@ fn without_yes_and_a_terminal_nothing_is_changed_and_the_command_is_printed() {
     .join("\n");
     assert_eq!(std::fs::read_to_string(&path).unwrap(), COMPOSE);
     assert!(calls.0.lock().unwrap().is_empty());
-    assert!(lines.contains("docker compose -f") && lines.contains("0.14.0"), "{lines}");
+    assert!(
+        lines.contains("docker compose -f") && lines.contains("0.14.0"),
+        "{lines}"
+    );
 }
 
 #[test]
 fn a_file_already_on_the_new_version_or_without_a_tag_is_left_alone() {
     let (_a, current) = file("compose_current", &COMPOSE.replace("0.12.0", "0.14.0"));
-    let (_b, plain) = file("compose_plain", "services:\n  db:\n    image: postgres:16\n");
+    let (_b, plain) = file(
+        "compose_plain",
+        "services:\n  db:\n    image: postgres:16\n",
+    );
     let calls = Calls::default();
     let none = busy(&[]);
     let inputs = Inputs {

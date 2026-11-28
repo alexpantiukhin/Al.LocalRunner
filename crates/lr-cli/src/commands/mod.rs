@@ -30,8 +30,8 @@ pub mod snapshot_cmd;
 pub mod timefmt;
 pub mod up_cmd;
 pub mod upgrade_cmd;
-pub mod upgrade_fetch;
 pub mod upgrade_compose;
+pub mod upgrade_fetch;
 pub mod upgrade_jobs;
 pub mod upgrade_pool;
 pub mod variant_check;
@@ -1058,17 +1058,16 @@ pub async fn run(cli: Cli) -> i32 {
                     println!("{line}");
                 }
                 if !compose.is_empty() {
-                    let busy: std::collections::BTreeSet<String> =
-                        upgrade_jobs::activity(&layout)
-                            .await
-                            .running_jobs
-                            .iter()
-                            .filter_map(|j| j.runner.clone())
-                            .flat_map(|r| {
-                                let bare = r.rsplit(':').next().map(str::to_string);
-                                [Some(r), bare].into_iter().flatten()
-                            })
-                            .collect();
+                    let busy: std::collections::BTreeSet<String> = upgrade_jobs::activity(&layout)
+                        .await
+                        .running_jobs
+                        .iter()
+                        .filter_map(|j| j.runner.clone())
+                        .flat_map(|r| {
+                            let bare = r.rsplit(':').next().map(str::to_string);
+                            [Some(r), bare].into_iter().flatten()
+                        })
+                        .collect();
                     let inputs = upgrade_compose::Inputs {
                         new: env!("CARGO_PKG_VERSION"),
                         yes,

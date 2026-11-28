@@ -666,7 +666,10 @@ fn replace_binary_replaces_a_file_that_a_process_is_executing() {
     });
     running.kill().unwrap();
     running.wait().unwrap();
-    assert!(busy.is_err(), "a plain copy over the running file is refused");
+    assert!(
+        busy.is_err(),
+        "a plain copy over the running file is refused"
+    );
     replaced.unwrap();
     assert_eq!(text(&to), "new");
 }

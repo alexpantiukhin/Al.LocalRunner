@@ -687,11 +687,12 @@ impl Job<'_> {
                 return seen
                     .into_iter()
                     .map(|(n, back)| match back {
-                        Reconnected::No => match super::upgrade_pool::runner_refusal(self.layout, &n)
-                        {
-                            Some(why) => (n, Reconnected::Refused(why)),
-                            None => (n, Reconnected::No),
-                        },
+                        Reconnected::No => {
+                            match super::upgrade_pool::runner_refusal(self.layout, &n) {
+                                Some(why) => (n, Reconnected::Refused(why)),
+                                None => (n, Reconnected::No),
+                            }
+                        }
                         other => (n, other),
                     })
                     .collect();

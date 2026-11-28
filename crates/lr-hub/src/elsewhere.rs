@@ -33,7 +33,12 @@ impl Engine {
             .filter_map(|(n, l)| l.out.clone().map(|o| (n.clone(), o)))
             .collect();
         let wait = Duration::from_secs(self.policy.brokers.query_timeout_s);
-        let (s, tx, job, from) = (self.s.clone(), self.tx.clone(), job.clone(), from.to_string());
+        let (s, tx, job, from) = (
+            self.s.clone(),
+            self.tx.clone(),
+            job.clone(),
+            from.to_string(),
+        );
         tokio::spawn(async move {
             let mut found = None;
             for (name, out) in others {
@@ -46,7 +51,8 @@ impl Engine {
                         client: None,
                     },
                 });
-                let sent = lr_abstractions::Frame::json(&call).is_ok_and(|f| out.try_send(f).is_ok());
+                let sent =
+                    lr_abstractions::Frame::json(&call).is_ok_and(|f| out.try_send(f).is_ok());
                 let answer = if sent {
                     tokio::select! {
                         biased;
