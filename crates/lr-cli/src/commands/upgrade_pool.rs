@@ -102,10 +102,15 @@ pub fn reconnected(now: &[PoolRunner], name: &str, new: &str) -> Reconnected {
 }
 
 fn describe(r: &PoolRunner) -> String {
-    let machine = r.machine.as_deref().unwrap_or("unknown machine");
     let version = r.version.as_deref().unwrap_or("unknown");
     let online = if r.online { "" } else { ", offline" };
-    format!("  {} on {machine}: version {version}{online}", r.name)
+    match r.machine.as_deref() {
+        Some(machine) => format!("  {} on {machine}: version {version}{online}", r.name),
+        None => format!(
+            "  {}: version {version}{online} (joined from another machine), run `localrunner upgrade` there",
+            r.name
+        ),
+    }
 }
 
 /// The plan's lines about the other runners: who they are and that this command leaves them
@@ -121,6 +126,13 @@ pub fn plan_lines(pool: &[PoolRunner], new: &str) -> Vec<String> {
     out
 }
 
+/// Why the version this binary is refuses to start runner `name` of `layout`, with the way out;
+/// `None` when it is not refused (spec 3.12).
+pub fn runner_refusal(layout: &Layout, name: &str) -> Option<String> {
+    crate::doctor::same_user_verdict(layout, crate::doctor::runner_allows_same_user(layout, name))
+        .err()
+}
+
 /// Whether a runner that `upgrade` restarted came back to its broker on the new version.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Reconnected {
@@ -128,6 +140,8 @@ pub enum Reconnected {
     Yes,
     /// It did not come back within the wait.
     No,
+    /// It did not come back, and the new version refuses to start it, for this reason.
+    Refused(String),
     /// It is online, but on this other version.
     OtherVersion(String),
 }
@@ -150,6 +164,10 @@ pub fn report_lines(
                 "{name}: did not reconnect within {} s after the restart; check it: localrunner doctor",
                 RECONNECT_WITHIN.as_secs()
             )),
+            Reconnected::Refused(why) => Some(format!(
+                "{name}: did not reconnect within {} s after the restart: {why}",
+                RECONNECT_WITHIN.as_secs()
+            )),
             Reconnected::OtherVersion(v) => Some(format!(
                 "{name}: reconnected on version {v}, not {}; check which binary it runs: localrunner doctor",
                 new.text
@@ -161,26 +179,26 @@ pub fn report_lines(
         .iter()
         .filter(|r| !restarted.iter().any(|(n, _)| is_own(r, n)))
     {
-        let machine = r.machine.as_deref().unwrap_or("its machine");
+        let place = match r.machine.as_deref() {
+            Some(machine) => format!("{} on {machine}", r.name),
+            None => format!("{} (joined from another machine)", r.name),
+        };
         let current = r.version.as_deref() == Some(new.text.as_str());
         if current {
             continue;
         }
         if r.kind == Kind::Container {
             out.push(format!(
-                "{} on {machine}: not updated: runs in a container, manual step (replace its image)",
-                r.name
+                "{place}: not updated: runs in a container, manual step (replace its image or run `localrunner upgrade --compose FILE` there)"
             ));
         } else if !r.online {
             out.push(format!(
-                "{} on {machine}: not updated: offline; run `localrunner upgrade` there when it is back",
-                r.name
+                "{place}: not updated: offline; run `localrunner upgrade` there when it is back"
             ));
         } else {
             let was = r.version.as_deref().unwrap_or("an unknown version");
             out.push(format!(
-                "{} on {machine}: still on {was}; run `localrunner upgrade` there",
-                r.name
+                "{place}: still on {was}; run `localrunner upgrade` there"
             ));
         }
     }

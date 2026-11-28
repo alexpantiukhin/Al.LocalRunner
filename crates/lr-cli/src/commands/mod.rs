@@ -30,6 +30,7 @@ pub mod snapshot_cmd;
 pub mod timefmt;
 pub mod up_cmd;
 pub mod upgrade_cmd;
+pub mod upgrade_compose;
 pub mod upgrade_fetch;
 pub mod upgrade_jobs;
 pub mod upgrade_pool;
@@ -1041,6 +1042,8 @@ pub async fn run(cli: Cli) -> i32 {
         } => setup::install(&layout, dir, role, allow_elevated, dry_run),
         Command::Upgrade(a) => {
             let (dry_run, relay, yes) = (a.dry_run, upgrade_cmd::is_relay(&a), a.yes);
+            let bin_dir = a.dir.clone();
+            let compose = a.compose.clone();
             let code = upgrade_cmd::upgrade(&layout, a).await;
             if code.is_ok() && !relay {
                 let mut stdio = confirm::Stdio::new();
@@ -1053,6 +1056,32 @@ pub async fn run(cli: Cli) -> i32 {
                     &mut console,
                 ) {
                     println!("{line}");
+                }
+                if !compose.is_empty() {
+                    let busy: std::collections::BTreeSet<String> = upgrade_jobs::activity(&layout)
+                        .await
+                        .running_jobs
+                        .iter()
+                        .filter_map(|j| j.runner.clone())
+                        .flat_map(|r| {
+                            let bare = r.rsplit(':').next().map(str::to_string);
+                            [Some(r), bare].into_iter().flatten()
+                        })
+                        .collect();
+                    let inputs = upgrade_compose::Inputs {
+                        new: env!("CARGO_PKG_VERSION"),
+                        yes,
+                        dry_run,
+                        busy: &busy,
+                    };
+                    for line in upgrade_compose::offer(
+                        &compose,
+                        &inputs,
+                        &upgrade_compose::OsDocker,
+                        &mut console,
+                    ) {
+                        println!("{line}");
+                    }
                 }
             }
             let offered =
@@ -1073,8 +1102,12 @@ pub async fn run(cli: Cli) -> i32 {
                 let os = crate::os_service::Os::current();
                 let read = upgrade_cmd::installed_version(&crate::os_service::service_binary(os))
                     .map(|v| v.text);
-                let command =
-                    service_cmd::elevated_command(os, &std::env::current_exe().unwrap_or_default());
+                let installed = bin_dir
+                    .map_or_else(setup::default_bin_dir, Ok)
+                    .map(|d| d.join(setup::binary_name()))
+                    .or_else(|_| std::env::current_exe())
+                    .unwrap_or_default();
+                let command = service_cmd::elevated_command(os, &installed);
                 if let Some(line) = upgrade_cmd::service_warning(
                     read.as_deref(),
                     env!("CARGO_PKG_VERSION"),

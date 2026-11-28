@@ -3,8 +3,8 @@ use crate::caps::WireCapabilities;
 use crate::common::{Ack, Bye, Hello, Join, Joined, ProtocolError, Resume, Welcome};
 use crate::frame::message;
 use crate::job::{
-    check_chunk, Accepted, CancelAck, CancelOutcome, Chunk, HubCancel, JobResult, Order, OrderSpec,
-    Rejected, Returned, StartedNotice, StepResult, Withdraw, CHUNK_TEXT_LIMIT,
+    check_chunk, Accepted, CancelAck, CancelOutcome, Chunk, HubCancel, JobResult, NotWaiting,
+    Order, OrderSpec, Rejected, Returned, StartedNotice, StepResult, Withdraw, CHUNK_TEXT_LIMIT,
 };
 use crate::seq::{final_result, seq_from_one, Direction, Sequenced};
 use lr_core::{JobId, Zone};
@@ -153,6 +153,8 @@ pub enum BrokerToHub {
     CancelAck(CancelAck),
     /// An accepted order that did not start is given back.
     Returned(Returned),
+    /// The answer to a `withdraw` of an order that is not queued here and not running.
+    NotWaiting(NotWaiting),
     /// Answer to a read request.
     ReadReply(ReadAnswer),
     /// A piece of a followed log.
@@ -210,6 +212,7 @@ message!(
         "job_result",
         "cancel_ack",
         "returned",
+        "not_waiting",
         "read_reply",
         "log_chunk",
         "event",

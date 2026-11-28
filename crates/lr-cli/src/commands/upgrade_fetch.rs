@@ -37,6 +37,9 @@ pub fn relaunch_args(layout: &Layout, args: &UpgradeArgs) -> Vec<String> {
             out.push(flag.to_string());
         }
     }
+    for file in &args.compose {
+        out.extend(["--compose".to_string(), file.display().to_string()]);
+    }
     if let Some(limit) = args.wait_timeout {
         out.extend([
             "--wait-timeout".to_string(),

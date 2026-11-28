@@ -65,15 +65,44 @@ async fn an_order_that_is_already_assigned_stays_and_is_not_returned() {
     }
 }
 
+async fn not_waiting(hub: &mut Conn) -> NotWaiting {
+    loop {
+        if let BrokerToHub::NotWaiting(n) = hub.hub().await {
+            return n;
+        }
+    }
+}
+
 #[tokio::test]
-async fn a_withdraw_of_an_unknown_job_is_ignored() {
+async fn a_withdraw_of_an_unknown_job_is_answered_that_it_is_not_waiting() {
     let h = Harness::start("");
     let _r = h.local_runner("alex", "lr1", linux()).await;
     let mut hub = h.local_hub("alex").await;
     hub.until_runner("local:lr1", true).await;
     hub.send(&withdraw("ghost")).await;
+    let n = not_waiting(&mut hub).await;
+    assert_eq!((n.job.0.as_str(), n.state), ("ghost", None));
     hub.send(&order("j1", req(512, 1, 60))).await;
     hub.accepted().await;
+}
+
+#[tokio::test]
+async fn a_second_withdraw_of_a_returned_order_is_answered_that_it_is_not_waiting() {
+    let h = Harness::start("");
+    let mut r = h.local_runner("alex", "lr1", linux()).await;
+    let mut hub = h.local_hub("alex").await;
+    hub.until_runner("local:lr1", true).await;
+    hub.send(&order("j1", req(512, 1, 60))).await;
+    hub.accepted().await;
+    assert_eq!(r.assign().await.job.0, "j1");
+    hub.send(&order("j2", req(512, 1, 60))).await;
+    hub.accepted().await;
+    hub.send(&withdraw("j2")).await;
+    returned(&mut hub).await;
+    hub.send(&withdraw("j2")).await;
+    let n = not_waiting(&mut hub).await;
+    assert_eq!(n.job.0, "j2");
+    assert_eq!(n.state, Some(lr_core::JobState::Cancelled));
 }
 
 #[tokio::test]

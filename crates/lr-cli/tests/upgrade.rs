@@ -647,6 +647,33 @@ fn replace_binary_restores_the_old_file_when_the_copy_fails() {
     assert!(!dir.path().join("localrunner.old").exists());
 }
 
+#[cfg(target_os = "linux")]
+#[test]
+fn replace_binary_replaces_a_file_that_a_process_is_executing() {
+    use lr_cli::os_service::OsSystem;
+    let dir = TempDir::new("replace_busy");
+    let (from, to) = (dir.path().join("new"), dir.path().join("localrunner"));
+    put(&from, "new");
+    std::fs::copy("/bin/sleep", &to).unwrap();
+    let mut running = std::process::Command::new(&to).arg("30").spawn().unwrap();
+    let busy = OsSystem.apply(&Action::Copy {
+        from: from.clone(),
+        to: to.clone(),
+    });
+    let replaced = OsSystem.apply(&Action::ReplaceBinary {
+        from,
+        to: to.clone(),
+    });
+    running.kill().unwrap();
+    running.wait().unwrap();
+    assert!(
+        busy.is_err(),
+        "a plain copy over the running file is refused"
+    );
+    replaced.unwrap();
+    assert_eq!(text(&to), "new");
+}
+
 #[test]
 fn replace_binary_installs_when_nothing_is_there_yet() {
     use lr_cli::os_service::OsSystem;
@@ -717,6 +744,27 @@ fn plan_lines_list_other_machines_with_versions_and_say_they_are_not_touched() {
     );
     assert!(all.contains("old") && all.contains("unknown"), "{all}");
     assert!(plan_lines(&[], "0.1.1").is_empty());
+}
+
+#[test]
+fn a_runner_that_joined_from_another_machine_is_not_called_an_unknown_machine() {
+    let joined = PoolRunner {
+        name: "dock".into(),
+        machine: None,
+        version: Some("0.12.0".into()),
+        online: true,
+        kind: Kind::Unknown,
+    };
+    let planned = plan_lines(std::slice::from_ref(&joined), "0.14.0").join("\n");
+    assert!(
+        planned.contains(
+            "dock: version 0.12.0 (joined from another machine), run `localrunner upgrade` there"
+        ),
+        "{planned}"
+    );
+    let reported = report_lines(&[joined], &[], &v("0.14.0 (protocol 2.0)"), false).join("\n");
+    assert!(!reported.contains("unknown machine"), "{reported}");
+    assert!(reported.contains("joined"), "{reported}");
 }
 
 #[test]
@@ -888,6 +936,25 @@ fn report_lines_name_a_restarted_runner_that_did_not_reconnect() {
     let all = lines.join("\n");
     assert!(all.contains("r1: did not reconnect within 20 s"), "{all}");
     assert!(!all.contains("r2") && !all.contains("protocol"), "{all}");
+}
+
+#[test]
+fn report_lines_give_the_reason_a_restarted_runner_was_refused() {
+    let new = v("0.1.1 (protocol 1.0)");
+    let lines = report_lines(
+        &[],
+        &[(
+            "r1".to_string(),
+            Reconnected::Refused("the runner refuses to start: same OS user".into()),
+        )],
+        &new,
+        false,
+    );
+    let all = lines.join("\n");
+    assert!(
+        all.contains("r1: did not reconnect within 20 s after the restart: the runner refuses to start: same OS user"),
+        "{all}"
+    );
 }
 
 #[test]

@@ -200,7 +200,7 @@ impl Engine {
         match msg {
             HubToBroker::Order(o) => self.order(conn, &client, o).await,
             HubToBroker::Cancel(c) => self.cancel(conn, &client, c).await,
-            HubToBroker::Withdraw(w) => self.withdraw(&client, w).await,
+            HubToBroker::Withdraw(w) => self.withdraw(conn, &client, w).await,
             HubToBroker::Resume(r) => self.resume(conn, &client, r).await,
             HubToBroker::Ack(a) => {
                 let _ = self.store.ack_results(&client.key, &a.job, a.seq).await;

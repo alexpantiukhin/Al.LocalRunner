@@ -73,6 +73,20 @@ class VersionOnly(unittest.TestCase):
         tag = [l.replace("al-localrunner:0.8.0", "other:0.9.0") for l in COMPOSE]
         self.assertFalse(check({"install/compose.yaml": (COMPOSE, tag)}))
 
+    def test_release_notes_next_to_the_version_lines(self):
+        notes = ".github/release-notes.md"
+        files = {
+            "crates/lr-core/Cargo.toml": (CRATE, CRATE_NEW),
+            "Cargo.lock": (LOCK, LOCK_NEW),
+            notes: (["**Fixed:** a"], ["**Fixed:** b", "**Added:** c"]),
+        }
+        self.assertTrue(check(files))
+        self.assertFalse(check({notes: files[notes]}))
+        files["crates/lr-core/Cargo.toml"] = (CRATE, CRATE_NEW + ['edition = "2021"'])
+        self.assertFalse(check(files))
+        statuses = {"crates/lr-core/Cargo.toml": "M", "Cargo.lock": "M", notes: "A"}
+        self.assertFalse(v.is_version_only(statuses, lambda s, p: None, MANIFESTS))
+
     def test_a_file_outside_the_list(self):
         self.assertFalse(
             check(

@@ -4,4 +4,8 @@
 
 **Fixed:** an order the hub places again at the broker that returned it (`moved`) runs as a new run with its own result stream, and the hub closes an order as lost when the same `seq gap` repeats three times, instead of reconnecting forever (#203).
 
+**Added:** `upgrade --compose FILE` sets the image tags of Docker runners in a compose file and recreates the services that have no running job; `upgrade` warns before it stops anything that a runner will be refused by the new version, and the summary names the reason.
+
+**Fixed:** `broker update-service` on Linux and macOS replaces the service binary instead of overwriting it (no more "Text file busy"); a broker answers `not_waiting` to a withdraw of an order it no longer holds, and the hub closes such an order instead of asking every minute; a release tag off `main` is refused at once; `.github/release-notes.md` no longer turns a version-bump pull request into a full CI run.
+
 **Changed:** the `ci-docs` profile asks for the `cargo` tag, the skills and both READMEs describe the above.

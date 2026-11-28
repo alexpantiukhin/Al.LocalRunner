@@ -116,6 +116,12 @@ pub(crate) enum Event {
         from: String,
         target: Option<String>,
     },
+    OrderElsewhere {
+        job: JobId,
+        gen: u64,
+        from: String,
+        found: Option<crate::elsewhere::Found>,
+    },
     Tick,
     Shutdown,
 }
@@ -411,6 +417,12 @@ impl Engine {
                 from,
                 target,
             } => self.on_move_target(&job, gen, &from, target).await,
+            Event::OrderElsewhere {
+                job,
+                gen,
+                from,
+                found,
+            } => self.on_order_elsewhere(&job, gen, &from, found).await,
             Event::Tick => self.on_tick().await,
             Event::Shutdown => return false,
         }

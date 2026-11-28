@@ -3,8 +3,8 @@ use lr_abstractions::{Frame, Listener, Peer, PeerAccess, Transport};
 use lr_core::{Endpoint, JobId, JobState, MachineRef, Timestamp, Zone};
 use lr_proto::{
     decode, Accepted, BrokerToHub, CapabilitiesReply, Chunk, HubCancel, HubToBroker, JobResult,
-    Order, ProtocolError, ReasonCode, Rejected, Returned, RunnerCaps, StartedNotice, Welcome,
-    WireCapabilities, PROTOCOL_VERSION,
+    NotWaiting, Order, ProtocolError, ReasonCode, Rejected, Returned, RunnerCaps, StartedNotice,
+    Welcome, WireCapabilities, PROTOCOL_VERSION,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex};
@@ -20,6 +20,7 @@ pub enum OnOrder {
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum OnWithdraw {
     Return,
+    NotWaiting,
     Ignore,
 }
 
@@ -262,6 +263,13 @@ impl FakeBroker {
                         detail: Some("given back".into()),
                     });
                     Self::reply(&t, &back).await;
+                }
+                HubToBroker::Withdraw(w) if script.on_withdraw == OnWithdraw::NotWaiting => {
+                    let none = BrokerToHub::NotWaiting(NotWaiting {
+                        job: w.job,
+                        state: Some(JobState::Cancelled),
+                    });
+                    Self::reply(&t, &none).await;
                 }
                 HubToBroker::Cancel(c) => {
                     let ack = BrokerToHub::Ack(lr_proto::Ack {
