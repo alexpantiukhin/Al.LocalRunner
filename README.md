@@ -81,6 +81,7 @@ Restart the agent session, then ask in plain words:
 | "set up localrunner in this repository" | `repo-setup` | interviews, writes the profiles file and `temp/` in `.gitignore` after you confirm each diff, checks it with `profile check` |
 | "show the queue" | `status-runner` | queue, jobs, runners, history, dashboard |
 | "stop the runners", "turn autostart on" | `down-runner`, `autostart-runner` | stop the roles, switch autostart |
+| "remove a runner", "uninstall localrunner" | `remove-runner` | removes a runner or a client from the broker and revokes its key, or uninstalls the machine (`--purge` only on your explicit word) |
 
 The skills never raise rights on their own and never print join codes or tokens. Until the first regular release exists, use a pre-release or a source build (see below). Scopes, removal and Codex limits: [Plugin details](#plugin-details).
 
