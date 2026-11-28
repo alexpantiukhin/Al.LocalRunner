@@ -179,26 +179,26 @@ pub fn report_lines(
         .iter()
         .filter(|r| !restarted.iter().any(|(n, _)| is_own(r, n)))
     {
-        let machine = r.machine.as_deref().unwrap_or("another machine");
+        let place = match r.machine.as_deref() {
+            Some(machine) => format!("{} on {machine}", r.name),
+            None => format!("{} (joined from another machine)", r.name),
+        };
         let current = r.version.as_deref() == Some(new.text.as_str());
         if current {
             continue;
         }
         if r.kind == Kind::Container {
             out.push(format!(
-                "{} on {machine}: not updated: runs in a container, manual step (replace its image)",
-                r.name
+                "{place}: not updated: runs in a container, manual step (replace its image or run `localrunner upgrade --compose FILE` there)"
             ));
         } else if !r.online {
             out.push(format!(
-                "{} on {machine}: not updated: offline; run `localrunner upgrade` there when it is back",
-                r.name
+                "{place}: not updated: offline; run `localrunner upgrade` there when it is back"
             ));
         } else {
             let was = r.version.as_deref().unwrap_or("an unknown version");
             out.push(format!(
-                "{} on {machine}: still on {was}; run `localrunner upgrade` there",
-                r.name
+                "{place}: still on {was}; run `localrunner upgrade` there"
             ));
         }
     }
