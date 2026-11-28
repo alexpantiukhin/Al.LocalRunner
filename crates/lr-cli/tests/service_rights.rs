@@ -754,7 +754,7 @@ struct CopyFails(Mutex<Vec<String>>);
 impl System for CopyFails {
     fn apply(&self, action: &Action) -> Result<(), String> {
         self.0.lock().unwrap().push(action.to_string());
-        if matches!(action, Action::Copy { .. }) {
+        if matches!(action, Action::Copy { .. } | Action::ReplaceBinary { .. }) {
             Err("Text file busy".into())
         } else {
             Ok(())

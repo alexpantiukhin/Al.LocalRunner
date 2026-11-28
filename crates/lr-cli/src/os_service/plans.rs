@@ -255,31 +255,45 @@ pub fn install_service(i: &ServiceInputs) -> Vec<Action> {
 }
 
 /// `broker update-service`: stops the registered service, replaces its own copy of the binary
-/// with `exe` and starts it again; the registration, the state and the keys stay.
+/// with `exe` and starts it again; the registration, the state and the keys stay. On Linux and
+/// macOS the service binary may still be running at the moment it stops, so it is replaced
+/// ([`Action::ReplaceBinary`]) rather than overwritten in place, which `ETXTBSY` refuses.
 pub fn update_service(os: Os, exe: &Path, binary: &Path) -> Vec<Action> {
     let name = service_name(os);
-    let copy = Action::Copy {
-        from: exe.to_path_buf(),
-        to: binary.to_path_buf(),
-    };
     match os {
-        Os::Windows => vec![
-            Action::run("net", &["stop", name]).tolerating(Tolerate::Anything),
-            copy,
-            Action::run("sc.exe", &["start", name]).tolerating(Tolerate::Codes(vec![1056])),
-        ],
-        Os::Linux => vec![
-            Action::run("systemctl", &["stop", &format!("{name}.service")])
-                .tolerating(Tolerate::Anything),
-            copy,
-            Action::run("systemctl", &["start", &format!("{name}.service")]),
-        ],
+        Os::Windows => {
+            let copy = Action::Copy {
+                from: exe.to_path_buf(),
+                to: binary.to_path_buf(),
+            };
+            vec![
+                Action::run("net", &["stop", name]).tolerating(Tolerate::Anything),
+                copy,
+                Action::run("sc.exe", &["start", name]).tolerating(Tolerate::Codes(vec![1056])),
+            ]
+        }
+        Os::Linux => {
+            let replace = Action::ReplaceBinary {
+                from: exe.to_path_buf(),
+                to: binary.to_path_buf(),
+            };
+            vec![
+                Action::run("systemctl", &["stop", &format!("{name}.service")])
+                    .tolerating(Tolerate::Anything),
+                replace,
+                Action::run("systemctl", &["start", &format!("{name}.service")]),
+            ]
+        }
         Os::MacOs => {
+            let replace = Action::ReplaceBinary {
+                from: exe.to_path_buf(),
+                to: binary.to_path_buf(),
+            };
             let plist = format!("/Library/LaunchDaemons/{name}.plist");
             vec![
                 Action::run("launchctl", &["bootout", &format!("system/{name}")])
                     .tolerating(Tolerate::Anything),
-                copy,
+                replace,
                 Action::run("launchctl", &["bootstrap", "system", &plist]),
             ]
         }

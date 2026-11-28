@@ -514,16 +514,40 @@ fn updating_the_service_stops_it_copies_the_binary_and_starts_it_without_touchin
         );
         let text: Vec<String> = plan.iter().map(|a| a.to_string()).collect();
         assert_eq!(plan.len(), 3, "{text:?}");
-        assert!(
-            matches!(&plan[1], Action::Copy { from, to }
-                if from == Path::new("/new/localrunner") && to == Path::new("/svc/localrunner")),
-            "{text:?}"
-        );
+        let replaces = |from: &Path, to: &Path| {
+            from == Path::new("/new/localrunner") && to == Path::new("/svc/localrunner")
+        };
+        let replaces_binary = match os {
+            Os::Windows => matches!(&plan[1], Action::Copy { from, to } if replaces(from, to)),
+            Os::Linux | Os::MacOs => {
+                matches!(&plan[1], Action::ReplaceBinary { from, to } if replaces(from, to))
+            }
+        };
+        assert!(replaces_binary, "{text:?}");
         let all = text.join(
             "
 ",
         );
         assert!(!all.contains("create") && !all.contains("delete"), "{all}");
+    }
+}
+
+#[test]
+fn updating_the_service_replaces_the_binary_instead_of_overwriting_it_on_linux_and_macos() {
+    use lr_cli::os_service::plans::update_service;
+    for os in [Os::Linux, Os::MacOs] {
+        let plan = update_service(
+            os,
+            Path::new("/new/localrunner"),
+            Path::new("/svc/localrunner"),
+        );
+        let text: Vec<String> = plan.iter().map(|a| a.to_string()).collect();
+        assert!(
+            matches!(&plan[1], Action::ReplaceBinary { from, to }
+                if from == Path::new("/new/localrunner") && to == Path::new("/svc/localrunner")),
+            "{os:?}: update-service must replace the running binary instead of \
+             overwriting it in place (Text file busy): {text:?}"
+        );
     }
 }
 
