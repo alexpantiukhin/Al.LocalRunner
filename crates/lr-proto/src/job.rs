@@ -417,6 +417,19 @@ pub struct StartedNotice {
     pub started_at: Timestamp,
 }
 
+/// The broker's answer to a `Withdraw` of an order it does not queue any more and that is not
+/// running: it is gone from the queue (given back, finished, cancelled) or was never here. Not
+/// sequenced, sent once per `Withdraw`; an order that is running gets no answer, `Started`
+/// follows. A hub of an earlier minor version skips it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NotWaiting {
+    /// The job.
+    pub job: JobId,
+    /// The state the broker has recorded for it; absent when it has no record.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub state: Option<lr_core::JobState>,
+}
+
 /// The broker gives back an accepted order that has not started, with the cause.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Returned {

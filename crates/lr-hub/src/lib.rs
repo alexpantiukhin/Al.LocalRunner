@@ -9,6 +9,7 @@ mod client;
 mod decide;
 mod deps;
 mod duplicate;
+mod elsewhere;
 mod engine;
 mod handles;
 mod inbound;

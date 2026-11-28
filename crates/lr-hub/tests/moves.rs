@@ -158,6 +158,46 @@ async fn an_order_that_stays_is_asked_again_only_after_the_pause() {
 }
 
 #[tokio::test]
+async fn an_order_the_broker_no_longer_holds_is_closed_as_lost_and_not_asked_again() {
+    let mut rig = Rig::new();
+    rig.join("far").await;
+    rig.join("lan-a").await;
+    let far = rig.broker(
+        "far",
+        Zone::Remote,
+        Script::linux(Zone::Remote).start_now(false),
+    );
+    let lan = rig.broker(
+        "lan-a",
+        Zone::Lan,
+        Script::linux(Zone::Lan)
+            .start_now(false)
+            .on_withdraw(OnWithdraw::NotWaiting),
+    );
+    rig.start();
+    wait_connected(&[&far, &lan]).await;
+    let cli = rig.cli().await;
+    let job = cli.submit(submit("remote", Some("linux"))).await;
+    until(&lan, "order placed", || lan.orders().len() == 1).await;
+    settle().await;
+    far.set(|s| s.start_now = Some(true));
+    rig.step(16).await;
+    until(&lan, "asked back", || lan.withdraws() == 1).await;
+    rig.step(10).await;
+    cli.send(CliRequest::Wait { job: job.clone() }).await;
+    match cli.reply().await {
+        CliReply::Exit { state, reason, .. } => {
+            assert_eq!(state, lr_core::JobState::Lost);
+            assert_eq!(reason, Some(ReasonCode::BrokerUnavailable));
+        }
+        other => panic!("{other:?}"),
+    }
+    rig.step(120).await;
+    assert_eq!(lan.withdraws(), 1, "a closed order is not asked for again");
+    assert!(far.orders().is_empty());
+}
+
+#[tokio::test]
 async fn an_order_limited_to_the_local_zone_is_never_asked_back() {
     let mut rig = Rig::new();
     let local = rig.local_broker(Script::local_runner().start_now(false));
