@@ -915,6 +915,25 @@ fn report_lines_name_a_restarted_runner_that_did_not_reconnect() {
 }
 
 #[test]
+fn report_lines_give_the_reason_a_restarted_runner_was_refused() {
+    let new = v("0.1.1 (protocol 1.0)");
+    let lines = report_lines(
+        &[],
+        &[(
+            "r1".to_string(),
+            Reconnected::Refused("the runner refuses to start: same OS user".into()),
+        )],
+        &new,
+        false,
+    );
+    let all = lines.join("\n");
+    assert!(
+        all.contains("r1: did not reconnect within 20 s after the restart: the runner refuses to start: same OS user"),
+        "{all}"
+    );
+}
+
+#[test]
 fn the_runners_of_this_installation_are_not_part_of_the_pool() {
     use lr_cli::commands::upgrade_pool::rows;
     let info = |name: &str, machine: &str, version: &str| {

@@ -121,6 +121,13 @@ pub fn plan_lines(pool: &[PoolRunner], new: &str) -> Vec<String> {
     out
 }
 
+/// Why the version this binary is refuses to start runner `name` of `layout`, with the way out;
+/// `None` when it is not refused (spec 3.12).
+pub fn runner_refusal(layout: &Layout, name: &str) -> Option<String> {
+    crate::doctor::same_user_verdict(layout, crate::doctor::runner_allows_same_user(layout, name))
+        .err()
+}
+
 /// Whether a runner that `upgrade` restarted came back to its broker on the new version.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Reconnected {
@@ -128,6 +135,8 @@ pub enum Reconnected {
     Yes,
     /// It did not come back within the wait.
     No,
+    /// It did not come back, and the new version refuses to start it, for this reason.
+    Refused(String),
     /// It is online, but on this other version.
     OtherVersion(String),
 }
@@ -148,6 +157,10 @@ pub fn report_lines(
             Reconnected::Yes => None,
             Reconnected::No => Some(format!(
                 "{name}: did not reconnect within {} s after the restart; check it: localrunner doctor",
+                RECONNECT_WITHIN.as_secs()
+            )),
+            Reconnected::Refused(why) => Some(format!(
+                "{name}: did not reconnect within {} s after the restart: {why}",
                 RECONNECT_WITHIN.as_secs()
             )),
             Reconnected::OtherVersion(v) => Some(format!(

@@ -493,6 +493,14 @@ pub fn broker_to_hub() -> Vec<BrokerToHub> {
             code: ReasonCode::RunnerRemoved,
             detail: Some("runner removed".into()),
         }),
+        BrokerToHub::NotWaiting(NotWaiting {
+            job: job(1),
+            state: Some(lr_core::JobState::Cancelled),
+        }),
+        BrokerToHub::NotWaiting(NotWaiting {
+            job: job(2),
+            state: None,
+        }),
         BrokerToHub::ReadReply(ReadAnswer {
             req: 9,
             reply: ReadReply::Subscribed { sub: 1 },

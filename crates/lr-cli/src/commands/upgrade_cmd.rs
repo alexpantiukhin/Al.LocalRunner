@@ -565,6 +565,19 @@ impl Job<'_> {
         for line in plan_lines(self.pool, &self.new.text) {
             println!("{line}");
         }
+        for name in self
+            .running
+            .runners
+            .iter()
+            .filter(|n| !services.contains(*n))
+        {
+            if let Some(why) = super::upgrade_pool::runner_refusal(self.layout, name) {
+                println!(
+                    "warning: runner {name}: version {} will not start it: {why}",
+                    self.new.text
+                );
+            }
+        }
         match stop.is_empty() {
             true => println!("no role of this installation runs"),
             false => println!(
@@ -671,7 +684,17 @@ impl Job<'_> {
                 || seen.iter().all(|(_, back)| *back == Reconnected::Yes)
                 || tokio::time::Instant::now() >= until
             {
-                return seen;
+                return seen
+                    .into_iter()
+                    .map(|(n, back)| match back {
+                        Reconnected::No => match super::upgrade_pool::runner_refusal(self.layout, &n)
+                        {
+                            Some(why) => (n, Reconnected::Refused(why)),
+                            None => (n, Reconnected::No),
+                        },
+                        other => (n, other),
+                    })
+                    .collect();
             }
             tokio::time::sleep(RECONNECT_POLL).await;
         }
