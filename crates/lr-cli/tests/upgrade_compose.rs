@@ -104,7 +104,7 @@ fn an_idle_runner_is_recreated_and_a_busy_one_is_named_with_the_command() {
     };
     let (mut input, mut out) = (&b""[..], Vec::new());
     let lines = offer(
-        &[path.clone()],
+        std::slice::from_ref(&path),
         &inputs,
         &calls,
         &mut console(&mut input, &mut out, false),
@@ -145,7 +145,7 @@ fn dry_run_lists_the_plan_and_changes_nothing() {
     };
     let (mut input, mut out) = (&b""[..], Vec::new());
     let lines = offer(
-        &[path.clone()],
+        std::slice::from_ref(&path),
         &inputs,
         &calls,
         &mut console(&mut input, &mut out, false),
@@ -173,7 +173,7 @@ fn without_yes_and_a_terminal_nothing_is_changed_and_the_command_is_printed() {
     };
     let (mut input, mut out) = (&b""[..], Vec::new());
     let lines = offer(
-        &[path.clone()],
+        std::slice::from_ref(&path),
         &inputs,
         &calls,
         &mut console(&mut input, &mut out, false),
