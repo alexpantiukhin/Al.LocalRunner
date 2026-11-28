@@ -1,11 +1,7 @@
-**Added:** `localrunner runner cache clean [NAME] [--older-than DAYS] [--dry-run]` frees the named caches of a running runner; `runners` shows why a runner below its `[accept] min_free_disk_mb` takes no orders and `doctor` warns before the disk is full.
+**Added:** `localrunner restart <runners> [--wait-timeout T]` drains the named runners, waits for their jobs and starts the same runners again.
 
-**Added:** `upgrade` finds outdated `localrunner` plugins in Claude Code and Codex and offers to update them through the agent CLI, each in its own scope; it warns about the service update and its exit code reflects a failed update.
+**Changed:** `down --wait` no longer gives up while a runner drains its job: a limit applies only with `--wait-timeout`, and when it passes the command names the order that holds each runner. An order that waits for a runner in drain is shown as `draining`, not `offline`.
 
-**Added:** `wait` prints the reason an order waits and one line per change to standard error; a step that exits with code 127 gets a hint (list the program in `programs` of the profile) in the output of `wait` and `run` and in `explain`.
+**Fixed:** an order the hub places again at the broker that returned it (`moved`) runs as a new run with its own result stream, and the hub closes an order as lost when the same `seq gap` repeats three times, instead of reconnecting forever (#203).
 
-**Fixed:** roles that `upgrade` starts again through a systemd unit or a launchd agent no longer stay in drain (a runner on a VPS did not come back after `upgrade`).
-
-**Fixed:** `doctor` and `secret list` check `env:` secrets against the environment of the running runner process (names only), else its unit, else the shell, and the text says which; the false `not set in the runner process` warning is gone.
-
-**Changed:** the skills and both READMEs describe the above. Flaky `dashboard_live` test waits for the running state.
+**Changed:** the `ci-docs` profile asks for the `cargo` tag, the skills and both READMEs describe the above.
