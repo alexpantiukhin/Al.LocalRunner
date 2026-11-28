@@ -11,7 +11,22 @@ env:
   LR_RELEASE_KEYS: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJuy6/QUZNtaQ5Zq26RMxU6aEEO0UoEE8B8Fud5jL8kg al-localrunner-release"
 
 jobs:
+  on-main:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: The tagged commit is on main
+        run: |
+          git fetch --no-tags origin main
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" FETCH_HEAD; then
+            echo "tag $GITHUB_REF_NAME points to $GITHUB_SHA, which is not on main: merge the release pull request first, then tag the merge commit"
+            exit 1
+          fi
+
   build:
+    needs: on-main
     strategy:
       fail-fast: true
       matrix:
@@ -62,6 +77,7 @@ jobs:
           if-no-files-found: error
 
   image:
+    needs: on-main
     strategy:
       matrix:
         include:

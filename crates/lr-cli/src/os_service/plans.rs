@@ -255,13 +255,16 @@ pub fn install_service(i: &ServiceInputs) -> Vec<Action> {
 }
 
 /// `broker update-service`: stops the registered service, replaces its own copy of the binary
-/// with `exe` and starts it again; the registration, the state and the keys stay.
+/// with `exe` and starts it again (on Linux and macOS the old file is renamed away first, so a
+/// binary that is still mapped never makes the copy fail with "Text file busy"); the registration, the state and the keys stay.
 pub fn update_service(os: Os, exe: &Path, binary: &Path) -> Vec<Action> {
     let name = service_name(os);
+    let (from, to) = (exe.to_path_buf(), binary.to_path_buf());
     let copy = Action::Copy {
-        from: exe.to_path_buf(),
-        to: binary.to_path_buf(),
+        from: from.clone(),
+        to: to.clone(),
     };
+    let replace = Action::ReplaceBinary { from, to };
     match os {
         Os::Windows => vec![
             Action::run("net", &["stop", name]).tolerating(Tolerate::Anything),
@@ -271,7 +274,7 @@ pub fn update_service(os: Os, exe: &Path, binary: &Path) -> Vec<Action> {
         Os::Linux => vec![
             Action::run("systemctl", &["stop", &format!("{name}.service")])
                 .tolerating(Tolerate::Anything),
-            copy,
+            replace,
             Action::run("systemctl", &["start", &format!("{name}.service")]),
         ],
         Os::MacOs => {
@@ -279,7 +282,7 @@ pub fn update_service(os: Os, exe: &Path, binary: &Path) -> Vec<Action> {
             vec![
                 Action::run("launchctl", &["bootout", &format!("system/{name}")])
                     .tolerating(Tolerate::Anything),
-                copy,
+                replace,
                 Action::run("launchctl", &["bootstrap", "system", &plist]),
             ]
         }

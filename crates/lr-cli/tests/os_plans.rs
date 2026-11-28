@@ -514,11 +514,14 @@ fn updating_the_service_stops_it_copies_the_binary_and_starts_it_without_touchin
         );
         let text: Vec<String> = plan.iter().map(|a| a.to_string()).collect();
         assert_eq!(plan.len(), 3, "{text:?}");
-        assert!(
-            matches!(&plan[1], Action::Copy { from, to }
-                if from == Path::new("/new/localrunner") && to == Path::new("/svc/localrunner")),
-            "{text:?}"
-        );
+        let placed = match (&plan[1], os) {
+            (Action::Copy { from, to }, Os::Windows)
+            | (Action::ReplaceBinary { from, to }, Os::Linux | Os::MacOs) => {
+                from == Path::new("/new/localrunner") && to == Path::new("/svc/localrunner")
+            }
+            _ => false,
+        };
+        assert!(placed, "{os:?}: {text:?}");
         let all = text.join(
             "
 ",

@@ -1041,6 +1041,7 @@ pub async fn run(cli: Cli) -> i32 {
         } => setup::install(&layout, dir, role, allow_elevated, dry_run),
         Command::Upgrade(a) => {
             let (dry_run, relay, yes) = (a.dry_run, upgrade_cmd::is_relay(&a), a.yes);
+            let bin_dir = a.dir.clone();
             let code = upgrade_cmd::upgrade(&layout, a).await;
             if code.is_ok() && !relay {
                 let mut stdio = confirm::Stdio::new();
@@ -1073,8 +1074,12 @@ pub async fn run(cli: Cli) -> i32 {
                 let os = crate::os_service::Os::current();
                 let read = upgrade_cmd::installed_version(&crate::os_service::service_binary(os))
                     .map(|v| v.text);
-                let command =
-                    service_cmd::elevated_command(os, &std::env::current_exe().unwrap_or_default());
+                let installed = bin_dir
+                    .map_or_else(setup::default_bin_dir, Ok)
+                    .map(|d| d.join(setup::binary_name()))
+                    .or_else(|_| std::env::current_exe())
+                    .unwrap_or_default();
+                let command = service_cmd::elevated_command(os, &installed);
                 if let Some(line) = upgrade_cmd::service_warning(
                     read.as_deref(),
                     env!("CARGO_PKG_VERSION"),

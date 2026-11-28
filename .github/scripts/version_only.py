@@ -6,6 +6,7 @@ import sys
 CARGO_TOML = re.compile(r"^crates/[^/]+/Cargo\.toml$")
 CARGO_LOCK = "Cargo.lock"
 COMPOSE = "install/compose.yaml"
+RELEASE_NOTES = ".github/release-notes.md"
 PLUGIN_JSONS = ("plugin/.claude-plugin/plugin.json", "plugin/.codex-plugin/plugin.json")
 
 VERSION_ASSIGN = re.compile(r'^version\s*=\s*"[^"]*"\s*$')
@@ -102,11 +103,15 @@ def is_version_only(statuses, read, manifests):
     if not statuses:
         return False
     crate_tomls = [p for p in statuses if CARGO_TOML.match(p)]
-    allowed = set(crate_tomls) | {CARGO_LOCK, COMPOSE, *PLUGIN_JSONS}
+    allowed = set(crate_tomls) | {CARGO_LOCK, COMPOSE, RELEASE_NOTES, *PLUGIN_JSONS}
     if any(p not in allowed or s != "M" for p, s in statuses.items()):
+        return False
+    if all(p == RELEASE_NOTES for p in statuses):
         return False
     names = None
     for path in statuses:
+        if path == RELEASE_NOTES:
+            continue
         old, new = read("old", path), read("new", path)
         if old is None or new is None:
             return False

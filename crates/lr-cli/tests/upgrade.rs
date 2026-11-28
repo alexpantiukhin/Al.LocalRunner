@@ -647,6 +647,30 @@ fn replace_binary_restores_the_old_file_when_the_copy_fails() {
     assert!(!dir.path().join("localrunner.old").exists());
 }
 
+#[cfg(target_os = "linux")]
+#[test]
+fn replace_binary_replaces_a_file_that_a_process_is_executing() {
+    use lr_cli::os_service::OsSystem;
+    let dir = TempDir::new("replace_busy");
+    let (from, to) = (dir.path().join("new"), dir.path().join("localrunner"));
+    put(&from, "new");
+    std::fs::copy("/bin/sleep", &to).unwrap();
+    let mut running = std::process::Command::new(&to).arg("30").spawn().unwrap();
+    let busy = OsSystem.apply(&Action::Copy {
+        from: from.clone(),
+        to: to.clone(),
+    });
+    let replaced = OsSystem.apply(&Action::ReplaceBinary {
+        from,
+        to: to.clone(),
+    });
+    running.kill().unwrap();
+    running.wait().unwrap();
+    assert!(busy.is_err(), "a plain copy over the running file is refused");
+    replaced.unwrap();
+    assert_eq!(text(&to), "new");
+}
+
 #[test]
 fn replace_binary_installs_when_nothing_is_there_yet() {
     use lr_cli::os_service::OsSystem;
