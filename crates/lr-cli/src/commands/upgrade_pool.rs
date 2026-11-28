@@ -102,10 +102,15 @@ pub fn reconnected(now: &[PoolRunner], name: &str, new: &str) -> Reconnected {
 }
 
 fn describe(r: &PoolRunner) -> String {
-    let machine = r.machine.as_deref().unwrap_or("unknown machine");
     let version = r.version.as_deref().unwrap_or("unknown");
     let online = if r.online { "" } else { ", offline" };
-    format!("  {} on {machine}: version {version}{online}", r.name)
+    match r.machine.as_deref() {
+        Some(machine) => format!("  {} on {machine}: version {version}{online}", r.name),
+        None => format!(
+            "  {}: version {version}{online} (joined from another machine), run `localrunner upgrade` there",
+            r.name
+        ),
+    }
 }
 
 /// The plan's lines about the other runners: who they are and that this command leaves them
@@ -174,7 +179,7 @@ pub fn report_lines(
         .iter()
         .filter(|r| !restarted.iter().any(|(n, _)| is_own(r, n)))
     {
-        let machine = r.machine.as_deref().unwrap_or("its machine");
+        let machine = r.machine.as_deref().unwrap_or("another machine");
         let current = r.version.as_deref() == Some(new.text.as_str());
         if current {
             continue;

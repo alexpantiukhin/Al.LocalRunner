@@ -530,4 +530,8 @@ pub struct UpgradeArgs {
     /// `SHA256SUMS.sig` next to it; nothing is downloaded.
     #[arg(long, value_name = "ARCHIVE")]
     pub offline: Option<PathBuf>,
+    /// A compose file of Docker runners (repeatable): its `localrunner` image tag is set to the
+    /// new version and the services with no running job are recreated.
+    #[arg(long, value_name = "FILE")]
+    pub compose: Vec<PathBuf>,
 }

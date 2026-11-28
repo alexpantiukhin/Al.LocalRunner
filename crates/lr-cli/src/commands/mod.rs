@@ -31,6 +31,7 @@ pub mod timefmt;
 pub mod up_cmd;
 pub mod upgrade_cmd;
 pub mod upgrade_fetch;
+pub mod upgrade_compose;
 pub mod upgrade_jobs;
 pub mod upgrade_pool;
 pub mod variant_check;
@@ -1042,6 +1043,7 @@ pub async fn run(cli: Cli) -> i32 {
         Command::Upgrade(a) => {
             let (dry_run, relay, yes) = (a.dry_run, upgrade_cmd::is_relay(&a), a.yes);
             let bin_dir = a.dir.clone();
+            let compose = a.compose.clone();
             let code = upgrade_cmd::upgrade(&layout, a).await;
             if code.is_ok() && !relay {
                 let mut stdio = confirm::Stdio::new();
@@ -1054,6 +1056,33 @@ pub async fn run(cli: Cli) -> i32 {
                     &mut console,
                 ) {
                     println!("{line}");
+                }
+                if !compose.is_empty() {
+                    let busy: std::collections::BTreeSet<String> =
+                        upgrade_jobs::activity(&layout)
+                            .await
+                            .running_jobs
+                            .iter()
+                            .filter_map(|j| j.runner.clone())
+                            .flat_map(|r| {
+                                let bare = r.rsplit(':').next().map(str::to_string);
+                                [Some(r), bare].into_iter().flatten()
+                            })
+                            .collect();
+                    let inputs = upgrade_compose::Inputs {
+                        new: env!("CARGO_PKG_VERSION"),
+                        yes,
+                        dry_run,
+                        busy: &busy,
+                    };
+                    for line in upgrade_compose::offer(
+                        &compose,
+                        &inputs,
+                        &upgrade_compose::OsDocker,
+                        &mut console,
+                    ) {
+                        println!("{line}");
+                    }
                 }
             }
             let offered =

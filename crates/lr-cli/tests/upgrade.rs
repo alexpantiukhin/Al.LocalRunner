@@ -744,6 +744,27 @@ fn plan_lines_list_other_machines_with_versions_and_say_they_are_not_touched() {
 }
 
 #[test]
+fn a_runner_that_joined_from_another_machine_is_not_called_an_unknown_machine() {
+    let joined = PoolRunner {
+        name: "dock".into(),
+        machine: None,
+        version: Some("0.12.0".into()),
+        online: true,
+        kind: Kind::Unknown,
+    };
+    let planned = plan_lines(std::slice::from_ref(&joined), "0.14.0").join("\n");
+    assert!(
+        planned.contains(
+            "dock: version 0.12.0 (joined from another machine), run `localrunner upgrade` there"
+        ),
+        "{planned}"
+    );
+    let reported = report_lines(&[joined], &[], &v("0.14.0 (protocol 2.0)"), false).join("\n");
+    assert!(!reported.contains("unknown machine"), "{reported}");
+    assert!(reported.contains("joined"), "{reported}");
+}
+
+#[test]
 fn report_lines_name_runners_still_on_another_version() {
     let pool = [
         peer("linux", "ci-1", Some("0.1.0"), true),

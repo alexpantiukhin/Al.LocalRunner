@@ -268,6 +268,7 @@ fn upgrade_args() -> UpgradeArgs {
         wait_timeout: None,
         version: Some("0.3.0".into()),
         offline: None,
+        compose: Vec::new(),
     }
 }
 
