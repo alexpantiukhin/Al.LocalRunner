@@ -395,6 +395,8 @@ pub fn finish_settings(layout: &Layout, cfg: &mut RunnerConfig) -> Vec<String> {
         start: lr_exec::process_start(pid),
     });
     cfg.settings.version = Some(env!("CARGO_PKG_VERSION").to_string());
+    cfg.settings.environment = Some(host::environment());
+    cfg.settings.os = Some(host::os_name());
     cfg.settings.enforcement = Some(
         match lr_exec::enforcement() {
             lr_exec::Enforcement::Os => "os",

@@ -1,3 +1,4 @@
+use lr_proto::RunnerEnvironment;
 use lr_runner::RunnerSettings;
 
 fn parse(extra: &str) -> RunnerSettings {
@@ -123,4 +124,26 @@ fn a_missing_tools_dir_leaves_path_as_written() {
     )
     .unwrap();
     assert_eq!(s.path.as_deref(), Some("/usr/bin"));
+}
+
+#[test]
+fn capabilities_carry_the_environment_the_host_reported() {
+    let mut s = parse("");
+    assert_eq!(s.capabilities(None).environment, None);
+    s.environment = Some(RunnerEnvironment::Container);
+    assert_eq!(
+        s.capabilities(None).environment,
+        Some(RunnerEnvironment::Container)
+    );
+}
+
+#[test]
+fn capabilities_carry_the_os_the_host_reported() {
+    let mut s = parse("");
+    assert_eq!(s.capabilities(None).os, None);
+    s.os = Some("Debian GNU/Linux 12 (bookworm)".to_string());
+    assert_eq!(
+        s.capabilities(None).os.as_deref(),
+        Some("Debian GNU/Linux 12 (bookworm)")
+    );
 }

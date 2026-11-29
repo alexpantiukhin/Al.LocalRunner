@@ -50,6 +50,53 @@ flowchart LR
     R2 -->|state, log, result| B
 ```
 
+```mermaid
+flowchart TB
+    subgraph remote["zone remote: outside the networks of the broker"]
+        subgraph vps["machine vps · broker · Linux"]
+            vpsA["vps-a · idle"]
+            vpsB["vps-b · working"]
+        end
+        subgraph lab["machine lab · broker · Linux"]
+            labA["lab-1 · idle"]
+            subgraph labC["in a container · Linux"]
+                labB["lab-2 · offline"]
+            end
+        end
+        subgraph lan["zone lan: a network of the broker"]
+            subgraph office["machine office-pc · broker · Windows"]
+                officeA["office-a · idle"]
+                subgraph officeC["in a container · Linux"]
+                    officeB["office-b · working"]
+                end
+            end
+            subgraph shared["zone shared: one disk with the client"]
+                subgraph nas["machine nas · broker · Linux"]
+                    nasA["nas-runner · idle"]
+                end
+                subgraph local["zone local: this machine"]
+                    subgraph atlas["machine atlas · hub and broker · Windows"]
+                        atlasA["local-1 · working"]
+                        atlasB["local-2 · idle"]
+                        subgraph atlasC["in a container · Linux"]
+                            atlasD["docker-1 · idle"]
+                            atlasE["docker-2 · working"]
+                        end
+                    end
+                end
+            end
+        end
+    end
+    classDef idle fill:#dff3e6,stroke:#2e9e5b,color:#1d2330
+    classDef working fill:#fde8c8,stroke:#e0902b,color:#1d2330
+    classDef offline fill:#eceff3,stroke:#98a2b3,color:#667085,stroke-dasharray:4 3
+    class vpsA,labA,officeA,nasA,atlasB,atlasD idle
+    class vpsB,officeB,atlasA,atlasE working
+    class labB offline
+```
+
+The dashboard **Nodes** tab draws the same picture live: a machine is a broker, its runners split into those on the machine and those in a container, and the farther a machine is by zone from this one, the farther from the centre it stands. Names and numbers are an example.
+
 For several machines, install the broker first, then join the hub and the runners to it (see [Several machines](#several-machines)).
 
 ## Quick start with an AI agent
@@ -402,6 +449,8 @@ on        = ["passed", "failed", "killed", "cancelled", "timeout"]   # default: 
 The key of a `[programs]` entry is the name of a capability and by default the name of the program. With a `check` and no `path`, the name is not looked up in `[env] path`: the exit code of the check decides, so a key such as `android-emulator` is offered when `emulator -list-avds` succeeds. Without a `check` the name is looked up in `[env] path`; with a `path` the file must exist. A check that fails or takes longer than `check_timeout_s` (default 10) only means that the program is not offered: the runner keeps running, and `doctor`, `runners` and `status` show the program as not found. A capability that has no command to check goes to `tags`.
 
 Runner services (a build daemon, an emulator) are described in `[service.<name>]`: `start`, `ready_check`, `stop`, `ready_timeout_s`, `memory_mb`, `lifetime` (`per_job`, `idle`, `keep`), `idle_timeout_s`, `max_lifetime_s` (mandatory), `reuse`. The format is in section 3.11 of the architecture document.
+
+Each runner reports where it runs (`environment`: `host` or `container`; a container is recognised by the marker file `/.dockerenv` or `/run/.containerenv` on Linux, so a Windows container reads as `host`, and a runner older than this field reports nothing and counts as on the machine). A runner also reports the OS it runs on (`os`: the release name on Linux, else `windows` or `macos`); the Nodes tab shows it, and the free disk, on the machine card. The dashboard Nodes tab uses the environment to put the runner in the "in a container" column; it does not change how orders are routed.
 
 ### Local and joined runners
 

@@ -17,10 +17,10 @@ El.prototype.getAttribute = function (k) { return this.attrs[k] == null ? "" : t
 El.prototype.appendChild = function (c) { this.children.push(c); return c; };
 El.prototype.replaceChildren = function () { this.children = Array.prototype.slice.call(arguments); };
 El.prototype.addEventListener = function (t, f) { (this.listeners[t] = this.listeners[t] || []).push(f); };
-El.prototype.fire = function (t) { var self = this; (this.listeners[t] || []).forEach(function (f) { f({ target: self, preventDefault: function () {} }); }); };
+El.prototype.fire = function (t) { var self = this; (this.listeners[t] || []).forEach(function (f) { f({ target: self, preventDefault: function () {}, stopPropagation: function () {} }); }); };
 El.prototype.text = function () { return this.textContent + this.children.map(function (c) { return c.text ? c.text() : c.textContent; }).join(""); };
 ["focus", "showModal", "close", "remove", "click", "blur"].forEach(function (m) { El.prototype[m] = function () {}; });
-var TABS = ["queue", "history", "stats", "runners", "brokers"];
+var TABS = ["queue", "history", "stats", "runners", "brokers", "nodes"];
 globalThis.document = {
   getElementById: function (id) { return ids[id] || (ids[id] = new El("div", id)); },
   querySelector: function () { return new El("meta"); },
