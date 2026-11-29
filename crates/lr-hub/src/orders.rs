@@ -230,6 +230,8 @@ pub(crate) async fn build(
     for v in &mut variants {
         bind_args(&mut v.steps, &profile.args, &req.args).map_err(|e| invalid(e.to_string()))?;
     }
+    require_flags(&resolved, req)?;
+    let job_timeout_s = resolved.job_timeout_s();
     let mut spec = OrderSpec {
         profile: profile.name.clone(),
         requirements,
@@ -244,8 +246,7 @@ pub(crate) async fn build(
         args: req.args.clone(),
         labels: profile.labels.clone(),
     };
-    require_flags(&resolved, req)?;
-    lower_timeout(&mut spec, resolved.job_timeout_s(), req.timeout_s)?;
+    lower_timeout(&mut spec, job_timeout_s, req.timeout_s)?;
     override_resources(&mut spec, req)?;
     let probe = order_payload(&JobId("probe".into()), &spec);
     if Frame::json(&probe).map_or(true, |f| f.len() > MAX_FRAME_BYTES / 2) {
