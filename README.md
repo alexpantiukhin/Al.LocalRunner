@@ -94,6 +94,7 @@ flowchart TB
     class vpsB,officeB,atlasA,atlasE working
     class labB offline
 ```
+
 The dashboard **Nodes** tab draws the same picture live: a machine is a broker, its runners split into those on the machine and those in a container, and the farther a machine is by zone from this one, the farther from the centre it stands. Names and numbers are an example.
 
 For several machines, install the broker first, then join the hub and the runners to it (see [Several machines](#several-machines)).

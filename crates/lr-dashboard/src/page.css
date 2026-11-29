@@ -91,7 +91,7 @@ dialog::backdrop { background: rgba(0,0,0,.4); }
 .node:hover, .node:focus-visible { border-color: var(--accent); }
 .node.down { opacity: 0.6; border-style: dashed; }
 .node-head { display: flex; align-items: center; gap: 6px; }
-.node-line { color: var(--muted); font-size: 12px; }
+.node-line { color: var(--muted); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .chips { display: inline-flex; gap: 4px; margin-left: auto; }
 .chip { font-size: 11px; padding: 0 6px; border: 1px solid var(--line); border-radius: 9px; color: var(--muted); }
 .cols { display: flex; gap: 8px; margin-top: 6px; }
