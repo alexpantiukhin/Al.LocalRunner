@@ -1089,3 +1089,35 @@ fn a_click_on_a_runner_opens_the_card_of_the_runner_not_of_the_machine() {
         assert!(fields.contains(want), "{want} in {fields}");
     }
 }
+
+#[test]
+fn a_machine_card_gives_the_os_and_the_free_disk_their_own_lines() {
+    let mut v: Value = serde_json::from_str(&nodes_snapshot()).unwrap();
+    v["runners"][0]["runners"][0]["caps"]["os"] = "Debian GNU/Linux 12 (bookworm)".into();
+    v["runners"][0]["runners"][0]["caps"]["disk_mb"] = 112472.into();
+    let scenario = r##"
+  location.hash = "#tab=nodes";
+  handlers.hashchange();
+  out.lines = find($("tab-nodes"), function (n) { return n.className === "node-line"; }).map(function (n) { return n.textContent; });
+"##;
+    let Some(out) = run_snapshot(
+        "{ live: true, logs: {} }",
+        &v.to_string(),
+        scenario,
+        "a_machine_card_lines",
+    ) else {
+        return;
+    };
+    let lines: Vec<&str> = out["lines"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|l| l.as_str().unwrap())
+        .collect();
+    assert!(lines.contains(&"Debian GNU/Linux 12 (bookworm)"), "{lines:?}");
+    assert!(lines.iter().any(|l| l.starts_with("disk free ")), "{lines:?}");
+    assert!(
+        lines.iter().all(|l| !(l.contains("bookworm") && l.contains("disk free"))),
+        "{lines:?}"
+    );
+}
