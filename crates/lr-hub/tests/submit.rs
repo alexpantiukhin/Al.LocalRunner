@@ -394,7 +394,7 @@ async fn mem_and_cpu_flags_replace_profile_resources_for_one_run() {
     let plain = &local.orders()[0].spec;
     assert_eq!(
         (plain.requirements.mem_mb, plain.requirements.cpu),
-        (1024, 0)
+        (1024, 1)
     );
     assert!(plain.overrides.is_empty());
     let spec = &local.orders()[1].spec;

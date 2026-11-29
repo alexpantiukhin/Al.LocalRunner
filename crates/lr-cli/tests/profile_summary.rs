@@ -1,4 +1,4 @@
-use lr_cli::commands::profile_summary::{summarize, summary_lines, verdict};
+use lr_cli::commands::profile_summary::{run_warnings, summarize, summary_lines, verdict};
 use lr_core::parse_profiles;
 
 fn lines(text: &str) -> Vec<String> {
@@ -201,4 +201,19 @@ command = \"sh run.sh\"
     );
     let v = serde_json::to_value(summarize(&parse_profiles(text).unwrap()[0])).unwrap();
     assert_eq!(v["variants"][0]["name"], "linux-remote");
+}
+
+#[test]
+fn a_profile_that_leaves_values_to_the_run_says_which_flags_and_names_the_bound() {
+    let text = "[profile.all]\ncommand = \"cargo test\"\ntimeout_s = 900\nmem_mb = 4096\ncpu = 2\n[profile.one]\ncommand = \"cargo test {t}\"\nfull = \"all\"\n[profile.one.args.t]\n[profile.lone]\ncommand = \"cargo test\"\ntimeout_s = 60\n";
+    let list: Vec<_> = parse_profiles(text).unwrap().iter().map(summarize).collect();
+    let l = summary_lines(&list);
+    assert!(l.contains(&"profile one: no platforms, timeout by the run".to_string()), "{l:?}");
+    assert!(l.contains(&"  the run must bring: --timeout, --mem, --cpu (upper bound: profile all)".to_string()), "{l:?}");
+    assert!(l.contains(&"profile lone: no platforms, timeout 60 s".to_string()));
+    assert!(l.contains(&"  the run must bring: --mem, --cpu".to_string()), "{l:?}");
+    let w = run_warnings(&list);
+    assert_eq!(w.len(), 1, "{w:?}");
+    assert!(w[0].starts_with("profile lone leaves --mem, --cpu to the run"), "{}", w[0]);
+    assert!(list[1].timeout_s.is_none());
 }
