@@ -278,7 +278,9 @@ impl Profile {
         }
         self.steps
             .iter()
-            .try_fold(0u64, |sum, s| (s.timeout_s > 0).then(|| sum.saturating_add(s.timeout_s)))
+            .try_fold(0u64, |sum, s| {
+                (s.timeout_s > 0).then(|| sum.saturating_add(s.timeout_s))
+            })
             .unwrap_or(0)
     }
 

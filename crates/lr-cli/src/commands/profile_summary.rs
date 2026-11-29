@@ -260,9 +260,9 @@ pub fn summary_lines(list: &[ProfileSummary]) -> Vec<String> {
         } else {
             format!(" ({})", p.platforms.join(", "))
         };
-        let timeout = p
-            .timeout_s
-            .map_or("timeout by the run".to_string(), |t| format!("timeout {t} s"));
+        let timeout = p.timeout_s.map_or("timeout by the run".to_string(), |t| {
+            format!("timeout {t} s")
+        });
         out.push(format!(
             "profile {}: {}{platforms}, {timeout}",
             p.name, p.platform_mode
@@ -273,7 +273,10 @@ pub fn summary_lines(list: &[ProfileSummary]) -> Vec<String> {
                 .as_ref()
                 .map(|f| format!(" (upper bound: profile {f})"))
                 .unwrap_or_default();
-            out.push(format!("  the run must bring: {}{bound}", p.run_flags.join(", ")));
+            out.push(format!(
+                "  the run must bring: {}{bound}",
+                p.run_flags.join(", ")
+            ));
         } else if let Some(f) = &p.full {
             out.push(format!("  full run: profile {f}"));
         }
