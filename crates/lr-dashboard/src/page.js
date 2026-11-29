@@ -210,7 +210,8 @@
         el("strong", { text: m.broker }),
         el("span", { cls: "chips" }, m.roles.map(function (r) { return el("span", { cls: "chip", text: r }); }))
       ]),
-      el("div", { cls: "node-line", text: down ? "no connection · last known values" : (m.os || "OS unknown") + " · disk free " + gb(m.diskFreeMb) }),
+      el("div", { cls: "node-line", text: down ? "no connection · last known values" : m.os || "OS unknown" }),
+      el("div", { cls: "node-line", text: "disk free " + gb(m.diskFreeMb) }),
       el("div", { cls: "node-line", text: poolText(m.pool) })
     ].concat(cols.length ? [el("div", { cls: "cols" }, cols)] : []));
     card.style.left = box.x + "px"; card.style.top = box.y + "px"; card.style.width = box.w + "px";

@@ -1,7 +1,7 @@
 var GRAPH_ZONES = ["shared", "lan", "remote"];
 var GRAPH_RING = { shared: 260, lan: 340, remote: 420 };
 var GRAPH_ANGLE = { shared: -62, lan: 18, remote: -138 };
-var GRAPH_CARD = { runnerW: 200, runnerH: 38, head: 62, section: 18, pad: 10, gap: 8, minW: 260, margin: 12 };
+var GRAPH_CARD = { runnerW: 200, runnerH: 38, head: 78, section: 18, pad: 10, gap: 8, minW: 260, margin: 12 };
 
 function graphZone(zone) {
   return zone === "local" || zone === "shared" || zone === "lan" ? zone : "remote";
