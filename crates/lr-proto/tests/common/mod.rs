@@ -73,6 +73,7 @@ pub fn steps() -> Vec<StepSpec> {
 
 pub fn caps() -> WireCapabilities {
     WireCapabilities {
+        environment: None,
         platforms: ["linux".to_string(), "android".to_string()].into(),
         mem_mb: 16384,
         cpu: 8,

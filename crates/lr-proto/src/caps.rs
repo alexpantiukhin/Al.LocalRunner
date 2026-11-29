@@ -42,6 +42,19 @@ impl From<WireLoad> for MachineLoad {
     }
 }
 
+/// Where a runner runs, as it reports it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RunnerEnvironment {
+    /// Directly on the machine.
+    Host,
+    /// Inside a container (Docker, Podman).
+    Container,
+    /// An environment of a newer minor version.
+    #[serde(other)]
+    Unknown,
+}
+
 /// What a runner offers, as it travels. The zone is not part of it: the broker computes it per
 /// client and never trusts the runner's word.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -101,6 +114,10 @@ pub struct WireCapabilities {
     /// version.
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub programs_missing: BTreeSet<String>,
+    /// Where the runner runs: on the host or in a container; absent from runners of an earlier
+    /// minor version, which read as on the host.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub environment: Option<RunnerEnvironment>,
 }
 
 impl From<&Capabilities> for WireCapabilities {
@@ -135,6 +152,7 @@ impl From<&Capabilities> for WireCapabilities {
             version: None,
             enforce_limit: false,
             programs_missing: BTreeSet::new(),
+            environment: None,
         }
     }
 }

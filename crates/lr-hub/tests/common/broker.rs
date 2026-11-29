@@ -36,6 +36,7 @@ pub struct Script {
 
 pub fn caps(platforms: &[&str], machine: Option<&str>) -> WireCapabilities {
     WireCapabilities {
+        environment: None,
         platforms: platforms.iter().map(|p| p.to_string()).collect(),
         mem_mb: 8192,
         cpu: 8,
