@@ -963,6 +963,7 @@ fn the_runners_of_this_installation_are_not_part_of_the_pool() {
     let info = |name: &str, machine: &str, version: &str| {
         let caps = lr_proto::WireCapabilities {
             environment: None,
+            os: None,
             platforms: Default::default(),
             mem_mb: 0,
             cpu: 0,

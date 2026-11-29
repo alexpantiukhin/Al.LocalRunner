@@ -51,6 +51,7 @@ impl Engine {
         let pool = self.policy.policy().pool();
         WireCapabilities {
             environment: None,
+            os: None,
             platforms: row.platforms.clone(),
             mem_mb: pool.mem_mb,
             cpu: pool.cpu,

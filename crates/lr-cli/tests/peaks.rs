@@ -149,6 +149,7 @@ fn status_json_carries_peaks_of_recent_jobs() {
 fn runners_list_shows_enforcement() {
     let caps = |enforcement: Option<&str>| WireCapabilities {
         environment: None,
+        os: None,
         platforms: BTreeSet::from(["linux".to_string()]),
         mem_mb: 4096,
         cpu: 4,

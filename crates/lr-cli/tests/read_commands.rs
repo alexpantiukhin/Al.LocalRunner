@@ -637,6 +637,7 @@ fn stats_and_runners_print_per_broker() {
         online: true,
         caps: WireCapabilities {
             environment: None,
+            os: None,
             platforms: BTreeSet::from(["linux".to_string()]),
             mem_mb: 4096,
             cpu: 4,
@@ -923,6 +924,7 @@ fn runner_info(name: &str, liveness: RunnerLiveness, silent: u64) -> RunnerInfo 
         online: liveness != RunnerLiveness::Offline,
         caps: WireCapabilities {
             environment: None,
+            os: None,
             platforms: BTreeSet::new(),
             mem_mb: 4096,
             cpu: 4,

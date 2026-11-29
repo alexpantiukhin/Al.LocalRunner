@@ -141,6 +141,8 @@ pub struct RunnerSettings {
     pub programs_missing: BTreeSet<String>,
     /// Whether the runner runs on the host or in a container; set by the assembly.
     pub environment: Option<RunnerEnvironment>,
+    /// The operating system the runner runs on, by name; set by the assembly.
+    pub os: Option<String>,
 }
 
 /// Why `runner.toml` was refused.
@@ -266,6 +268,7 @@ impl RunnerSettings {
             version: None,
             programs_missing: BTreeSet::new(),
             environment: None,
+            os: None,
         }
     }
 
@@ -383,6 +386,7 @@ impl RunnerSettings {
     pub fn capabilities(&self, cache_used_mb: Option<u64>) -> WireCapabilities {
         WireCapabilities {
             environment: self.environment,
+            os: self.os.clone(),
             platforms: self.platforms.clone(),
             mem_mb: self.mem_mb,
             cpu: self.cpu,

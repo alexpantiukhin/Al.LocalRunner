@@ -164,6 +164,31 @@ pub fn in_container_at(linux: bool, markers: &[&Path]) -> bool {
     linux && markers.iter().any(|marker| marker.exists())
 }
 
+/// The name of the operating system: the `PRETTY_NAME` of the release file on Linux, else the
+/// system's own name (`windows`, `macos`).
+pub fn os_name_from(system: &str, release: Option<&str>) -> String {
+    if system == "linux" {
+        let pretty = release.and_then(|text| {
+            text.lines()
+                .find_map(|line| line.strip_prefix("PRETTY_NAME="))
+                .map(|value| value.trim().trim_matches('"').trim_matches('\'').to_string())
+                .filter(|value| !value.is_empty())
+        });
+        if let Some(name) = pretty {
+            return name;
+        }
+    }
+    system.to_string()
+}
+
+/// [`os_name_from`] for this machine.
+pub fn os_name() -> String {
+    let release = std::fs::read_to_string("/etc/os-release")
+        .or_else(|_| std::fs::read_to_string("/usr/lib/os-release"))
+        .ok();
+    os_name_from(std::env::consts::OS, release.as_deref())
+}
+
 /// Where this process runs, as a runner reports it to its broker.
 pub fn environment() -> RunnerEnvironment {
     if in_container() {

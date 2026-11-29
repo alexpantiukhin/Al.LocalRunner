@@ -118,6 +118,10 @@ pub struct WireCapabilities {
     /// minor version, which read as on the host.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub environment: Option<RunnerEnvironment>,
+    /// The operating system the runner runs on, by name (the release name on Linux); absent
+    /// from runners of an earlier minor version.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub os: Option<String>,
 }
 
 impl From<&Capabilities> for WireCapabilities {
@@ -153,6 +157,7 @@ impl From<&Capabilities> for WireCapabilities {
             enforce_limit: false,
             programs_missing: BTreeSet::new(),
             environment: None,
+            os: None,
         }
     }
 }
