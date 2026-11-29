@@ -6,6 +6,7 @@ use serde_json::Value;
 
 const DOM: &str = include_str!("page_dom.js");
 const CHARTS: &str = include_str!("../src/page_charts.js");
+const GRAPH: &str = include_str!("../src/page_graph.js");
 const PAGE: &str = include_str!("../src/page.js");
 
 const LOG: &str = "=== started on runner box-1 at 5 ===\n\
@@ -54,7 +55,7 @@ fn run_with(config: &str, scenario: &str, test: &str) -> Option<Value> {
 
 fn run_snapshot(config: &str, first: &str, scenario: &str, test: &str) -> Option<Value> {
     let program = format!(
-        "{DOM}\nstart({config}, {first});\n{CHARTS}\n{PAGE}\n\
+        "{DOM}\nstart({config}, {first});\n{CHARTS}\n{GRAPH}\n{PAGE}\n\
          var $ = function (id) {{ return document.getElementById(id); }};\n\
          var LOG = {};\n\
          (async function () {{ var out = {{}};\n{scenario}\n\
@@ -852,4 +853,85 @@ fn no_load_is_started_by_the_timer_or_a_refresh_once_the_job_is_known_finished()
         return;
     };
     assert_eq!(out["extra"], 0, "{out}");
+}
+
+fn nodes_snapshot() -> String {
+    let mut v: Value = serde_json::from_str(&running(
+        StepState::Running,
+        StepState::Queued,
+        JobState::Running,
+    ))
+    .unwrap();
+    v["brokers"][0]["zone"] = "local".into();
+    v["runners"][0]["runners"][0]["liveness"] = "online".into();
+    v["runners"][0]["runners"][0]["busy"] = false.into();
+    v["runners"][0]["runners"].as_array_mut().unwrap().push(serde_json::json!({
+        "name": "docker-1", "online": true, "liveness": "online", "busy": true, "last_seen": null,
+        "caps": {"platforms": ["linux"], "mem_mb": 8192, "cpu": 4, "environment": "container"},
+        "free_mem_mb": 4096, "free_cpu": 2, "held_tags": [], "services": [], "unmet": []
+    }));
+    v.to_string()
+}
+
+#[test]
+fn the_nodes_tab_draws_the_machine_with_its_runners_and_the_totals() {
+    let scenario = r##"
+  location.hash = "#tab=nodes";
+  handlers.hashchange();
+  out.nodes = { queue: $("tab-queue").hidden, nodes: $("tab-nodes").hidden, text: $("tab-nodes").text() };
+"##;
+    let Some(out) = run_snapshot("{ live: true, logs: {} }", &nodes_snapshot(), scenario, "the_nodes_tab_draws") else {
+        return;
+    };
+    assert_eq!(out["nodes"]["queue"], true, "{out}");
+    assert_eq!(out["nodes"]["nodes"], false, "{out}");
+    let text = out["nodes"]["text"].as_str().unwrap();
+    for want in [
+        "home", "hub", "broker", "box-1", "docker-1", "on the machine", "in a container",
+        "Runners online", "Machines online", "Cores free", "Memory free", "Disk free",
+        "Runners working", "Orders waiting", "working", "idle",
+    ] {
+        assert!(text.contains(want), "{want} in {text}");
+    }
+}
+
+#[test]
+fn a_click_on_a_machine_opens_its_card_and_escape_closes_it() {
+    let scenario = r##"
+  location.hash = "#tab=nodes";
+  handlers.hashchange();
+  var cards = [];
+  (function walk(n) { if (n.attrs && n.attrs["data-node"]) cards.push(n); (n.children || []).forEach(walk); })($("tab-nodes"));
+  out.count = cards.length;
+  cards[0].fire("click");
+  out.open = { hidden: $("node-card").hidden, title: $("node-card-title").textContent, fields: $("node-card-fields").text() };
+  handlers["doc:keydown"]({ key: "Escape", target: { tagName: "BODY" } });
+  out.closed = $("node-card").hidden;
+"##;
+    let Some(out) = run_snapshot("{ live: true, logs: {} }", &nodes_snapshot(), scenario, "a_click_on_a_machine") else {
+        return;
+    };
+    assert_eq!(out["count"], 1, "{out}");
+    assert_eq!(out["open"]["hidden"], false, "{out}");
+    assert_eq!(out["open"]["title"], "home", "{out}");
+    let fields = out["open"]["fields"].as_str().unwrap();
+    for want in ["Zone", "local", "docker-1", "container"] {
+        assert!(fields.contains(want), "{want} in {fields}");
+    }
+    assert_eq!(out["closed"], true, "{out}");
+}
+
+#[test]
+fn g_then_n_opens_the_nodes_tab() {
+    let scenario = r##"
+  var press = function (k) { handlers["doc:keydown"]({ key: k, target: { tagName: "BODY" }, preventDefault: function () {} }); };
+  press("g"); press("n");
+  out.hidden = $("tab-nodes").hidden;
+  out.hash = location.hash;
+"##;
+    let Some(out) = run_snapshot("{ live: true, logs: {} }", &nodes_snapshot(), scenario, "g_then_n") else {
+        return;
+    };
+    assert_eq!(out["hidden"], false, "{out}");
+    assert!(out["hash"].as_str().unwrap().contains("tab=nodes"), "{out}");
 }
