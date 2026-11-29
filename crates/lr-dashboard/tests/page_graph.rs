@@ -358,3 +358,22 @@ fn a_machine_of_containers_only_shows_the_os_and_the_disk_of_its_containers() {
         "{v}"
     );
 }
+
+#[test]
+fn a_machine_takes_its_os_from_the_first_runner_that_reports_one() {
+    let Some(v) = run(
+        "mixed-os",
+        r#"var g = buildGraph(data([
+          { name: "a", zone: "local", runners: [runner("old1", { noPlatforms: true }), runner("new1", { os: "Debian GNU/Linux 12 (bookworm)" }),
+            runner("oldc", { env: "container", noPlatforms: true }), runner("newc", { env: "container", os: "Alpine Linux v3.20" })] }]));
+        var m = g.machines[0];
+        console.log(JSON.stringify({ os: m.os, box: m.containerOs }));"#,
+    ) else {
+        return;
+    };
+    assert_eq!(
+        v,
+        serde_json::json!({"os": "Debian GNU/Linux 12 (bookworm)", "box": "Alpine Linux v3.20"}),
+        "{v}"
+    );
+}
