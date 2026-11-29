@@ -154,7 +154,12 @@ async fn hub_joins_by_code_with_the_owner_label_and_its_orders_carry_it() {
             120,
             &format!("mem_mb = 256\ncpu = 1\nplatforms = [\"{PLATFORM}\"]\n")
         ),
-        echo_profile("here", "from-the-broker-machine", 60, "mem_mb = 256\ncpu = 1\n"),
+        echo_profile(
+            "here",
+            "from-the-broker-machine",
+            60,
+            "mem_mb = 256\ncpu = 1\n"
+        ),
     );
     let repo = repo(&dir, &profiles);
     push_origin(&dir, &repo);

@@ -89,7 +89,10 @@ async fn hub_restart_resumes_results_without_duplicates() {
     let gate = Gate::new().await;
     let release = Release::new(&[&gate]);
     let (main, mut roles) = machine(&dir, "main", "", &["r1"], &runner_toml()).await;
-    let repo = repo(&dir, &held_profile("asleep", &gate, 120, "mem_mb = 256\ncpu = 1\n"));
+    let repo = repo(
+        &dir,
+        &held_profile("asleep", &gate, 120, "mem_mb = 256\ncpu = 1\n"),
+    );
     let (client, job) = submit(&main, &repo, "asleep", None).await;
     let helper = gate.started("asleep", "child").await;
     until_output(&client, &job, "child-started").await;

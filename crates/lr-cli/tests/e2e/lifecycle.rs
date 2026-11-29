@@ -57,7 +57,12 @@ async fn drain_finishes_the_job_stops_services_then_says_bye() {
     let (main, mut roles) = machine(&dir, "main", "", &["r1"], &toml).await;
     let profiles = format!(
         "{}\n{}\n{}",
-        held_profile("work", &gate, 120, "mem_mb = 64\ncpu = 1\nservices = [\"svc\"]\n"),
+        held_profile(
+            "work",
+            &gate,
+            120,
+            "mem_mb = 64\ncpu = 1\nservices = [\"svc\"]\n"
+        ),
         echo_profile(
             "late",
             "never-runs",
