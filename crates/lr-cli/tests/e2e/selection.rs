@@ -51,6 +51,7 @@ fn profiles() -> String {
             "lan-only",
             "inside-the-lan",
             "mem_mb = 256
+cpu = 1
 zones = [\"local\", \"shared\", \"lan\"]
 "
         ),
@@ -58,12 +59,14 @@ zones = [\"local\", \"shared\", \"lan\"]
             "anywhere",
             "on-any-network",
             "mem_mb = 256
+cpu = 1
 "
         ),
         remote_profile(
             "huge",
             "never-runs",
             "mem_mb = 12288
+cpu = 1
 "
         ),
         echo_profile(
@@ -71,6 +74,7 @@ zones = [\"local\", \"shared\", \"lan\"]
             "never-runs",
             60,
             "mem_mb = 256
+cpu = 1
 "
         ),
     )
