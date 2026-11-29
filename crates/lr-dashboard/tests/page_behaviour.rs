@@ -963,3 +963,129 @@ fn g_then_n_opens_the_nodes_tab() {
     assert_eq!(out["hidden"], false, "{out}");
     assert!(out["hash"].as_str().unwrap().contains("tab=nodes"), "{out}");
 }
+
+const WALK: &str = r#"
+  var find = function (root, pred, out) { out = out || []; if (pred(root)) out.push(root); (root.children || []).forEach(function (c) { find(c, pred, out); }); return out; };
+"#;
+
+#[test]
+fn the_nodes_tab_follows_a_live_event_that_changes_a_runner() {
+    let mut after: Value = serde_json::from_str(&nodes_snapshot()).unwrap();
+    after["runners"][0]["runners"][1]["busy"] = false.into();
+    let scenario = format!(
+        r##"
+  location.hash = "#tab=nodes";
+  handlers.hashchange();
+  out.before = $("tab-nodes").text();
+  nextData = {after}; sources[0].onopen(); await tick();
+  out.after = $("tab-nodes").text();
+"##
+    );
+    let Some(out) = run_snapshot(
+        "{ live: true, logs: {} }",
+        &nodes_snapshot(),
+        &scenario,
+        "the_nodes_tab_follows",
+    ) else {
+        return;
+    };
+    assert!(
+        out["before"].as_str().unwrap().contains("Runners working1"),
+        "{out}"
+    );
+    assert!(
+        out["after"].as_str().unwrap().contains("Runners working0"),
+        "{out}"
+    );
+}
+
+#[test]
+fn the_nodes_tab_shows_names_as_text_not_html() {
+    let mut v: Value = serde_json::from_str(&nodes_snapshot()).unwrap();
+    v["runners"][0]["runners"][0]["name"] = "<b>x</b>".into();
+    let scenario = format!(
+        r##"{WALK}
+  location.hash = "#tab=nodes";
+  handlers.hashchange();
+  out.text = $("tab-nodes").text();
+  out.bold = find($("tab-nodes"), function (n) {{ return n.tagName === "B"; }}).length;
+"##
+    );
+    let Some(out) = run_snapshot(
+        "{ live: true, logs: {} }",
+        &v.to_string(),
+        &scenario,
+        "the_nodes_tab_shows_names",
+    ) else {
+        return;
+    };
+    assert!(out["text"].as_str().unwrap().contains("<b>x</b>"), "{out}");
+    assert_eq!(out["bold"], 0, "{out}");
+}
+
+#[test]
+fn a_broker_without_runners_is_drawn_and_a_missing_local_broker_is_said() {
+    let mut v: Value = serde_json::from_str(&nodes_snapshot()).unwrap();
+    v["brokers"][0]["zone"] = "lan".into();
+    v["runners"][0]["runners"] = serde_json::json!([]);
+    let scenario = r##"
+  location.hash = "#tab=nodes";
+  handlers.hashchange();
+  out.text = $("tab-nodes").text();
+"##;
+    let Some(out) = run_snapshot(
+        "{ live: true, logs: {} }",
+        &v.to_string(),
+        scenario,
+        "a_broker_without_runners",
+    ) else {
+        return;
+    };
+    let text = out["text"].as_str().unwrap();
+    assert!(
+        text.contains("home") && text.contains("pool free"),
+        "{text}"
+    );
+    assert!(text.contains("No local broker"), "{text}");
+}
+
+#[test]
+fn a_click_on_a_runner_opens_the_card_of_the_runner_not_of_the_machine() {
+    let mut v: Value = serde_json::from_str(&nodes_snapshot()).unwrap();
+    v["runners"][0]["runners"][1]["caps"]["version"] = "0.15.0".into();
+    v["runners"][0]["runners"][1]["caps"]["tags"] = serde_json::json!(["gradle"]);
+    let scenario = format!(
+        r##"{WALK}
+  location.hash = "#tab=nodes";
+  handlers.hashchange();
+  var rows = find($("tab-nodes"), function (n) {{ return n.attrs && n.attrs["data-runner"] === "docker-1"; }});
+  out.rows = rows.length;
+  rows[0].fire("click");
+  out.title = $("node-card-title").textContent;
+  out.fields = $("node-card-fields").text();
+"##
+    );
+    let Some(out) = run_snapshot(
+        "{ live: true, logs: {} }",
+        &v.to_string(),
+        &scenario,
+        "a_click_on_a_runner",
+    ) else {
+        return;
+    };
+    assert_eq!(out["rows"], 1, "{out}");
+    assert_eq!(out["title"], "docker-1", "{out}");
+    let fields = out["fields"].as_str().unwrap();
+    for want in [
+        "Machine",
+        "home",
+        "container",
+        "Version",
+        "0.15.0",
+        "Tags",
+        "gradle",
+        "Capacity",
+    ] {
+        assert!(fields.contains(want), "{want} in {fields}");
+    }
+}

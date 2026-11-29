@@ -138,7 +138,7 @@ fn runner_state_is_offline_stale_busy_or_online() {
         r#"var g = buildGraph(data([
           { name: "up", zone: "local", runners: [
             runner("off", { liveness: "offline" }), runner("stale", { liveness: "stale" }),
-            runner("busy", { busy: true }), runner("idle", { busy: false }),
+            runner("busy", { busy: true }), runner("idle", { busy: false }), runner("stale-busy", { liveness: "stale", busy: true }),
             runner("plain", { liveness: null }), runner("gone", { liveness: null, online: false })] },
           { name: "down", zone: "remote", available: false, runners: [runner("was-busy", { busy: true })] }]));
         var out = {};
@@ -152,7 +152,7 @@ fn runner_state_is_offline_stale_busy_or_online() {
         serde_json::json!({
             "off": ["offline", false], "stale": ["stale", false], "busy": ["busy", true],
             "idle": ["online", false], "plain": ["online", false], "gone": ["offline", false],
-            "was-busy": ["offline", true]
+            "was-busy": ["offline", false], "stale-busy": ["stale", false]
         }),
         "{v}"
     );
@@ -299,4 +299,23 @@ fn layout_orders_the_rings_by_zone_and_no_two_boxes_overlap_for_twelve_machines_
             .unwrap_or_else(|| panic!("ring {zone} in {v}"))
     };
     assert!(rx("shared") < rx("lan") && rx("lan") < rx("remote"), "{v}");
+}
+
+#[test]
+fn a_runner_keeps_what_its_card_shows_and_a_container_column_names_its_os() {
+    let Some(v) = run(
+        "card",
+        r#"var r1 = runner("a", { env: "container", platforms: ["linux"] });
+        r1.caps.version = "0.15.0"; r1.caps.tags = ["gradle"]; r1.caps.max_job_timeout_s = 3600; r1.last_seen = 1700000000000;
+        var g = buildGraph(data([{ name: "home", zone: "local", runners: [r1] }]));
+        var m = g.machines[0], c = m.container[0];
+        console.log(JSON.stringify({ version: c.version, tags: c.tags, timeout: c.maxJobTimeoutS, seen: c.lastSeen, os: m.containerOs }));"#,
+    ) else {
+        return;
+    };
+    assert_eq!(
+        v,
+        serde_json::json!({"version": "0.15.0", "tags": ["gradle"], "timeout": 3600, "seen": 1700000000000u64, "os": "linux"}),
+        "{v}"
+    );
 }
