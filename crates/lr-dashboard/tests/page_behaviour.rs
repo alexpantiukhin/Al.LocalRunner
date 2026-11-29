@@ -880,16 +880,34 @@ fn the_nodes_tab_draws_the_machine_with_its_runners_and_the_totals() {
   handlers.hashchange();
   out.nodes = { queue: $("tab-queue").hidden, nodes: $("tab-nodes").hidden, text: $("tab-nodes").text() };
 "##;
-    let Some(out) = run_snapshot("{ live: true, logs: {} }", &nodes_snapshot(), scenario, "the_nodes_tab_draws") else {
+    let Some(out) = run_snapshot(
+        "{ live: true, logs: {} }",
+        &nodes_snapshot(),
+        scenario,
+        "the_nodes_tab_draws",
+    ) else {
         return;
     };
     assert_eq!(out["nodes"]["queue"], true, "{out}");
     assert_eq!(out["nodes"]["nodes"], false, "{out}");
     let text = out["nodes"]["text"].as_str().unwrap();
     for want in [
-        "home", "hub", "broker", "box-1", "docker-1", "on the machine", "in a container",
-        "Runners online", "Machines online", "Cores free", "Memory free", "Disk free",
-        "Runners working", "Orders waiting", "working", "idle",
+        "home",
+        "hub",
+        "broker",
+        "box-1",
+        "docker-1",
+        "on the machine",
+        "in a container",
+        "Runners online",
+        "Machines online",
+        "Cores free",
+        "Memory free",
+        "Disk free",
+        "Runners working",
+        "Orders waiting",
+        "working",
+        "idle",
     ] {
         assert!(text.contains(want), "{want} in {text}");
     }
@@ -908,7 +926,12 @@ fn a_click_on_a_machine_opens_its_card_and_escape_closes_it() {
   handlers["doc:keydown"]({ key: "Escape", target: { tagName: "BODY" } });
   out.closed = $("node-card").hidden;
 "##;
-    let Some(out) = run_snapshot("{ live: true, logs: {} }", &nodes_snapshot(), scenario, "a_click_on_a_machine") else {
+    let Some(out) = run_snapshot(
+        "{ live: true, logs: {} }",
+        &nodes_snapshot(),
+        scenario,
+        "a_click_on_a_machine",
+    ) else {
         return;
     };
     assert_eq!(out["count"], 1, "{out}");
@@ -929,7 +952,12 @@ fn g_then_n_opens_the_nodes_tab() {
   out.hidden = $("tab-nodes").hidden;
   out.hash = location.hash;
 "##;
-    let Some(out) = run_snapshot("{ live: true, logs: {} }", &nodes_snapshot(), scenario, "g_then_n") else {
+    let Some(out) = run_snapshot(
+        "{ live: true, logs: {} }",
+        &nodes_snapshot(),
+        scenario,
+        "g_then_n",
+    ) else {
         return;
     };
     assert_eq!(out["hidden"], false, "{out}");

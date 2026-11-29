@@ -213,3 +213,12 @@ fn job_card_and_runner_page_show_peaks_and_enforcement() {
     assert!(runners.contains("\"Enforcement\"") && runners.contains("r.caps.enforcement"));
     assert!(runners.contains("\"Version\"") && runners.contains("r.caps.version"));
 }
+
+#[test]
+fn the_snapshot_carries_the_nodes_tab_and_the_graph_code() {
+    let html = render_snapshot(&common::snapshot(), &[]);
+    assert!(html.contains("data-tab=\"nodes\"") && html.contains("id=\"tab-nodes\""));
+    assert!(html.contains("id=\"node-card\""));
+    assert!(html.contains("function buildGraph(") && html.contains("function layoutGraph("));
+    assert!(html.contains("function renderNodes("));
+}
