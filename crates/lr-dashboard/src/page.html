@@ -26,6 +26,7 @@
   <button type="button" role="tab" data-tab="stats">Stats</button>
   <button type="button" role="tab" data-tab="runners">Runners</button>
   <button type="button" role="tab" data-tab="brokers">Brokers</button>
+  <button type="button" role="tab" data-tab="nodes">Nodes</button>
 </nav>
 <section class="filters" aria-label="Filters">
   <input id="f-text" type="search" placeholder="Search ( / )" aria-label="Search">
@@ -61,6 +62,7 @@
   <section id="tab-stats" class="tab" hidden></section>
   <section id="tab-runners" class="tab" hidden></section>
   <section id="tab-brokers" class="tab" hidden></section>
+  <section id="tab-nodes" class="tab" hidden></section>
 </main>
 <aside id="card" class="card" hidden aria-label="Job card">
   <div class="bar"><h2 id="card-title"></h2><span class="grow"></span><button type="button" id="card-cancel" class="danger live-only">Cancel job</button><button type="button" id="card-close" aria-label="Close">×</button></div>
@@ -75,6 +77,10 @@
   </div>
   <pre id="log" class="log" tabindex="0"></pre>
 </aside>
+<aside id="node-card" class="card" hidden aria-label="Machine card">
+  <div class="bar"><h2 id="node-card-title"></h2><span class="grow"></span><button type="button" id="node-card-close" aria-label="Close">×</button></div>
+  <dl id="node-card-fields"></dl>
+</aside>
 <dialog id="cancel-dialog">
   <h2>Cancel</h2>
   <p>These jobs will be cancelled (counts as <code>--force</code>):</p>
@@ -85,7 +91,7 @@
 </dialog>
 <dialog id="help-dialog">
   <h2>Keyboard</h2>
-  <dl class="keys"><dt>/</dt><dd>search</dd><dt>j / k</dt><dd>next / previous row</dd><dt>Enter</dt><dd>open card</dd><dt>Esc</dt><dd>close</dd><dt>g q | h | s | r</dt><dd>queue, history, stats, runners</dd><dt>?</dt><dd>this list</dd></dl>
+  <dl class="keys"><dt>/</dt><dd>search</dd><dt>j / k</dt><dd>next / previous row</dd><dt>Enter</dt><dd>open card</dd><dt>Esc</dt><dd>close</dd><dt>g q | h | s | r | b | n</dt><dd>queue, history, stats, runners, brokers, nodes</dd><dt>?</dt><dd>this list</dd></dl>
   <div class="bar"><span class="grow"></span><button type="button" id="help-close">Close</button></div>
 </dialog>
 <script type="application/json" id="lr-config">{{CONFIG}}</script>

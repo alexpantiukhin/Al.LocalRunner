@@ -177,6 +177,86 @@
     });
     root.replaceChildren.apply(root, kids.length ? kids : [el("p", { text: "No runners known." })]);
   }
+  function svgEl(tag, attrs) {
+    var n = document.createElementNS("http://www.w3.org/2000/svg", tag);
+    Object.keys(attrs).forEach(function (k) { if (k === "text") { n.textContent = attrs[k]; } else { n.setAttribute(k, attrs[k]); } });
+    return n;
+  }
+  function gb(mb) { return mb == null ? "—" : (Math.round(mb / 102.4) / 10) + " GB"; }
+  function capacity(r) { return (r.cpu == null ? "?" : r.cpu) + " cores · " + gb(r.memMb); }
+  function poolText(p) { return p ? "pool free " + p.freeCpu + "/" + p.totalCpu + " cores · " + gb(p.freeMemMb) + "/" + gb(p.totalMemMb) : "pool unknown"; }
+  function nodeRunner(r) {
+    var idle = r.state === "online" ? "idle" : r.state;
+    return el("div", { cls: "rn " + r.state, title: r.name + " · " + capacity(r) }, [
+      el("span", { cls: "dot " + r.state }),
+      el("span", { cls: "rn-name", text: r.name }),
+      el("span", { cls: "rn-state", text: r.working ? "working" : idle }),
+      el("span", { cls: "rn-cap", text: capacity(r) })
+    ]);
+  }
+  function nodeColumn(title, list) {
+    return el("div", { cls: "col" }, [el("div", { cls: "col-title", text: title })].concat(list.map(nodeRunner)));
+  }
+  function nodeMachine(m, box) {
+    var down = m.state !== "online";
+    var cols = [];
+    if (m.host.length) cols.push(nodeColumn("on the machine" + (m.os ? " · " + m.os : ""), m.host));
+    if (m.container.length) cols.push(nodeColumn("in a container", m.container));
+    var card = el("div", { cls: "node" + (down ? " down" : ""), "data-node": m.broker, tabindex: "0", role: "button" }, [
+      el("div", { cls: "node-head" }, [
+        el("span", { cls: "dot " + (down ? "offline" : "online") }),
+        el("strong", { text: m.broker }),
+        el("span", { cls: "chips" }, m.roles.map(function (r) { return el("span", { cls: "chip", text: r }); }))
+      ]),
+      el("div", { cls: "node-line", text: down ? "no connection · last known values" : (m.os || "OS unknown") + " · disk free " + gb(m.diskFreeMb) }),
+      el("div", { cls: "node-line", text: poolText(m.pool) })
+    ].concat(cols.length ? [el("div", { cls: "cols" }, cols)] : []));
+    card.style.left = box.x + "px"; card.style.top = box.y + "px"; card.style.width = box.w + "px";
+    card.addEventListener("click", function () { openNode(m); });
+    card.addEventListener("keydown", function (e) { if (e.key === "Enter") openNode(m); });
+    return card;
+  }
+  function openNode(m) {
+    S.node = m.broker;
+    fillNode(m);
+  }
+  function fillNode(m) {
+    $("node-card-title").textContent = m.broker;
+    var f = [["Zone", m.zone], ["State", m.state === "online" ? "online" : "no connection"], ["Roles", m.roles.join(", ")], ["OS", m.os], ["Disk free", m.diskFreeMb == null ? null : gb(m.diskFreeMb)], ["Pool", m.pool ? poolText(m.pool) : null]];
+    m.host.forEach(function (r) { f.push(["Runner " + r.name, "on the machine · " + r.state + " · " + capacity(r)]); });
+    m.container.forEach(function (r) { f.push(["Runner " + r.name, "container · " + r.state + " · " + capacity(r)]); });
+    var dl = $("node-card-fields");
+    dl.replaceChildren();
+    f.forEach(function (p) { if (p[1] != null && p[1] !== "") { dl.appendChild(el("dt", { text: p[0] })); dl.appendChild(el("dd", { text: String(p[1]) })); } });
+    $("node-card").hidden = false;
+  }
+  function renderNodes() {
+    var root = $("tab-nodes"), model = buildGraph(S.data);
+    if (!model.machines.length) { root.replaceChildren(el("p", { text: "No machines known." })); $("node-card").hidden = true; return; }
+    var lay = layoutGraph(model), t = model.totals;
+    var tiles = [
+      ["Runners online", t.runnersOnline + " of " + t.runnersAll], ["Machines online", t.machinesOnline + " of " + t.machinesAll],
+      ["Cores free", t.cpuFree + " of " + t.cpuTotal], ["Memory free", gb(t.memFreeMb) + " of " + gb(t.memTotalMb)],
+      ["Disk free", t.diskFreeMb ? gb(t.diskFreeMb) : "—"], ["Runners working", String(t.working)], ["Orders waiting", String(t.waiting)]
+    ].map(function (p) { return el("div", { cls: "tile" }, [el("span", { cls: "tile-label", text: p[0] }), el("strong", { text: p[1] })]); });
+    var svg = svgEl("svg", { "class": "graph-lines", width: lay.width, height: lay.height, viewBox: "0 0 " + lay.width + " " + lay.height, "aria-hidden": "true" });
+    lay.rings.forEach(function (r) {
+      svg.appendChild(svgEl("ellipse", { "class": "ring", cx: r.cx, cy: r.cy, rx: r.rx, ry: r.ry }));
+      svg.appendChild(svgEl("text", { "class": "ring-label", x: r.cx + r.rx - 6, y: r.cy - 6, "text-anchor": "end", text: r.zone }));
+    });
+    var stage = el("div", { cls: "graph" }, [svg]);
+    stage.style.width = lay.width + "px"; stage.style.height = lay.height + "px";
+    model.machines.forEach(function (m) {
+      var b = lay.boxes[m.broker];
+      if (model.centre !== null && m.broker !== model.centre) {
+        svg.appendChild(svgEl("line", { "class": "link" + (m.state === "online" ? "" : " down"), x1: lay.centre.x, y1: lay.centre.y, x2: b.x + b.w / 2, y2: b.y + b.h / 2 }));
+      }
+    });
+    model.machines.forEach(function (m) { stage.appendChild(nodeMachine(m, lay.boxes[m.broker])); });
+    root.replaceChildren(el("div", { cls: "tiles" }, tiles), el("div", { cls: "scroll" }, [stage]));
+    var open = model.machines.filter(function (m) { return m.broker === S.node; })[0];
+    if (open) fillNode(open); else $("node-card").hidden = true;
+  }
   function renderBrokers() {
     var root = $("tab-brokers");
     var t = el("table", {}, [el("tr", {}, ["Broker", "Zone", "Reachable", "Orders in outbox"].map(function (h) { return el("th", { text: h }); }))]);
@@ -220,6 +300,7 @@
     if (S.tab === "stats") renderStats();
     if (S.tab === "runners") renderRunners();
     if (S.tab === "brokers") renderBrokers();
+    if (S.tab === "nodes") renderNodes();
     if (S.open) {
       var fresh = S.data.jobs.filter(function (j) { return j.detail.summary.job === S.open.detail.summary.job; })[0];
       if (fresh) fillCard(fresh);
@@ -339,7 +420,7 @@
     fetch("/api/log/" + encodeURIComponent(id), { credentials: "same-origin" }).then(function (r) { return r.ok ? r.text() : ""; })
       .then(function (t) { if (gen === S.logGen && S.open && S.open.detail.summary.job === id && t) { S.log = t; showLog(); S.stick = false; } }).catch(function () { return; });
   }
-  function closeCard() { $("card").hidden = true; S.open = null; S.logGen += 1; }
+  function closeCard() { $("card").hidden = true; $("node-card").hidden = true; S.node = null; S.open = null; S.logGen += 1; }
 
   function askCancel(jobs) {
     if (!jobs.length) return;
@@ -363,7 +444,7 @@
   }
 
   function exportRows(kind) {
-    var rows = S.tab === "queue" || S.tab === "history" ? visible().map(function (r) { return r.j; }) : S.tab === "stats" ? [S.data.stats] : S.tab === "runners" ? S.data.runners : S.data.brokers;
+    var rows = S.tab === "queue" || S.tab === "history" ? visible().map(function (r) { return r.j; }) : S.tab === "stats" ? [S.data.stats] : S.tab === "runners" || S.tab === "nodes" ? S.data.runners : S.data.brokers;
     var text, type;
     if (kind === "json") { text = JSON.stringify(rows, null, 2); type = "application/json"; } else {
       var cols = S.tab === "history" ? HCOLS : QCOLS;
@@ -425,7 +506,7 @@
     if (typing || e.ctrlKey || e.metaKey || e.altKey) return;
     if (pendingG) {
       pendingG = false;
-      var tab = { q: "queue", h: "history", s: "stats", r: "runners", b: "brokers" }[e.key];
+      var tab = { q: "queue", h: "history", s: "stats", r: "runners", b: "brokers", n: "nodes" }[e.key];
       if (tab) { S.tab = tab; S.sel = -1; saveState(); render(); }
       return;
     }
@@ -441,6 +522,7 @@
   $("hp-next").addEventListener("click", function () { pageTo(S.hp.offset + S.hp.limit, S.hp.limit); });
   $("hp-size").addEventListener("change", function (e) { pageTo(0, Number(e.target.value) || 100); });
   $("card-close").addEventListener("click", closeCard);
+  $("node-card-close").addEventListener("click", closeCard);
   $("card-cancel").addEventListener("click", function () { if (S.open) askCancel([S.open]); });
   $("cancel-filtered").addEventListener("click", function () {
     var lists = ["running", "queued", "outbox"];
