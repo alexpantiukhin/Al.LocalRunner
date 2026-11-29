@@ -76,7 +76,9 @@ steps = [
 
 [profile.rust-test]
 command   = "cargo test --locked --no-fail-fast -j 2 {? -p {pkg}} {? --features {features}} {? --{target}} {? --test {test}} {? {filter}}"
-full      = "rust-unit"
+timeout_s = 1800
+mem_mb    = 8192
+cpu       = 4
 tags      = ["cargo"]
 cache     = ["target"]
 
