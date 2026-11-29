@@ -50,6 +50,52 @@ flowchart LR
     R2 -->|состояние, лог, результат| B
 ```
 
+```mermaid
+flowchart TB
+    subgraph remote["зона remote: вне сетей брокера"]
+        subgraph vps["машина vps · брокер · Linux"]
+            vpsA["vps-a · свободен"]
+            vpsB["vps-b · в работе"]
+        end
+        subgraph lab["машина lab · брокер · Linux"]
+            labA["lab-1 · свободен"]
+            subgraph labC["в контейнере · Linux"]
+                labB["lab-2 · нет связи"]
+            end
+        end
+        subgraph lan["зона lan: сеть брокера"]
+            subgraph office["машина office-pc · брокер · Windows"]
+                officeA["office-a · свободен"]
+                subgraph officeC["в контейнере · Linux"]
+                    officeB["office-b · в работе"]
+                end
+            end
+            subgraph shared["зона shared: общий диск с клиентом"]
+                subgraph nas["машина nas · брокер · Linux"]
+                    nasA["nas-runner · свободен"]
+                end
+                subgraph local["зона local: эта машина"]
+                    subgraph atlas["машина atlas · hub и брокер · Windows"]
+                        atlasA["local-1 · в работе"]
+                        atlasB["local-2 · свободен"]
+                        subgraph atlasC["в контейнере · Linux"]
+                            atlasD["docker-1 · свободен"]
+                            atlasE["docker-2 · в работе"]
+                        end
+                    end
+                end
+            end
+        end
+    end
+    classDef idle fill:#dff3e6,stroke:#2e9e5b,color:#1d2330
+    classDef working fill:#fde8c8,stroke:#e0902b,color:#1d2330
+    classDef offline fill:#eceff3,stroke:#98a2b3,color:#667085,stroke-dasharray:4 3
+    class vpsA,labA,officeA,nasA,atlasB,atlasD idle
+    class vpsB,officeB,atlasA,atlasE working
+    class labB offline
+```
+Вкладка **Nodes** дашборда рисует ту же картину вживую: машина — это брокер, её раннеры делятся на стоящие на машине и в контейнере, а чем дальше машина по зоне от этой, тем дальше она от центра. Имена и числа — пример.
+
 Для нескольких машин сначала ставят брокер, потом к нему присоединяют hub и раннеры (раздел [«Несколько машин»](#несколько-машин)).
 
 ## Быстрый старт с AI-агентом
@@ -405,6 +451,8 @@ on        = ["passed", "failed", "killed", "cancelled", "timeout"]   # по ум
 Ключ записи `[programs]` — имя возможности, по умолчанию совпадает с именем программы. Если задан `check`, а `path` нет, имя не ищется в `[env] path`: решает код выхода проверки, поэтому ключ вроде `android-emulator` объявляется, когда `emulator -list-avds` завершается успешно. Без `check` имя ищется в `[env] path`; с `path` файл должен существовать. Проверка, которая падает или идёт дольше `check_timeout_s` (по умолчанию 10), означает лишь, что программа не объявляется: раннер продолжает работать, а `doctor`, `runners` и `status` показывают программу как не найденную. Возможность, у которой нет команды проверки, идёт через `tags`.
 
 Сервисы раннера (демон сборки, эмулятор) описываются в `[service.<имя>]`: `start`, `ready_check`, `stop`, `ready_timeout_s`, `memory_mb`, `lifetime` (`per_job`, `idle`, `keep`), `idle_timeout_s`, `max_lifetime_s` (обязателен), `reuse`. Формат — в разделе 3.11 архитектуры.
+
+Каждый раннер сообщает, где он работает (`environment`: `host` или `container`; контейнер определяется по файлу-маркеру `/.dockerenv` или `/run/.containerenv` на Linux, поэтому контейнер Windows читается как `host`, а раннер старше этого поля ничего не сообщает и считается стоящим на машине). Вкладка Nodes дашборда по нему ставит раннер в колонку «в контейнере»; на маршрутизацию заказов это не влияет.
 
 ### Локальные и подключённые раннеры
 
