@@ -46,7 +46,7 @@ fn spec_example_profiles_parse() {
     let android = profiles.iter().find(|p| p.name == "android-tier").unwrap();
     assert_eq!(android.mem_mb, Some(12288));
     assert_eq!(android.cpu, Some(6));
-    assert_eq!(android.timeout_s, 3600);
+    assert_eq!(android.timeout_s, Some(3600));
     assert_eq!(android.tags, ["gradle", "emulator"]);
     assert_eq!(android.exclusive, ["gradle", "emulator"]);
     let unit = profiles.iter().find(|p| p.name == "rust-unit").unwrap();
@@ -81,11 +81,49 @@ timeout_s = 10
 }
 
 #[test]
-fn missing_timeout_rejected() {
-    let text = "[profile.p]
-command = \"a\"
-";
-    assert_eq!(invalid(text), ("p".into(), "timeout_s".into()));
+fn a_profile_without_timeout_memory_and_cpu_leaves_them_to_the_run() {
+    let u = one("[profile.p]\ncommand = \"a\"\n").undeclared();
+    assert!(u.timeout && u.mem && u.cpu);
+    let p = one("[profile.p]\ncommand = \"a\"\ntimeout_s = 9\nmem_mb = 1\ncpu = 1\n");
+    assert!(p.undeclared().is_empty());
+    assert_eq!(p.job_timeout_s(), 9);
+}
+
+#[test]
+fn steps_with_their_own_values_declare_them_without_the_profile() {
+    let text = r#"
+[profile.p]
+steps = [
+  { name = "a", command = "x", timeout_s = 5, mem_mb = 100, cpu = 1 },
+  { name = "b", command = "y", timeout_s = 7, mem_mb = 200, cpu = 2 },
+]
+"#;
+    let p = one(text);
+    assert!(p.undeclared().is_empty());
+    assert_eq!(p.job_timeout_s(), 12);
+    let partial = r#"
+[profile.p]
+steps = [
+  { name = "a", command = "x", timeout_s = 5, mem_mb = 100, cpu = 1 },
+  { name = "b", command = "y", timeout_s = 7 },
+]
+"#;
+    let u = one(partial).undeclared();
+    assert!(!u.timeout && u.mem && u.cpu);
+}
+
+#[test]
+fn full_must_name_a_profile_that_declares_everything() {
+    let ok = "[profile.all]\ncommand = \"a\"\ntimeout_s = 9\nmem_mb = 1\ncpu = 1\n[profile.one]\ncommand = \"a\"\nfull = \"all\"\n";
+    assert_eq!(parse_profiles(ok).unwrap().len(), 2);
+    let own = "[profile.one]\ncommand = \"a\"\nfull = \"one\"\n";
+    assert_eq!(invalid(own), ("one".into(), "full".into()));
+    let unknown = "[profile.one]\ncommand = \"a\"\nfull = \"nope\"\n";
+    assert_eq!(invalid(unknown), ("one".into(), "full".into()));
+    let lacking = "[profile.all]\ncommand = \"a\"\ntimeout_s = 9\n[profile.one]\ncommand = \"a\"\nfull = \"all\"\n";
+    assert_eq!(invalid(lacking), ("one".into(), "full".into()));
+    let chain = "[profile.all]\ncommand = \"a\"\ntimeout_s = 9\nmem_mb = 1\ncpu = 1\nfull = \"x\"\n[profile.x]\ncommand = \"a\"\ntimeout_s = 9\nmem_mb = 1\ncpu = 1\n[profile.one]\ncommand = \"a\"\nfull = \"all\"\n";
+    assert_eq!(invalid(chain), ("one".into(), "full".into()));
 }
 
 #[test]
@@ -224,7 +262,7 @@ fn platform_override_replaces_command() {
     assert_eq!(ios.steps.len(), 1);
     assert_eq!(ios.steps[0].command, "xcodebuild");
     assert_eq!(ios.steps[0].timeout_s, 1200);
-    assert_eq!(ios.timeout_s, 1200);
+    assert_eq!(ios.timeout_s, Some(1200));
     assert_eq!(ios.mem_mb, Some(8192));
     assert_eq!(ios.platforms, ["ios"]);
     assert!(ios.platform_overrides.is_empty());
@@ -236,7 +274,7 @@ fn platform_override_replaces_steps() {
     let android = resolve_for_platform(&p, "android").unwrap();
     assert_eq!(android.steps[0].name, "g");
     assert!(!android.from_command);
-    assert_eq!(android.timeout_s, 600);
+    assert_eq!(android.timeout_s, Some(600));
 }
 
 #[test]
@@ -378,7 +416,7 @@ timeout_s = 77
 needs = \"n\"
 command = \"x\"
 ";
-    assert_eq!(one(text).timeout_s, 77);
+    assert_eq!(one(text).timeout_s, Some(77));
 }
 
 #[test]
@@ -436,7 +474,7 @@ timeout_s = 100
 timeout_s = 500
 "#;
     let r = resolve_for_platform(&one(text), "ios").unwrap();
-    assert_eq!(r.timeout_s, 500);
+    assert_eq!(r.timeout_s, Some(500));
     assert_eq!(r.steps[0].timeout_s, 500);
 }
 

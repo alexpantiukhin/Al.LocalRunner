@@ -440,3 +440,61 @@ async fn mem_flag_may_lower_the_profile_value() {
     assert_eq!(spec.overrides.mem_mb, Some(512));
     assert_eq!(spec.overrides.cpu, None);
 }
+
+const BARE: &str = "[profile.bare]\ncommand = \"cargo test {? -p {pkg}}\"\n[profile.bare.args.pkg]\npattern = \"[a-z-]+\"\n";
+
+fn put_bare(rig: &Rig) {
+    rig.files.put(
+        &repo_root().join(".localrunner").join("profiles.toml"),
+        BARE.as_bytes(),
+    );
+}
+
+#[tokio::test]
+async fn a_profile_that_leaves_values_to_the_run_needs_every_flag() {
+    let mut rig = Rig::new();
+    put_bare(&rig);
+    let local = rig.local_broker(Script::local_runner());
+    rig.start();
+    let cli = rig.cli().await;
+    let mut req = submit("bare", None);
+    req.mem_mb = Some(512);
+    cli.send(CliRequest::Submit(req)).await;
+    match cli.reply().await {
+        CliReply::Error(e) => {
+            assert_eq!(e.code, ProtocolErrorCode::Malformed);
+            assert!(
+                e.message.contains("--timeout") && e.message.contains("--cpu"),
+                "{}",
+                e.message
+            );
+            assert!(!e.message.contains("--mem"), "{}", e.message);
+        }
+        other => panic!("{other:?}"),
+    }
+    assert!(local.orders().is_empty());
+}
+
+#[tokio::test]
+async fn the_flags_fill_what_the_profile_leaves_out() {
+    let mut rig = Rig::new();
+    put_bare(&rig);
+    let local = rig.local_broker(Script::local_runner());
+    rig.start();
+    let mut req = submit("bare", None);
+    req.timeout_s = Some(120);
+    req.mem_mb = Some(512);
+    req.cpu = Some(2);
+    rig.cli().await.submit(req).await;
+    until(&local, "order sent", || local.orders().len() == 1).await;
+    let spec = &local.orders()[0].spec;
+    assert_eq!(
+        (
+            spec.requirements.timeout_s,
+            spec.requirements.mem_mb,
+            spec.requirements.cpu
+        ),
+        (120, 512, 2)
+    );
+    assert_eq!(spec.steps[0].timeout_s, 120);
+}

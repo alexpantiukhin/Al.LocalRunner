@@ -181,8 +181,12 @@ pub struct Profile {
     pub name: String,
     /// Platforms the profile can run on; empty means any.
     pub platforms: Vec<String>,
-    /// Mandatory job timeout in seconds.
-    pub timeout_s: u64,
+    /// Job timeout in seconds; `None` when the profile leaves it to the run (`--timeout`).
+    #[serde(default)]
+    pub timeout_s: Option<u64>,
+    /// The profile of the full run whose values bound this one (`full = "<profile>"`).
+    #[serde(default)]
+    pub full: Option<String>,
     /// Memory in MB.
     pub mem_mb: Option<u64>,
     /// CPU count.
@@ -230,7 +234,64 @@ pub struct Profile {
     pub args: Vec<ArgSpec>,
 }
 
+/// What a profile leaves to the run: each one needs its flag (`--timeout`, `--mem`, `--cpu`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Undeclared {
+    /// No job timeout and a step without one.
+    pub timeout: bool,
+    /// No memory in the profile and a step without it.
+    pub mem: bool,
+    /// No CPU count in the profile and a step without it.
+    pub cpu: bool,
+}
+
+impl Undeclared {
+    /// Whether the run has to bring nothing.
+    pub fn is_empty(&self) -> bool {
+        !(self.timeout || self.mem || self.cpu)
+    }
+}
+
 impl Profile {
+    fn effective_steps(&self) -> Vec<StepSpec> {
+        let zones: Vec<Vec<StepSpec>> = self
+            .zone_steps_effective()
+            .into_iter()
+            .filter(|(z, _)| self.zones.as_ref().is_none_or(|l| l.contains(z)))
+            .map(|(_, s)| s)
+            .collect();
+        if zones.is_empty() {
+            vec![self.steps.clone()]
+        } else {
+            zones
+        }
+        .into_iter()
+        .flatten()
+        .collect()
+    }
+
+    /// The job timeout: the declared one, else the sum of the step timeouts when every step has
+    /// its own; 0 when the run has to bring it.
+    pub fn job_timeout_s(&self) -> u64 {
+        if let Some(t) = self.timeout_s {
+            return t;
+        }
+        self.steps
+            .iter()
+            .try_fold(0u64, |sum, s| (s.timeout_s > 0).then(|| sum.saturating_add(s.timeout_s)))
+            .unwrap_or(0)
+    }
+
+    /// What the run has to bring because neither the profile nor its steps declare it.
+    pub fn undeclared(&self) -> Undeclared {
+        let steps = self.effective_steps();
+        Undeclared {
+            timeout: self.job_timeout_s() == 0,
+            mem: self.mem_mb.is_none() && steps.iter().any(|s| s.mem_mb.is_none()),
+            cpu: self.cpu.is_none() && steps.iter().any(|s| s.cpu.is_none()),
+        }
+    }
+
     /// The steps each zone runs: its own variant, else the common block for `local` and
     /// `shared`. A zone missing from the map cannot run the profile: `lan` and `remote` get
     /// code only from a variant of their own.
@@ -306,7 +367,7 @@ pub fn resolve_for_platform(p: &Profile, platform: &str) -> Result<Profile, Prof
     };
     let timeout_before = out.timeout_s;
     if let Some(t) = over.timeout_s {
-        out.timeout_s = t;
+        out.timeout_s = Some(t);
     }
     if over.mem_mb.is_some() {
         out.mem_mb = over.mem_mb;
@@ -318,13 +379,13 @@ pub fn resolve_for_platform(p: &Profile, platform: &str) -> Result<Profile, Prof
         out.disk_mb = over.disk_mb;
     }
     if let Some(command) = &over.command {
-        out.steps = vec![single_step(command.clone(), out.timeout_s)];
+        out.steps = vec![single_step(command.clone(), out.timeout_s.unwrap_or(0))];
         out.from_command = true;
     } else if let Some(steps) = &over.steps {
         out.steps = steps.clone();
         out.from_command = false;
     } else if out.from_command {
-        out.steps[0].timeout_s = out.timeout_s;
+        out.steps[0].timeout_s = out.timeout_s.unwrap_or(0);
     }
     if out.common && out.steps_names_differ_from_variants() {
         return Err(ProfileError::Invalid {
@@ -335,7 +396,7 @@ pub fn resolve_for_platform(p: &Profile, platform: &str) -> Result<Profile, Prof
         });
     }
     if out.timeout_s != timeout_before {
-        let timeout_s = out.timeout_s;
+        let timeout_s = out.timeout_s.unwrap_or(0);
         for v in out.zone_steps.values_mut().filter(|v| v.from_command) {
             v.steps[0].timeout_s = timeout_s;
         }
