@@ -437,3 +437,28 @@ async fn a_warm_service_on_a_stale_runner_does_not_make_an_order_look_cheaper() 
         r1.quiet().await;
     }
 }
+
+#[tokio::test]
+async fn a_runner_that_reports_a_container_shows_it_in_the_runner_list() {
+    let h = Harness::start("");
+    let mut boxed = linux();
+    boxed.environment = Some(RunnerEnvironment::Container);
+    let _in_box = h.member_runner("in-box", "10.0.0.7", boxed).await;
+    let _on_host = h.member_runner("on-host", "10.0.0.8", linux()).await;
+    let mut hub = h.local_hub("alex").await;
+    until_liveness(&mut hub, "in-box", RunnerLiveness::Online).await;
+    until_liveness(&mut hub, "on-host", RunnerLiveness::Online).await;
+    let ReadReply::Runners { runners, .. } = hub.read(ReadRequest::Runners).await else {
+        panic!("expected the runner list");
+    };
+    let environment = |name: &str| {
+        runners
+            .iter()
+            .find(|r| r.name == name)
+            .unwrap()
+            .caps
+            .environment
+    };
+    assert_eq!(environment("in-box"), Some(RunnerEnvironment::Container));
+    assert_eq!(environment("on-host"), None);
+}
