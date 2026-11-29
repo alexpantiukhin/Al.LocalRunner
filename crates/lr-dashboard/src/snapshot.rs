@@ -7,7 +7,11 @@ const PAGE: &str = include_str!("page.html");
 /// The page stylesheet, served at `/app.css` and inlined into snapshots.
 pub(crate) const STYLE: &str = include_str!("page.css");
 /// The page code, served at `/app.js` and inlined into snapshots.
-pub(crate) const SCRIPT: &str = concat!(include_str!("page_charts.js"), include_str!("page.js"));
+pub(crate) const SCRIPT: &str = concat!(
+    include_str!("page_charts.js"),
+    include_str!("page_graph.js"),
+    include_str!("page.js")
+);
 
 fn csp_hash(text: &str) -> String {
     use base64::Engine;
