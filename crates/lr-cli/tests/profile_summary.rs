@@ -215,5 +215,5 @@ fn a_profile_that_leaves_values_to_the_run_says_which_flags_and_names_the_bound(
     let w = run_warnings(&list);
     assert_eq!(w.len(), 1, "{w:?}");
     assert!(w[0].starts_with("profile lone leaves --mem, --cpu to the run"), "{}", w[0]);
-    assert!(list[1].timeout_s.is_none());
+    assert!(list[2].timeout_s.is_none());
 }
