@@ -185,23 +185,25 @@
   function gb(mb) { return mb == null ? "—" : (Math.round(mb / 102.4) / 10) + " GB"; }
   function capacity(r) { return (r.cpu == null ? "?" : r.cpu) + " cores · " + gb(r.memMb); }
   function poolText(p) { return p ? "pool free " + p.freeCpu + "/" + p.totalCpu + " cores · " + gb(p.freeMemMb) + "/" + gb(p.totalMemMb) : "pool unknown"; }
-  function nodeRunner(r) {
+  function nodeRunner(m, r) {
     var idle = r.state === "online" ? "idle" : r.state;
-    return el("div", { cls: "rn " + r.state, title: r.name + " · " + capacity(r) }, [
+    var row = el("div", { cls: "rn " + r.state, title: r.name + " · " + capacity(r), "data-runner": r.name }, [
       el("span", { cls: "dot " + r.state }),
       el("span", { cls: "rn-name", text: r.name }),
       el("span", { cls: "rn-state", text: r.working ? "working" : idle }),
       el("span", { cls: "rn-cap", text: capacity(r) })
     ]);
+    row.addEventListener("click", function (e) { e.stopPropagation(); openNode(m, r.name); });
+    return row;
   }
-  function nodeColumn(title, list) {
-    return el("div", { cls: "col" }, [el("div", { cls: "col-title", text: title })].concat(list.map(nodeRunner)));
+  function nodeColumn(m, title, list) {
+    return el("div", { cls: "col" }, [el("div", { cls: "col-title", text: title })].concat(list.map(function (r) { return nodeRunner(m, r); })));
   }
   function nodeMachine(m, box) {
     var down = m.state !== "online";
     var cols = [];
-    if (m.host.length) cols.push(nodeColumn("on the machine" + (m.os ? " · " + m.os : ""), m.host));
-    if (m.container.length) cols.push(nodeColumn("in a container", m.container));
+    if (m.host.length) cols.push(nodeColumn(m, "on the machine" + (m.os ? " · " + m.os : ""), m.host));
+    if (m.container.length) cols.push(nodeColumn(m, "in a container" + (m.containerOs ? " · " + m.containerOs : ""), m.container));
     var card = el("div", { cls: "node" + (down ? " down" : ""), "data-node": m.broker, tabindex: "0", role: "button" }, [
       el("div", { cls: "node-head" }, [
         el("span", { cls: "dot " + (down ? "offline" : "online") }),
@@ -216,11 +218,27 @@
     card.addEventListener("keydown", function (e) { if (e.key === "Enter") openNode(m); });
     return card;
   }
-  function openNode(m) {
+  function openNode(m, runner) {
     S.node = m.broker;
+    S.nodeRunner = runner || null;
     fillNode(m);
   }
+  function fillRunner(m, r, where) {
+    $("node-card-title").textContent = r.name;
+    var f = [["Machine", m.broker], ["Where", where], ["State", r.state], ["OS", r.os], ["Capacity", capacity(r)], ["Version", r.version], ["Last seen", r.lastSeen ? when(r.lastSeen) : null],
+      ["Tags", r.tags.join(", ")], ["Timeout ceiling", r.maxJobTimeoutS ? dur(r.maxJobTimeoutS * 1000) : null], ["Zone for clients", r.zone], ["Kind", r.kind]];
+    var dl = $("node-card-fields");
+    dl.replaceChildren();
+    f.forEach(function (p) { if (p[1] != null && p[1] !== "") { dl.appendChild(el("dt", { text: p[0] })); dl.appendChild(el("dd", { text: String(p[1]) })); } });
+    $("node-card").hidden = false;
+  }
   function fillNode(m) {
+    if (S.nodeRunner) {
+      var inBox = m.container.filter(function (r) { return r.name === S.nodeRunner; })[0];
+      var found = inBox || m.host.filter(function (r) { return r.name === S.nodeRunner; })[0];
+      if (found) { fillRunner(m, found, inBox ? "in a container" : "on the machine"); return; }
+      S.nodeRunner = null;
+    }
     $("node-card-title").textContent = m.broker;
     var f = [["Zone", m.zone], ["State", m.state === "online" ? "online" : "no connection"], ["Roles", m.roles.join(", ")], ["OS", m.os], ["Disk free", m.diskFreeMb == null ? null : gb(m.diskFreeMb)], ["Pool", m.pool ? poolText(m.pool) : null]];
     m.host.forEach(function (r) { f.push(["Runner " + r.name, "on the machine · " + r.state + " · " + capacity(r)]); });
@@ -253,7 +271,10 @@
       }
     });
     model.machines.forEach(function (m) { stage.appendChild(nodeMachine(m, lay.boxes[m.broker])); });
-    root.replaceChildren(el("div", { cls: "tiles" }, tiles), el("div", { cls: "scroll" }, [stage]));
+    var parts = [el("div", { cls: "tiles" }, tiles)];
+    if (model.centre === null) parts.push(el("p", { cls: "note", text: "No local broker: machines are placed by their zone." }));
+    parts.push(el("div", { cls: "scroll" }, [stage]));
+    root.replaceChildren.apply(root, parts);
     var open = model.machines.filter(function (m) { return m.broker === S.node; })[0];
     if (open) fillNode(open); else $("node-card").hidden = true;
   }
@@ -420,7 +441,7 @@
     fetch("/api/log/" + encodeURIComponent(id), { credentials: "same-origin" }).then(function (r) { return r.ok ? r.text() : ""; })
       .then(function (t) { if (gen === S.logGen && S.open && S.open.detail.summary.job === id && t) { S.log = t; showLog(); S.stick = false; } }).catch(function () { return; });
   }
-  function closeCard() { $("card").hidden = true; $("node-card").hidden = true; S.node = null; S.open = null; S.logGen += 1; }
+  function closeCard() { $("card").hidden = true; $("node-card").hidden = true; S.node = null; S.nodeRunner = null; S.open = null; S.logGen += 1; }
 
   function askCancel(jobs) {
     if (!jobs.length) return;

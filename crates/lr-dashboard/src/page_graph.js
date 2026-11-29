@@ -28,10 +28,15 @@ function graphPool(p) {
 function graphRunner(r, reachable) {
   var caps = r.caps || {};
   var platforms = (caps.platforms || []).join("/");
+  var state = graphState(r, reachable);
   return {
     name: r.name,
-    state: graphState(r, reachable),
-    working: r.busy === true,
+    state: state,
+    working: state === "busy",
+    version: caps.version || null,
+    tags: (caps.tags || []).slice().sort(),
+    maxJobTimeoutS: typeof caps.max_job_timeout_s === "number" ? caps.max_job_timeout_s : null,
+    lastSeen: r.last_seen || null,
     cpu: typeof caps.cpu === "number" ? caps.cpu : null,
     memMb: typeof caps.mem_mb === "number" ? caps.mem_mb : null,
     diskMb: typeof caps.disk_mb === "number" ? caps.disk_mb : null,
@@ -51,6 +56,7 @@ function graphMachine(name, entry) {
     pool: graphPool(group && group.pool),
     diskFreeMb: null,
     os: null,
+    containerOs: null,
     roles: ["broker"],
     host: [],
     container: []
@@ -61,6 +67,7 @@ function graphMachine(name, entry) {
     (inBox ? m.container : m.host).push(run);
   });
   if (m.host.length) m.os = m.host[0].os;
+  if (m.container.length) m.containerOs = m.container[0].os;
   m.host.forEach(function (r) {
     if (r.diskMb !== null && (m.diskFreeMb === null || r.diskMb > m.diskFreeMb)) m.diskFreeMb = r.diskMb;
   });
