@@ -3,7 +3,7 @@ use crate::hooks_config::{
 };
 use crate::service_config::{services, RawService, ServiceSpec};
 use lr_abstractions::Enforce;
-use lr_proto::{WireCapabilities, WireServiceStatus};
+use lr_proto::{RunnerEnvironment, WireCapabilities, WireServiceStatus};
 use serde::Deserialize;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
@@ -139,6 +139,8 @@ pub struct RunnerSettings {
     pub version: Option<String>,
     /// Programs of `[programs]` that were not found or failed their check; set by the assembly.
     pub programs_missing: BTreeSet<String>,
+    /// Whether the runner runs on the host or in a container; set by the assembly.
+    pub environment: Option<RunnerEnvironment>,
 }
 
 /// Why `runner.toml` was refused.
@@ -263,6 +265,7 @@ impl RunnerSettings {
             enforcement: None,
             version: None,
             programs_missing: BTreeSet::new(),
+            environment: None,
         }
     }
 
@@ -379,7 +382,7 @@ impl RunnerSettings {
     /// What the runner offers, with the timeout ceiling, the cache limit and `cache_used_mb`.
     pub fn capabilities(&self, cache_used_mb: Option<u64>) -> WireCapabilities {
         WireCapabilities {
-            environment: None,
+            environment: self.environment,
             platforms: self.platforms.clone(),
             mem_mb: self.mem_mb,
             cpu: self.cpu,

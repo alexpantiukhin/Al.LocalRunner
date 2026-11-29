@@ -2,6 +2,7 @@
 //! elevation, container, and the installation's MachineId.
 
 use lr_broker::policy::HostResources;
+use lr_proto::RunnerEnvironment;
 use std::path::Path;
 
 /// File of the installation's MachineId in the state directory (spec 10.3).
@@ -151,8 +152,25 @@ pub fn is_elevated() -> bool {
 /// Whether the process runs inside a container (Docker, Podman), where alone
 /// `[listen] address = "container"` is accepted (spec 10.4).
 pub fn in_container() -> bool {
-    cfg!(target_os = "linux")
-        && (Path::new("/.dockerenv").exists() || Path::new("/run/.containerenv").exists())
+    in_container_at(
+        cfg!(target_os = "linux"),
+        &[Path::new("/.dockerenv"), Path::new("/run/.containerenv")],
+    )
+}
+
+/// Whether a process on a system of the given kind sees one of the marker files that Docker and
+/// Podman leave in a container; only Linux is told apart.
+pub fn in_container_at(linux: bool, markers: &[&Path]) -> bool {
+    linux && markers.iter().any(|marker| marker.exists())
+}
+
+/// Where this process runs, as a runner reports it to its broker.
+pub fn environment() -> RunnerEnvironment {
+    if in_container() {
+        RunnerEnvironment::Container
+    } else {
+        RunnerEnvironment::Host
+    }
 }
 
 /// The installation's MachineId: read from `machine-id` in `root`, created on first use.
