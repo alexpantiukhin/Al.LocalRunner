@@ -86,7 +86,11 @@ fn no_local_broker_means_no_centre_and_every_machine_keeps_its_zone() {
     assert_eq!(v["centre"], Value::Null, "{v}");
     assert_eq!(v["zones"], serde_json::json!(["lan", "remote"]), "{v}");
     assert_eq!(v["boxes"], serde_json::json!(["a", "b"]), "{v}");
-    assert_eq!(v["roles"], serde_json::json!([["broker"], ["broker"]]), "{v}");
+    assert_eq!(
+        v["roles"],
+        serde_json::json!([["broker"], ["broker"]]),
+        "{v}"
+    );
 }
 
 #[test]
@@ -102,7 +106,12 @@ fn a_null_or_unknown_zone_is_the_remote_ring() {
     };
     assert_eq!(
         v,
-        serde_json::json!([["a", "remote"], ["b", "remote"], ["c", "shared"], ["orphan", "remote"]]),
+        serde_json::json!([
+            ["a", "remote"],
+            ["b", "remote"],
+            ["c", "shared"],
+            ["orphan", "remote"]
+        ]),
         "{v}"
     );
 }
@@ -284,6 +293,10 @@ fn layout_orders_the_rings_by_zone_and_no_two_boxes_overlap_for_twelve_machines_
     assert_eq!(v["n"], 12, "{v}");
     assert_eq!(v["clashes"], serde_json::json!([]), "{v}");
     assert_eq!(v["inside"], true, "{v}");
-    let rx = |zone: &str| v["rx"][zone].as_f64().unwrap_or_else(|| panic!("ring {zone} in {v}"));
+    let rx = |zone: &str| {
+        v["rx"][zone]
+            .as_f64()
+            .unwrap_or_else(|| panic!("ring {zone} in {v}"))
+    };
     assert!(rx("shared") < rx("lan") && rx("lan") < rx("remote"), "{v}");
 }
