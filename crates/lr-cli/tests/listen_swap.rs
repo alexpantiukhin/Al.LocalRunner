@@ -275,7 +275,7 @@ fn repo(dir: &TempDir) -> std::path::PathBuf {
         "sleep 120"
     };
     let mut profiles = format!(
-        "[profile.slow]\ncommand = \"{slow}\"\ntimeout_s = 300\nmem_mb = 256\nplatforms = [\"{PLATFORM}\"]\n"
+        "[profile.slow]\ncommand = \"{slow}\"\ntimeout_s = 300\nmem_mb = 256\ncpu = 1\nplatforms = [\"{PLATFORM}\"]\n"
     );
     for zone in ["lan", "remote"] {
         profiles.push_str(&format!(

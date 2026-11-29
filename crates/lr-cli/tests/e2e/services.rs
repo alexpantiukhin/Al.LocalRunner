@@ -48,6 +48,7 @@ async fn a_per_job_service_tree_is_ready_for_the_job_and_gone_after_it() {
 command = {}
 timeout_s = 120
 mem_mb = 64
+cpu = 1
 services = [\"svc\"]
 ",
         toml_str(&step_gate.command(Mode::Wait, "step"))

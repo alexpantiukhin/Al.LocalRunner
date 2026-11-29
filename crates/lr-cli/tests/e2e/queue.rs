@@ -19,10 +19,10 @@ async fn small_order_fills_the_hole_without_delaying_the_head() {
     .await;
     let profiles = format!(
         "{}\n{}\n{}\n{}",
-        held_profile("running", &gate, 120, "mem_mb = 512\n"),
-        echo_profile("heavy", "heavy-ran", 60, "mem_mb = 1024\n"),
-        echo_profile("small", "small-filled-the-hole", 20, "mem_mb = 256\n"),
-        echo_profile("long", "long-ran-last", 600, "mem_mb = 256\n"),
+        held_profile("running", &gate, 120, "mem_mb = 512\ncpu = 1\n"),
+        echo_profile("heavy", "heavy-ran", 60, "mem_mb = 1024\ncpu = 1\n"),
+        echo_profile("small", "small-filled-the-hole", 20, "mem_mb = 256\ncpu = 1\n"),
+        echo_profile("long", "long-ran-last", 600, "mem_mb = 256\ncpu = 1\n"),
     );
     let repo = repo(&dir, &profiles);
 

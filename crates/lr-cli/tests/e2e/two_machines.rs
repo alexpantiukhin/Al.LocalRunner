@@ -85,7 +85,7 @@ async fn join_runner_by_code_then_job_runs_remote() {
         "remote",
         "ran-on-the-joined-runner",
         120,
-        &format!("mem_mb = 256\nplatforms = [\"{PLATFORM}\"]\n"),
+        &format!("mem_mb = 256\ncpu = 1\nplatforms = [\"{PLATFORM}\"]\n"),
     );
     let repo = repo(&dir, &profiles);
     common::git(dir.path(), &["init", "-q", "--bare", "origin.git"]);
@@ -152,9 +152,9 @@ async fn hub_joins_by_code_with_the_owner_label_and_its_orders_carry_it() {
             "remote",
             "from-the-laptop",
             120,
-            &format!("mem_mb = 256\nplatforms = [\"{PLATFORM}\"]\n")
+            &format!("mem_mb = 256\ncpu = 1\nplatforms = [\"{PLATFORM}\"]\n")
         ),
-        echo_profile("here", "from-the-broker-machine", 60, "mem_mb = 256\n"),
+        echo_profile("here", "from-the-broker-machine", 60, "mem_mb = 256\ncpu = 1\n"),
     );
     let repo = repo(&dir, &profiles);
     push_origin(&dir, &repo);

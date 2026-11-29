@@ -41,7 +41,7 @@ pub fn repo(dir: &TempDir) -> PathBuf {
     };
     std::fs::write(
         repo.join(".localrunner").join("profiles.toml"),
-        format!("[profile.slow]\ncommand = \"{slow}\"\ntimeout_s = 300\nmem_mb = 256\n"),
+        format!("[profile.slow]\ncommand = \"{slow}\"\ntimeout_s = 300\nmem_mb = 256\ncpu = 1\n"),
     )
     .unwrap();
     super::init_repo(&repo);

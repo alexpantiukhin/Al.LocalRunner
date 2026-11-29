@@ -7,7 +7,7 @@ use lr_proto::{QueueEvent, ReasonCode};
 
 fn helper_profile(name: &str, mode: Mode, gate: &Gate, timeout_s: u64) -> String {
     format!(
-        "[profile.{name}]\ncommand = {}\ntimeout_s = {timeout_s}\nmem_mb = 256\n",
+        "[profile.{name}]\ncommand = {}\ntimeout_s = {timeout_s}\nmem_mb = 256\ncpu = 1\n",
         toml_str(&gate.command(mode, name))
     )
 }
@@ -77,7 +77,7 @@ async fn broker_restart_keeps_queue() {
     runner_online(&layout, "r1").await;
 
     let profiles = format!(
-        "{}\n[profile.next]\ncommand = \"echo queued-before-restart\"\ntimeout_s = 60\nmem_mb = 256\n",
+        "{}\n[profile.next]\ncommand = \"echo queued-before-restart\"\ntimeout_s = 60\nmem_mb = 256\ncpu = 1\n",
         helper_profile("first", Mode::Wait, &gate, 120)
     );
     let repo = repo(&dir, &profiles);

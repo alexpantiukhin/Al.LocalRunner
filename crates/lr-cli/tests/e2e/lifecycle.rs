@@ -57,14 +57,14 @@ async fn drain_finishes_the_job_stops_services_then_says_bye() {
     let (main, mut roles) = machine(&dir, "main", "", &["r1"], &toml).await;
     let profiles = format!(
         "{}\n{}\n{}",
-        held_profile("work", &gate, 120, "mem_mb = 64\nservices = [\"svc\"]\n"),
+        held_profile("work", &gate, 120, "mem_mb = 64\ncpu = 1\nservices = [\"svc\"]\n"),
         echo_profile(
             "late",
             "never-runs",
             60,
-            "mem_mb = 64\nzones = [\"local\"]\n"
+            "mem_mb = 64\ncpu = 1\nzones = [\"local\"]\n"
         ),
-        held_profile("hold", &gate, 120, "mem_mb = 64\n"),
+        held_profile("hold", &gate, 120, "mem_mb = 64\ncpu = 1\n"),
     );
     let repo = repo(&dir, &profiles);
 
@@ -182,7 +182,7 @@ async fn upgrade_with_an_older_database_keeps_a_backup_and_uninstall_keeps_state
     add_runner(&main, "r1");
     let repo = repo(
         &dir,
-        &echo_profile("quick", "a-run-of-this-node", 60, "mem_mb = 64\n"),
+        &echo_profile("quick", "a-run-of-this-node", 60, "mem_mb = 64\ncpu = 1\n"),
     );
     let [broker, hub, runner] = start_all(&main).await;
     passes(&main, &repo, "quick").await;
@@ -340,7 +340,7 @@ async fn up_all_without_init_starts_the_hub_once_the_broker_answers() {
 
     let repo = repo(
         &dir,
-        &echo_profile("here", "on-this-machine", 60, "mem_mb = 256\n"),
+        &echo_profile("here", "on-this-machine", 60, "mem_mb = 256\ncpu = 1\n"),
     );
     let (client, job) = submit(&fresh, &repo, "here", None).await;
     let ended = until_exit(client, &job, HANG).await;

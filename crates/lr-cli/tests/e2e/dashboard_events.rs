@@ -18,7 +18,7 @@ use tokio::net::TcpStream;
 use tokio::sync::watch;
 
 const QUICK: &str =
-    "[profile.quick]\ncommand = \"echo e2e-event\"\ntimeout_s = 120\nmem_mb = 256\n";
+    "[profile.quick]\ncommand = \"echo e2e-event\"\ntimeout_s = 120\nmem_mb = 256\ncpu = 1\n";
 
 async fn hub_code(layout: &Layout) -> (String, String) {
     let admin = IpcClient::connect_broker_admin(&layout.admin_ipc())
