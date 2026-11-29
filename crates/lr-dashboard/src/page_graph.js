@@ -41,6 +41,7 @@ function graphRunner(r, reachable) {
     memMb: typeof caps.mem_mb === "number" ? caps.mem_mb : null,
     diskMb: typeof caps.disk_mb === "number" ? caps.disk_mb : null,
     os: caps.os || platforms || null,
+    caps_os: caps.os || null,
     zone: r.zone || null,
     kind: r.kind || null
   };
@@ -66,8 +67,12 @@ function graphMachine(name, entry) {
     var inBox = r.caps && r.caps.environment === "container";
     (inBox ? m.container : m.host).push(run);
   });
-  if (m.container.length) m.containerOs = m.container[0].os;
-  m.os = m.host.length ? m.host[0].os : m.containerOs;
+  var firstOs = function (runners) {
+    for (var i = 0; i < runners.length; i++) { if (runners[i].caps_os) return runners[i].caps_os; }
+    return runners.length ? runners[0].os : null;
+  };
+  m.containerOs = m.container.length ? firstOs(m.container) : null;
+  m.os = m.host.length ? firstOs(m.host) : m.containerOs;
   [m.host, m.container].forEach(function (runners) {
     if (m.diskFreeMb !== null) return;
     runners.forEach(function (r) {
