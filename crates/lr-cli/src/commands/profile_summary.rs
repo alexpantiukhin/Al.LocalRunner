@@ -44,8 +44,12 @@ pub struct VariantSummary {
 pub struct ProfileSummary {
     /// Profile name.
     pub name: String,
-    /// Job timeout in seconds.
-    pub timeout_s: u64,
+    /// Job timeout in seconds; `None` when the run brings it with `--timeout`.
+    pub timeout_s: Option<u64>,
+    /// The flags a run must bring because the profile does not declare the value.
+    pub run_flags: Vec<&'static str>,
+    /// The profile of the full run whose values bound this one.
+    pub full: Option<String>,
     /// The single command, when the profile has `command` instead of `steps`.
     pub command: Option<String>,
     /// The steps; empty when the profile has a single command.
@@ -144,6 +148,28 @@ fn step(s: &StepSpec) -> StepSummary {
     }
 }
 
+fn run_flags(p: &Profile) -> Vec<&'static str> {
+    let u = p.undeclared();
+    [(u.timeout, "--timeout"), (u.mem, "--mem"), (u.cpu, "--cpu")]
+        .into_iter()
+        .filter_map(|(missing, flag)| missing.then_some(flag))
+        .collect()
+}
+
+/// Warnings for profiles that leave values to the run without naming the profile of the full run.
+pub fn run_warnings(list: &[ProfileSummary]) -> Vec<String> {
+    list.iter()
+        .filter(|p| !p.run_flags.is_empty() && p.full.is_none())
+        .map(|p| {
+            format!(
+                "profile {} leaves {} to the run and names no `full` profile: add `full = \"<profile of the full run>\"` so that an agent knows the upper bound",
+                p.name,
+                p.run_flags.join(", ")
+            )
+        })
+        .collect()
+}
+
 /// Builds the summary of a resolved profile.
 pub fn summarize(p: &Profile) -> ProfileSummary {
     let platforms: Vec<String> = p
@@ -160,7 +186,9 @@ pub fn summarize(p: &Profile) -> ProfileSummary {
         .flatten();
     ProfileSummary {
         name: p.name.clone(),
-        timeout_s: p.timeout_s,
+        timeout_s: Some(p.job_timeout_s()).filter(|t| *t > 0),
+        run_flags: run_flags(p),
+        full: p.full.clone(),
         steps: if p.from_command {
             Vec::new()
         } else {
@@ -232,10 +260,26 @@ pub fn summary_lines(list: &[ProfileSummary]) -> Vec<String> {
         } else {
             format!(" ({})", p.platforms.join(", "))
         };
+        let timeout = p.timeout_s.map_or("timeout by the run".to_string(), |t| {
+            format!("timeout {t} s")
+        });
         out.push(format!(
-            "profile {}: {}{platforms}, timeout {} s",
-            p.name, p.platform_mode, p.timeout_s
+            "profile {}: {}{platforms}, {timeout}",
+            p.name, p.platform_mode
         ));
+        if !p.run_flags.is_empty() {
+            let bound = p
+                .full
+                .as_ref()
+                .map(|f| format!(" (upper bound: profile {f})"))
+                .unwrap_or_default();
+            out.push(format!(
+                "  the run must bring: {}{bound}",
+                p.run_flags.join(", ")
+            ));
+        } else if let Some(f) = &p.full {
+            out.push(format!("  full run: profile {f}"));
+        }
         if let Some(c) = &p.command {
             out.push(format!("  command: {c}"));
         }

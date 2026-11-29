@@ -168,7 +168,7 @@ impl Requirements {
         }
         Ok(Requirements {
             platform: platform.map(str::to_string),
-            timeout_s: p.timeout_s,
+            timeout_s: p.job_timeout_s(),
             mem_mb,
             cpu,
             disk_mb: p.disk_mb.unwrap_or(0),

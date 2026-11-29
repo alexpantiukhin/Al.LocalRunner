@@ -1,7 +1,7 @@
 //! `profile check`: a summary of the project profiles and the secrets they ask for, checked before a run.
 
 use super::args::ProfileAction;
-use super::profile_summary::{summarize, summary_lines, verdict, ProfileSummary};
+use super::profile_summary::{run_warnings, summarize, summary_lines, verdict, ProfileSummary};
 use crate::paths::Layout;
 use crate::runner_config::SecretFrom;
 use lr_broker::policy::PolicyFile;
@@ -214,6 +214,10 @@ pub fn check(
         .collect();
     let ok = verdict(&profiles, secrets_ok);
     let summaries: Vec<ProfileSummary> = profiles.iter().map(summarize).collect();
+    let variant_lines: Vec<String> = variant_lines
+        .into_iter()
+        .chain(run_warnings(&summaries))
+        .collect();
     if json {
         let doc = serde_json::json!({
             "file": path.display().to_string(),

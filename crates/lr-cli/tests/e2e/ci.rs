@@ -70,13 +70,18 @@ async fn github_run_killed_by_signal_cancels_its_job() {
     let (ci, ci_hub) = joined_hub(&dir, &main, "ci", "ci-box", Some("ci")).await;
     let profiles = format!(
         "{}\n{}\n{}",
-        held_profile("first", &gate, 120, "mem_mb = 256\n"),
-        echo_profile("ordinary", "ordinary-after-ci", 60, "mem_mb = 256\n"),
+        held_profile("first", &gate, 120, "mem_mb = 256\ncpu = 1\n"),
+        echo_profile(
+            "ordinary",
+            "ordinary-after-ci",
+            60,
+            "mem_mb = 256\ncpu = 1\n"
+        ),
         held_far_profile(
             "ci",
             &ci_gate,
             120,
-            &format!("mem_mb = 256\nplatforms = [\"{PLATFORM}\"]\n")
+            &format!("mem_mb = 256\ncpu = 1\nplatforms = [\"{PLATFORM}\"]\n")
         ),
     );
     let repo = repo(&dir, &profiles);

@@ -47,8 +47,8 @@ async fn dashboard_streams_queue_updates_after_the_token_exchange() {
     let (main, mut roles) = machine(&dir, "main", "", &["r1"], &runner_toml()).await;
     let profiles = format!(
         "{}\n{}",
-        held_profile("busy", &gate, 120, "mem_mb = 256\n"),
-        echo_profile("next", "after-the-busy-one", 60, "mem_mb = 256\n"),
+        held_profile("busy", &gate, 120, "mem_mb = 256\ncpu = 1\n"),
+        echo_profile("next", "after-the-busy-one", 60, "mem_mb = 256\ncpu = 1\n"),
     );
     let repo = repo(&dir, &profiles);
     let (busy_client, busy) = submit(&main, &repo, "busy", None).await;

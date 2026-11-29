@@ -69,6 +69,32 @@ fn platform_of(profile: &Profile, flag: Option<&str>) -> Result<Option<String>, 
     }
 }
 
+fn require_flags(profile: &Profile, req: &SubmitRequest) -> Result<(), Refusal> {
+    let u = profile.undeclared();
+    let mut missing = Vec::new();
+    if u.timeout && req.timeout_s.is_none() {
+        missing.push("--timeout <seconds>");
+    }
+    if u.mem && req.mem_mb.is_none() {
+        missing.push("--mem <size>");
+    }
+    if u.cpu && req.cpu.is_none() {
+        missing.push("--cpu <cores>");
+    }
+    if missing.is_empty() {
+        return Ok(());
+    }
+    let hint = match &profile.full {
+        Some(full) => format!("; the upper bound is profile `{full}`"),
+        None => String::new(),
+    };
+    Err(invalid(format!(
+        "profile `{}` does not declare what this run needs: pass {}{hint}",
+        profile.name,
+        missing.join(", ")
+    )))
+}
+
 fn lower_timeout(
     spec: &mut OrderSpec,
     profile_timeout: u64,
@@ -77,6 +103,22 @@ fn lower_timeout(
     let Some(t) = flag else {
         return Ok(());
     };
+    if profile_timeout == 0 {
+        if t == 0 {
+            return Err(invalid("--timeout must be at least 1 second"));
+        }
+        spec.requirements.timeout_s = t;
+        for step in spec
+            .steps
+            .iter_mut()
+            .chain(spec.zone_steps.values_mut().flatten())
+            .chain(spec.variants.iter_mut().flat_map(|v| v.steps.iter_mut()))
+            .filter(|s| s.timeout_s == 0)
+        {
+            step.timeout_s = t;
+        }
+        return Ok(());
+    }
     if t == 0 || t > profile_timeout {
         return Err(invalid(format!(
             "--timeout {t} must be between 1 and the profile timeout {profile_timeout} s: it only lowers"
@@ -188,6 +230,8 @@ pub(crate) async fn build(
     for v in &mut variants {
         bind_args(&mut v.steps, &profile.args, &req.args).map_err(|e| invalid(e.to_string()))?;
     }
+    require_flags(&resolved, req)?;
+    let job_timeout_s = resolved.job_timeout_s();
     let mut spec = OrderSpec {
         profile: profile.name.clone(),
         requirements,
@@ -202,7 +246,7 @@ pub(crate) async fn build(
         args: req.args.clone(),
         labels: profile.labels.clone(),
     };
-    lower_timeout(&mut spec, resolved.timeout_s, req.timeout_s)?;
+    lower_timeout(&mut spec, job_timeout_s, req.timeout_s)?;
     override_resources(&mut spec, req)?;
     let probe = order_payload(&JobId("probe".into()), &spec);
     if Frame::json(&probe).map_or(true, |f| f.len() > MAX_FRAME_BYTES / 2) {

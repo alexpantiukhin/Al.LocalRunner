@@ -107,6 +107,7 @@ struct RawProfile {
     command: Option<String>,
     steps: Option<Vec<RawStep>>,
     timeout_s: Option<u64>,
+    full: Option<String>,
     mem_mb: Option<u64>,
     cpu: Option<u32>,
     disk_mb: Option<u64>,
@@ -171,7 +172,8 @@ pub fn parse_profiles(text: &str) -> Result<Vec<Profile>, ProfileError> {
         })?;
         sets.insert(name, raw);
     }
-    file.profile
+    let profiles: Vec<Profile> = file
+        .profile
         .into_iter()
         .map(|(name, value)| {
             check_zone_variant_keys(&name, &value)?;
@@ -181,7 +183,45 @@ pub fn parse_profiles(text: &str) -> Result<Vec<Profile>, ProfileError> {
                 .map_err(|e: toml::de::Error| ProfileError::invalid(&name, "", e.to_string()))?;
             build(name, raw, &sets)
         })
-        .collect()
+        .collect::<Result<_, _>>()?;
+    check_full(&profiles)?;
+    Ok(profiles)
+}
+
+/// `full = "<profile>"` names another profile that declares the job timeout, the memory and
+/// the CPU, and is not a narrow one itself.
+fn check_full(profiles: &[Profile]) -> Result<(), ProfileError> {
+    for p in profiles {
+        let Some(full) = &p.full else {
+            continue;
+        };
+        let bad = |reason: String| Err(ProfileError::invalid(&p.name, "full", reason));
+        if full == &p.name {
+            return bad("a profile cannot be its own full run".into());
+        }
+        let Some(target) = profiles.iter().find(|x| &x.name == full) else {
+            return bad(format!("unknown profile `{full}`"));
+        };
+        if target.full.is_some() {
+            return bad(format!(
+                "`{full}` is itself linked by `full`: name the profile of the full run"
+            ));
+        }
+        let u = target.undeclared();
+        if !u.is_empty() {
+            let mut lacks = Vec::new();
+            for (missing, key) in [(u.timeout, "timeout_s"), (u.mem, "mem_mb"), (u.cpu, "cpu")] {
+                if missing {
+                    lacks.push(key);
+                }
+            }
+            return bad(format!(
+                "`{full}` must declare {} to bound this profile",
+                lacks.join(", ")
+            ));
+        }
+    }
+    Ok(())
 }
 
 /// A zone variant takes only `command` or `steps`: names the other key instead of the
@@ -341,8 +381,8 @@ fn build(
         }
         None => own,
     };
-    let timeout_s = positive(&name, "timeout_s", needs.timeout_s)?
-        .ok_or_else(|| ProfileError::invalid(&name, "timeout_s", "required"))?;
+    let declared_timeout = positive(&name, "timeout_s", needs.timeout_s)?;
+    let timeout_s = declared_timeout.unwrap_or(0);
     let zone_steps = build_variants(&name, timeout_s, variants)?;
     let profile_variants = build_profile_variants(&name, timeout_s, raw.variant)?;
     let common = raw.command.is_some() || raw.steps.is_some();
@@ -419,7 +459,8 @@ fn build(
     Ok(Profile {
         labels,
         platforms: needs.platforms.unwrap_or_default(),
-        timeout_s,
+        timeout_s: declared_timeout,
+        full: raw.full,
         mem_mb: needs.mem_mb,
         cpu: needs.cpu,
         disk_mb: needs.disk_mb,

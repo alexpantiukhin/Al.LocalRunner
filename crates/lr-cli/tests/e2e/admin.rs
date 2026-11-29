@@ -32,7 +32,7 @@ async fn removed_runner_job_is_lost_and_its_key_is_refused() {
         .expect("the joined runner starts");
     runner_online(&main, "box").await;
 
-    let extra = format!("mem_mb = 256\nplatforms = [\"{PLATFORM}\"]\n");
+    let extra = format!("mem_mb = 256\ncpu = 1\nplatforms = [\"{PLATFORM}\"]\n");
     let repo = repo(&dir, &held_far_profile("held", &gate, 120, &extra));
     push_origin(&dir, &repo);
     let (client, job) = submit(&main, &repo, "held", Some(PLATFORM)).await;
@@ -93,10 +93,10 @@ async fn removed_client_waiting_orders_end_client_removed() {
     )
     .await;
     let (guest, guest_hub) = joined_hub(&dir, &main, "guest", "guest", None).await;
-    let remote = format!("mem_mb = 256\nplatforms = [\"{PLATFORM}\"]\n");
+    let remote = format!("mem_mb = 256\ncpu = 1\nplatforms = [\"{PLATFORM}\"]\n");
     let profiles = format!(
         "{}\n{}\n{}",
-        held_profile("own", &gate, 120, "mem_mb = 256\n"),
+        held_profile("own", &gate, 120, "mem_mb = 256\ncpu = 1\n"),
         held_far_profile("theirs", &gate, 120, &remote),
         echo_far_profile("waiting", "never-runs", 60, &remote),
     );
@@ -166,8 +166,8 @@ async fn policy_reload_applies_a_rule_and_a_bad_file_keeps_the_old_one() {
     let (main, roles) = machine(&dir, "main", "", &["r1", "r2"], &runner_toml()).await;
     let profiles = format!(
         "{}\n{}",
-        held_profile("first", &gate, 120, "mem_mb = 256\n"),
-        echo_profile("next", "held-by-the-rule", 60, "mem_mb = 256\n"),
+        held_profile("first", &gate, 120, "mem_mb = 256\ncpu = 1\n"),
+        echo_profile("next", "held-by-the-rule", 60, "mem_mb = 256\ncpu = 1\n"),
     );
     let repo = repo(&dir, &profiles);
     let (first_client, first) = submit(&main, &repo, "first", None).await;

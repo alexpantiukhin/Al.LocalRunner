@@ -511,7 +511,7 @@ Docker Desktop (Windows, macOS). The runner runs inside the Docker virtual machi
 ```toml
 [profile.rust-unit]
 command   = "cargo test --workspace"
-timeout_s = 900                     # mandatory
+timeout_s = 900                     # or leave to the run: --timeout
 mem_mb    = 4096
 cpu       = 4
 tags      = ["cargo"]
@@ -529,8 +529,10 @@ A profile has either `command` or `steps`. A failed step stops the job; `continu
 | Field | Required | Default | Meaning |
 |---|---|---|---|
 | `command` or `steps` | one of the two, never both | none | one command, or an ordered list of steps; a zone variant `[profile.X.zone.<zone>]` may replace them |
-| `timeout_s` | yes | none, no unlimited run | job timeout in seconds, above zero; the policy ceiling rejects an order that exceeds it, the runner ceiling makes a runner unsuitable |
-| `mem_mb`, `cpu`, `disk_mb` | no | `0`: nothing is reserved | memory, cores and disk the job holds while it runs |
+| `timeout_s` | no, or `--timeout` in the run | none, no unlimited run | job timeout in seconds, above zero; without it (and without a timeout on every step, which then add up) the run must bring `--timeout`; the policy ceiling rejects an order that exceeds it, the runner ceiling makes a runner unsuitable |
+| `mem_mb`, `cpu` | no, or `--mem` and `--cpu` in the run | none | memory and cores the job holds while it runs; a value that neither the profile nor every step declares must come with the run, otherwise the order is refused and names the missing flags |
+| `disk_mb` | no | `0`: nothing is reserved | disk the job holds while it runs; has no flag |
+| `full` | no | none | the name of the profile of the full run (one that declares `timeout_s`, `mem_mb` and `cpu`): its values are the upper bound for a narrow profile that leaves them to the run; only `profile check` and the skills read it |
 | `programs` | no | empty | names, or `{ name = "...", check = "..." }`; the runner must have each (a `check` command must also exit with 0). List every program the commands run: the command text is not read, so a profile without `programs` can reach a runner that lacks the program |
 | `platforms` | no | empty: any platform | platform names the profile runs on; `[profile.X.platform.<P>]` overrides `command`, `steps`, `timeout_s`, `mem_mb`, `cpu`, `disk_mb` for one platform |
 | `tags` | no | empty | resources the job holds for the run |
@@ -545,6 +547,8 @@ A profile has either `command` or `steps`. A failed step stops the job; `continu
 | `args.<name>` | no | none | a named argument filled with `--arg name=value` |
 
 Keys of a step: `name` and `command` and `timeout_s` (required), `continue_on_failure` (default `false`), `mem_mb`, `cpu`, `tags` and `secrets` (optional). Step names are unique, and the step timeout runs inside the job timeout. Resources are taken once for the whole job: the maximum over the steps of `mem_mb` and `cpu` (a step without its own value takes the profile's), and the union of `tags` and `secrets`. `[needs.<name>]` takes the shared requirement keys: `timeout_s`, `mem_mb`, `cpu`, `disk_mb`, `programs`, `tags`, `exclusive`, `cache`, `services`, `secrets`, `zone`, `zones`, `platforms`. An unknown key is rejected with its name. There is no `env`, no working directory and no retry: several commands in one environment are `steps` or one script called from `command`.
+
+**Full run and narrow runs.** A profile that runs everything (`rust-unit`) declares constant values found empirically (the peaks and the duration in `history`, plus a small margin). A profile with arguments for one test or one package (`rust-test`) declares no `timeout_s`, `mem_mb` or `cpu` and names the full one with `full = "rust-unit"`; every run of it brings `--timeout`, `--mem` and `--cpu` for its own load (the minimum the task needs with a small margin; the first run with no history takes the values of the profile named by `full` as the upper bound). `profile check` prints the flags a run must bring and warns about a profile that leaves values to the run and has no `full`. Orders from GitHub Actions bring no flags, so their profile declares everything.
 
 **The client's directory.** In the zone `local` a job runs in the live working directory of the client, not on a snapshot: any edit of the files while the job runs reaches it (a `bash` script edited under a running job fails with a `syntax error` that the file does not contain). Do not touch the files of a long run in progress. In `shared` the runner sees the same directory through the shared disk. In `lan` and `remote` the runner works in a folder of the job, which it removes at the end, and the steps of the zone bring the code.
 
@@ -702,7 +706,7 @@ All commands:
 | `stats`, `runners`, `brokers` | statistics, runners (with the `ZONE` of each one relative to the asking hub; `explain` of a running job names the zone of its runner), brokers |
 | `dashboard` | a page on 127.0.0.1, started in the background (the link is one line on stdout, closing the terminal does not stop it; a repeated call prints a fresh link; `--foreground` keeps it in the terminal until Ctrl+C; `down` stops it, and it ends with the hub); the queue grid has `Priority` (the effective priority, sortable, in CSV and JSON), `Client label` (the `--as` label) and `Labels` (the profile labels) columns; the History tab is paged (previous, next, page size) and the queue says `shown N of M` when a broker's list limit cut orders |
 
-Flags of `submit` and `run`: `--note`, `--platform`, `--timeout <s>` (only lowers the profile timeout), `--mem 6144|512m|6g`, `--cpu <cores>` (replace the profile values for one run), `--arg name=value` (fills an argument the profile declares; repeatable), `--detach` (explicit; `submit` already detaches by default), `--no-detach` (`submit` only: the order is cancelled when the sending process exits, as `submit --wait` and `run` always do), `--quiet` (`submit` only: no hint block). A detached `submit` prints only the job id to stdout and a hint block to stderr with ready-to-copy commands (`queued <job-id> (profile ..., label ...)`, `follow: localrunner wait <job-id>`, `result: localrunner log <job-id> --tail 50`, `cancel: localrunner cancel <job-id> --as <label>`); `--quiet`, `--json` and `run` print no block. `--as` is required; inside GitHub Actions it defaults to `github:<workflow>/<job>`. Read commands accept `--json`.
+Flags of `submit` and `run`: `--note`, `--platform`, `--timeout <s>` (lowers the profile timeout; sets it when the profile has none), `--mem 6144|512m|6g`, `--cpu <cores>` (replace the profile values for one run), `--arg name=value` (fills an argument the profile declares; repeatable), `--detach` (explicit; `submit` already detaches by default), `--no-detach` (`submit` only: the order is cancelled when the sending process exits, as `submit --wait` and `run` always do), `--quiet` (`submit` only: no hint block). A detached `submit` prints only the job id to stdout and a hint block to stderr with ready-to-copy commands (`queued <job-id> (profile ..., label ...)`, `follow: localrunner wait <job-id>`, `result: localrunner log <job-id> --tail 50`, `cancel: localrunner cancel <job-id> --as <label>`); `--quiet`, `--json` and `run` print no block. `--as` is required; inside GitHub Actions it defaults to `github:<workflow>/<job>`. Read commands accept `--json`.
 
 `wait` prints to standard error the reason the order waits and one line per change (`running on runner X`, `step NAME`, `finished: STATE`); with `--json` each line is a JSON object with `job` and `event`. A step that exits with code 127 gets the line `=== hint: exit 127: `PROGRAM` was not found on runner NAME; ... ===` in the output of `wait` and `run` and in `explain`: list the program in `programs` of the profile so the order goes to a runner that has it.
 

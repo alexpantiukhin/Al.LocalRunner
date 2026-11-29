@@ -16,10 +16,10 @@ async fn dead_sender_job_is_cancelled_and_detached_job_survives() {
     let (main, roles) = machine(&dir, "main", "", &["r1", "r2"], &runner_toml()).await;
     let profiles = format!(
         "{}\n{}\n{}\n{}",
-        held_profile("attached", &gate, 120, "mem_mb = 256\n"),
-        held_profile("detached", &gate, 120, "mem_mb = 256\n"),
-        echo_profile("waiting", "never-runs", 60, "mem_mb = 256\n"),
-        held_profile("unknown", &gate, 120, "mem_mb = 256\n"),
+        held_profile("attached", &gate, 120, "mem_mb = 256\ncpu = 1\n"),
+        held_profile("detached", &gate, 120, "mem_mb = 256\ncpu = 1\n"),
+        echo_profile("waiting", "never-runs", 60, "mem_mb = 256\ncpu = 1\n"),
+        held_profile("unknown", &gate, 120, "mem_mb = 256\ncpu = 1\n"),
     );
     let repo = repo(&dir, &profiles);
 
@@ -89,7 +89,10 @@ async fn hub_restart_resumes_results_without_duplicates() {
     let gate = Gate::new().await;
     let release = Release::new(&[&gate]);
     let (main, mut roles) = machine(&dir, "main", "", &["r1"], &runner_toml()).await;
-    let repo = repo(&dir, &held_profile("asleep", &gate, 120, "mem_mb = 256\n"));
+    let repo = repo(
+        &dir,
+        &held_profile("asleep", &gate, 120, "mem_mb = 256\ncpu = 1\n"),
+    );
     let (client, job) = submit(&main, &repo, "asleep", None).await;
     let helper = gate.started("asleep", "child").await;
     until_output(&client, &job, "child-started").await;

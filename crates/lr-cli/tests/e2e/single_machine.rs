@@ -33,7 +33,7 @@ async fn single_machine_submit_wait_passes_and_history_has_one_row() {
     runner_online(&layout, "r1").await;
 
     let profiles = format!(
-        "[profile.unit]\ncommand = {}\ntimeout_s = 60\nmem_mb = 256\nsecrets = [\"{SECRET_NAME}\"]\n",
+        "[profile.unit]\ncommand = {}\ntimeout_s = 60\nmem_mb = 256\ncpu = 1\nsecrets = [\"{SECRET_NAME}\"]\n",
         toml_str(&echo_secret())
     );
     let repo = repo(&dir, &profiles);

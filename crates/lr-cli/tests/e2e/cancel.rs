@@ -14,12 +14,12 @@ async fn cancel_of_a_running_job_kills_the_tree_and_frees_the_pool() {
     let (main, roles) = machine(&dir, "main", "", &["r1"], &runner_toml()).await;
     let (guest, guest_hub) = joined_hub(&dir, &main, "guest", "guest", None).await;
     let tree = format!(
-        "[profile.tree]\ncommand = {}\ntimeout_s = 120\nmem_mb = 256\n",
+        "[profile.tree]\ncommand = {}\ntimeout_s = 120\nmem_mb = 256\ncpu = 1\n",
         toml_str(&gate.command(Mode::Tree, "tree"))
     );
     let profiles = format!(
         "{tree}\n{}",
-        echo_profile("behind", "never-runs", 60, "mem_mb = 256\n")
+        echo_profile("behind", "never-runs", 60, "mem_mb = 256\ncpu = 1\n")
     );
     let repo = repo(&dir, &profiles);
 

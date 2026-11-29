@@ -83,6 +83,7 @@ async fn all_roles_start_from_wiring_on_loopback() {
 command = \"echo wired\"
 timeout_s = 60
 mem_mb = 256
+cpu = 1
 ",
     )
     .unwrap();

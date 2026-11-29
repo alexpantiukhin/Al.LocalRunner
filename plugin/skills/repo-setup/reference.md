@@ -8,8 +8,9 @@ Only `[profile.<name>]` and `[needs.<name>]` are read at the top level; any othe
 
 `[profile.<name>]` keys:
 - `command` (one step) or `steps` (an ordered list), never both.
-- `timeout_s`: required, no default.
-- `mem_mb`, `cpu`, `disk_mb`: what the job holds while it runs.
+- `timeout_s`, `mem_mb`, `cpu`: what the job holds while it runs. A profile may leave them out; then every run must bring `--timeout`, `--mem` and `--cpu` (the order is refused and names the missing flags), and `timeout_s` of a profile that has none is set by `--timeout`. A value counts as declared when the profile or every step declares it (the step timeouts add up).
+- `disk_mb`: disk the job holds; no flag, optional.
+- `full = "<profile>"`: in a narrow profile (one test or package) that declares no resources, the name of the profile of the full run that declares `timeout_s`, `mem_mb` and `cpu`; its values are the upper bound and the start of a first run with no history. `profile check` verifies it and warns about a profile that leaves values to the run without `full`.
 - `platforms`: a list of platform names; `platform.<P>` tables override `command`, `steps`, `timeout_s`, `mem_mb`, `cpu`, `disk_mb` for one platform.
 - `programs`: names, or `{ name = "...", check = "..." }`. List every program the command or a step runs (`python`, `git`, `node`): nothing reads the command text, so a profile without `programs` can land on a runner that does not have the program and fails there in milliseconds.
 - `tags`: resources held for the run; `exclusive`: tags nobody else may hold meanwhile.
@@ -22,14 +23,18 @@ Only `[profile.<name>]` and `[needs.<name>]` are read at the top level; any othe
 - `needs`: the name of a `[needs.<name>]` set the profile inherits from, with field overrides.
 - `args.<name>`: a named argument filled with `--arg name=value`; keys `one_of` or `pattern`, `default`, `many`, `join`. A command uses `{name}`; `{? text {name}}` is an optional segment. Spaces at the edges of a segment are dropped, so put the separator outside it: `--no-fail-fast {? -p {pkg}}`, not `--no-fail-fast{? -p {pkg}}` (that glues to `--no-fail-fast-p core`). `profile check` prints the command expanded with every optional argument given and with none given; read it after writing a template.
 
-Example of one profile for the whole set and for a part of it:
+Example of a full profile and a narrow one for a part of it:
 
 ```toml
-[profile.test]
-command   = "cargo test --no-fail-fast {? -p {pkg}} {? {filter}}"
+[profile.test-all]
+command   = "cargo test --no-fail-fast"
 timeout_s = 1800
 mem_mb    = 8192
 cpu       = 4
+
+[profile.test]
+command = "cargo test --no-fail-fast {? -p {pkg}} {? {filter}}"
+full    = "test-all"
 
 [profile.test.args.pkg]
 pattern = "[a-z0-9_-]+"
@@ -38,7 +43,7 @@ pattern = "[a-z0-9_-]+"
 pattern = "[A-Za-z0-9_:]+"
 ```
 
-`localrunner run test --as <label>` runs everything, `localrunner run test --arg pkg=core --arg filter=parse --as <label>` one package and one name filter. An argument without a `default` and outside `{? ...}` is required.
+`localrunner run test-all --as <label>` runs everything with the declared values; `localrunner run test --arg pkg=core --arg filter=parse --timeout 300 --mem 2g --cpu 1 --as <label>` runs one package and one name filter with the values chosen for it. An argument without a `default` and outside `{? ...}` is required.
 
 Step keys: `name`, `command`, `timeout_s`, `continue_on_failure`; also `mem_mb`, `cpu`, `tags`, `secrets`.
 
