@@ -1116,10 +1116,18 @@ fn a_machine_card_gives_the_os_and_the_free_disk_their_own_lines() {
         .iter()
         .map(|l| l.as_str().unwrap())
         .collect();
-    assert!(lines.contains(&"Debian GNU/Linux 12 (bookworm)"), "{lines:?}");
-    assert!(lines.iter().any(|l| l.starts_with("disk free ")), "{lines:?}");
     assert!(
-        lines.iter().all(|l| !(l.contains("bookworm") && l.contains("disk free"))),
+        lines.contains(&"Debian GNU/Linux 12 (bookworm)"),
+        "{lines:?}"
+    );
+    assert!(
+        lines.iter().any(|l| l.starts_with("disk free ")),
+        "{lines:?}"
+    );
+    assert!(
+        lines
+            .iter()
+            .all(|l| !(l.contains("bookworm") && l.contains("disk free"))),
         "{lines:?}"
     );
 }

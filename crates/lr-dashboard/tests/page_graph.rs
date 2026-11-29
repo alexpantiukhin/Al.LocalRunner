@@ -352,5 +352,9 @@ fn a_machine_of_containers_only_shows_the_os_and_the_disk_of_its_containers() {
     ) else {
         return;
     };
-    assert_eq!(v, serde_json::json!({"os": "Alpine Linux v3.20", "disk": 500, "total": 500}), "{v}");
+    assert_eq!(
+        v,
+        serde_json::json!({"os": "Alpine Linux v3.20", "disk": 500, "total": 500}),
+        "{v}"
+    );
 }

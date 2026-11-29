@@ -45,8 +45,12 @@ fn the_environment_is_a_container_exactly_when_the_process_is_in_one() {
 
 #[test]
 fn linux_is_named_by_its_release_file() {
-    let text = "NAME=\"Debian GNU/Linux\"\nPRETTY_NAME=\"Debian GNU/Linux 12 (bookworm)\"\nID=debian\n";
-    assert_eq!(os_name_from("linux", Some(text)), "Debian GNU/Linux 12 (bookworm)");
+    let text =
+        "NAME=\"Debian GNU/Linux\"\nPRETTY_NAME=\"Debian GNU/Linux 12 (bookworm)\"\nID=debian\n";
+    assert_eq!(
+        os_name_from("linux", Some(text)),
+        "Debian GNU/Linux 12 (bookworm)"
+    );
     let plain = "PRETTY_NAME=Alpine Linux v3.20\n";
     assert_eq!(os_name_from("linux", Some(plain)), "Alpine Linux v3.20");
 }
@@ -55,7 +59,10 @@ fn linux_is_named_by_its_release_file() {
 fn linux_without_a_release_name_and_other_systems_are_named_by_the_system() {
     assert_eq!(os_name_from("linux", None), "linux");
     assert_eq!(os_name_from("linux", Some("ID=debian\n")), "linux");
-    assert_eq!(os_name_from("windows", Some("PRETTY_NAME=\"x\"")), "windows");
+    assert_eq!(
+        os_name_from("windows", Some("PRETTY_NAME=\"x\"")),
+        "windows"
+    );
     assert_eq!(os_name_from("macos", None), "macos");
 }
 

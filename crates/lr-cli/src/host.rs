@@ -171,7 +171,13 @@ pub fn os_name_from(system: &str, release: Option<&str>) -> String {
         let pretty = release.and_then(|text| {
             text.lines()
                 .find_map(|line| line.strip_prefix("PRETTY_NAME="))
-                .map(|value| value.trim().trim_matches('"').trim_matches('\'').to_string())
+                .map(|value| {
+                    value
+                        .trim()
+                        .trim_matches('"')
+                        .trim_matches('\'')
+                        .to_string()
+                })
                 .filter(|value| !value.is_empty())
         });
         if let Some(name) = pretty {
