@@ -136,3 +136,14 @@ fn capabilities_carry_the_environment_the_host_reported() {
         Some(RunnerEnvironment::Container)
     );
 }
+
+#[test]
+fn capabilities_carry_the_os_the_host_reported() {
+    let mut s = parse("");
+    assert_eq!(s.capabilities(None).os, None);
+    s.os = Some("Debian GNU/Linux 12 (bookworm)".to_string());
+    assert_eq!(
+        s.capabilities(None).os.as_deref(),
+        Some("Debian GNU/Linux 12 (bookworm)")
+    );
+}

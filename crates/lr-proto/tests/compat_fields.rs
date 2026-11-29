@@ -92,6 +92,20 @@ fn the_limit_capability_is_absent_from_older_runners_and_sent_only_when_set() {
     assert_eq!(serde_json::from_value::<WireCapabilities>(v).unwrap(), new);
 }
 #[test]
+fn runner_capabilities_of_an_older_runner_have_no_os() {
+    let mut caps = caps();
+    caps.os = None;
+    let v = serde_json::to_value(&caps).unwrap();
+    assert!(!keys(&v).contains(&"os".to_string()));
+    let old: WireCapabilities = serde_json::from_value(v.clone()).unwrap();
+    assert_eq!(old.os, None);
+    let mut newer = v.clone();
+    newer["os"] = json!("Debian GNU/Linux 12 (bookworm)");
+    let parsed: WireCapabilities = serde_json::from_value(newer).unwrap();
+    assert_eq!(parsed.os.as_deref(), Some("Debian GNU/Linux 12 (bookworm)"));
+}
+
+#[test]
 fn runner_capabilities_of_an_older_runner_have_no_environment() {
     let mut caps = caps();
     caps.environment = None;

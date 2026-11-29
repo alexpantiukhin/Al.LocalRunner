@@ -11,6 +11,7 @@ const PRELUDE: &str = r#"function runner(name, o) {
   if (o.liveness !== null) r.liveness = o.liveness || (r.online ? "online" : "offline");
   if (o.busy !== undefined) r.busy = o.busy;
   if (o.env) r.caps.environment = o.env;
+  if (o.os) r.caps.os = o.os;
   if (o.kind) r.kind = o.kind;
   return r;
 }
@@ -218,7 +219,7 @@ fn working_runners_and_waiting_orders_are_counted_in_the_totals() {
 }
 
 #[test]
-fn machine_disk_is_the_largest_free_disk_of_its_host_runners() {
+fn machine_disk_is_the_largest_free_disk_of_its_host_runners_else_of_its_containers() {
     let Some(v) = run(
         "disk",
         r#"var g = buildGraph(data([
@@ -229,7 +230,7 @@ fn machine_disk_is_the_largest_free_disk_of_its_host_runners() {
     ) else {
         return;
     };
-    assert_eq!(v, serde_json::json!({"a": 300, "b": null, "t": 300}), "{v}");
+    assert_eq!(v, serde_json::json!({"a": 300, "b": 50, "t": 350}), "{v}");
 }
 
 #[test]
@@ -318,4 +319,38 @@ fn a_runner_keeps_what_its_card_shows_and_a_container_column_names_its_os() {
         serde_json::json!({"version": "0.15.0", "tags": ["gradle"], "timeout": 3600, "seen": 1700000000000u64, "os": "linux"}),
         "{v}"
     );
+}
+
+#[test]
+fn a_runner_names_its_os_itself_before_the_platforms_it_declares() {
+    let Some(v) = run(
+        "own-os",
+        r#"var g = buildGraph(data([
+          { name: "a", zone: "local", runners: [runner("h1", { os: "Debian GNU/Linux 12 (bookworm)", platforms: ["ci"] }),
+            runner("c1", { env: "container", os: "Alpine Linux v3.20", platforms: [] })] }]));
+        var m = g.machines[0];
+        console.log(JSON.stringify({ host: m.host[0].os, box: m.container[0].os, m: m.os, c: m.containerOs }));"#,
+    ) else {
+        return;
+    };
+    assert_eq!(
+        v,
+        serde_json::json!({"host": "Debian GNU/Linux 12 (bookworm)", "box": "Alpine Linux v3.20",
+            "m": "Debian GNU/Linux 12 (bookworm)", "c": "Alpine Linux v3.20"}),
+        "{v}"
+    );
+}
+
+#[test]
+fn a_machine_of_containers_only_shows_the_os_and_the_disk_of_its_containers() {
+    let Some(v) = run(
+        "box-only",
+        r#"var g = buildGraph(data([
+          { name: "a", zone: "lan", runners: [runner("c1", { env: "container", os: "Alpine Linux v3.20", disk: 500, platforms: [] })] }]));
+        var m = g.machines[0];
+        console.log(JSON.stringify({ os: m.os, disk: m.diskFreeMb, total: g.totals.diskFreeMb }));"#,
+    ) else {
+        return;
+    };
+    assert_eq!(v, serde_json::json!({"os": "Alpine Linux v3.20", "disk": 500, "total": 500}), "{v}");
 }
