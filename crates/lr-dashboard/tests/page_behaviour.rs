@@ -921,11 +921,20 @@ fn the_runner_card_lists_the_rows_of_the_model_and_has_no_field_list_of_its_own(
     assert_eq!(
         out["cells"],
         serde_json::json!([
-            ["DT", "name", ""], ["DD", "docker-1", ""],
-            ["DT", "state", ""], ["DD", "online, busy; can start a job now: no", "tone-ok"],
-            ["DT", "programs", ""], ["DD", "git (only the programs declared in [programs] are listed)", ""],
-            ["DT", "", ""], ["DD", "programs not found: adb", "tone-warn"],
-            ["DT", "unmet", ""], ["DD", "adb not found", "tone-bad"]
+            ["DT", "name", ""],
+            ["DD", "docker-1", ""],
+            ["DT", "state", ""],
+            ["DD", "online, busy; can start a job now: no", "tone-ok"],
+            ["DT", "programs", ""],
+            [
+                "DD",
+                "git (only the programs declared in [programs] are listed)",
+                ""
+            ],
+            ["DT", "", ""],
+            ["DD", "programs not found: adb", "tone-warn"],
+            ["DT", "unmet", ""],
+            ["DD", "adb not found", "tone-bad"]
         ]),
         "{out}"
     );
@@ -952,7 +961,10 @@ fn a_snapshot_without_runner_cards_shows_the_graph_and_no_card_error() {
         "a_snapshot_without_runner_cards",
     );
     let text = out["text"].as_str().unwrap();
-    assert!(text.contains("box-1") && text.contains("docker-1"), "{text}");
+    assert!(
+        text.contains("box-1") && text.contains("docker-1"),
+        "{text}"
+    );
     assert_eq!(out["hidden"], false, "{out}");
     assert_eq!(out["title"], "box-1", "{out}");
     assert_eq!(
@@ -991,8 +1003,16 @@ fn there_are_no_runners_or_brokers_tabs_and_g_r_does_nothing() {
         scenario,
         "no_runners_tab",
     );
-    assert_eq!(out["r"], serde_json::json!({"queue": false, "hash": ""}), "{out}");
-    assert_eq!(out["b"], serde_json::json!({"queue": false, "hash": ""}), "{out}");
+    assert_eq!(
+        out["r"],
+        serde_json::json!({"queue": false, "hash": ""}),
+        "{out}"
+    );
+    assert_eq!(
+        out["b"],
+        serde_json::json!({"queue": false, "hash": ""}),
+        "{out}"
+    );
     assert_eq!(
         out["old"],
         serde_json::json!({"nodes": false, "queue": true}),
