@@ -6,10 +6,12 @@ use super::jobs::hub;
 use super::read_cmd::explain;
 use crate::paths::Layout;
 use lr_core::{JobId, StepState};
-use lr_proto::{CliReply, CliRequest, QueueEvent};
+use lr_proto::{CliReply, CliRequest, QueueEvent, ReasonCode, RejectReason};
 use std::io::Write;
 
-/// The line for `event` when it concerns `job`: it started, a step started, it finished.
+/// The line for `event` when it concerns `job`: it started, a step started, it finished. A broker
+/// that gives a waiting order back to be placed at another broker ends its own record with the
+/// reason `Moved`: that is no result of the order, so it says `moved`, not `finished`.
 pub fn event_line(event: &QueueEvent, job: &JobId) -> Option<String> {
     match event {
         QueueEvent::JobStarted { job: j, runner } if j == job => {
@@ -20,6 +22,19 @@ pub fn event_line(event: &QueueEvent, job: &JobId) -> Option<String> {
         {
             Some(format!("step {}", step.name))
         }
+        QueueEvent::JobFinished {
+            job: j,
+            reason: Some(ReasonCode::Moved),
+            ..
+        } if j == job => Some("moved: a broker gave the order back, it starts at another broker".into()),
+        QueueEvent::JobFinished {
+            job: j,
+            reason: Some(ReasonCode::Rejected(RejectReason::RunnerOffline)),
+            ..
+        } if j == job => Some(
+            "returned: the runners that suit the order stayed offline for an hour, the hub looks for another broker or refuses it"
+                .into(),
+        ),
         QueueEvent::JobFinished { job: j, state, .. } if j == job => {
             Some(format!("finished: {}", format!("{state:?}").to_lowercase()))
         }

@@ -4,6 +4,7 @@ timeout_s = 1800
 mem_mb    = 8192
 cpu       = 4
 tags      = ["cargo"]
+programs  = ["node"]
 cache     = ["target"]
 
 [profile.rust-build]
@@ -20,6 +21,7 @@ timeout_s = 1800
 mem_mb    = 5120
 cpu       = 2
 tags      = ["cargo"]
+programs  = ["node"]
 cache     = ["target"]
 
 [profile.skills-lint]
@@ -35,6 +37,7 @@ timeout_s = 3600
 mem_mb    = 8192
 cpu       = 4
 tags      = ["cargo"]
+programs  = ["node"]
 cache     = ["target"]
 steps = [
   { name = "fmt",    command = "cargo fmt --check",                                       timeout_s = 120 },
@@ -78,6 +81,7 @@ steps = [
 command   = "cargo test --locked --no-fail-fast -j 2 {? -p {pkg}} {? --features {features}} {? --{target}} {? --test {test}} {? {filter}}"
 full      = "rust-unit"
 tags      = ["cargo"]
+programs  = ["node"]
 cache     = ["target"]
 
 [profile.rust-deny]

@@ -43,13 +43,15 @@ pub enum RejectReason {
     CommandNotAllowed,
     /// A resource the submitter set for this run (`--mem`, `--cpu`) exceeds the pool.
     OverrideAbovePool,
+    /// Every runner that suits the order stayed offline for an hour of waiting.
+    RunnerOffline,
     /// A `rejected_*` code of a newer minor version, kept as received (full code).
     Other(String),
 }
 
 impl RejectReason {
     /// Every rejection reason.
-    pub const ALL: [RejectReason; 18] = [
+    pub const ALL: [RejectReason; 19] = [
         RejectReason::PoolMemory,
         RejectReason::PoolCpu,
         RejectReason::Timeout,
@@ -68,6 +70,7 @@ impl RejectReason {
         RejectReason::ServiceNotAllowed,
         RejectReason::CommandNotAllowed,
         RejectReason::OverrideAbovePool,
+        RejectReason::RunnerOffline,
     ];
 
     /// The full code, `rejected_<name>`.
@@ -91,6 +94,7 @@ impl RejectReason {
             RejectReason::ServiceNotAllowed => "rejected_service_not_allowed",
             RejectReason::CommandNotAllowed => "rejected_command_not_allowed",
             RejectReason::OverrideAbovePool => "rejected_override_above_pool",
+            RejectReason::RunnerOffline => "rejected_runner_offline",
             RejectReason::Other(name) => name.as_str(),
         }
     }

@@ -1,6 +1,6 @@
 use lr_cli::commands::wait_events::{event_line, line_json, needs_reexplain};
 use lr_core::{JobId, JobState, StepState};
-use lr_proto::{QueueEvent, StepView};
+use lr_proto::{QueueEvent, ReasonCode, RejectReason, StepView};
 
 fn step(name: &str, state: StepState) -> StepView {
     StepView {
@@ -43,6 +43,32 @@ fn the_events_of_the_job_become_one_line_each_and_other_jobs_say_nothing() {
         reason: None,
     };
     assert_eq!(event_line(&finished, &job).unwrap(), "finished: failed");
+}
+
+#[test]
+fn an_order_given_back_to_move_is_said_to_move_and_is_not_a_finished_run() {
+    let job = JobId("j1".into());
+    let moved = QueueEvent::JobFinished {
+        job: job.clone(),
+        state: JobState::Cancelled,
+        reason: Some(ReasonCode::Moved),
+    };
+    let line = event_line(&moved, &job).unwrap();
+    assert!(line.starts_with("moved:") && !line.contains("finished"), "{line}");
+    assert!(event_line(&moved, &JobId("j2".into())).is_none());
+    let offline = QueueEvent::JobFinished {
+        job: job.clone(),
+        state: JobState::Cancelled,
+        reason: Some(ReasonCode::Rejected(RejectReason::RunnerOffline)),
+    };
+    let line = event_line(&offline, &job).unwrap();
+    assert!(line.starts_with("returned:") && !line.contains("finished"), "{line}");
+    let cancelled = QueueEvent::JobFinished {
+        job: job.clone(),
+        state: JobState::Cancelled,
+        reason: Some(ReasonCode::CancelledByUser),
+    };
+    assert_eq!(event_line(&cancelled, &job).unwrap(), "finished: cancelled");
 }
 
 #[test]

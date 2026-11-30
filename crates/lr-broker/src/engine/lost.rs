@@ -78,6 +78,7 @@ impl Engine {
             self.return_stranded().await;
             changed = true;
         }
+        changed |= self.expire_offline(now).await;
         changed |= self.run_retries().await;
         changed |= self.orphans(now).await;
         if changed {
