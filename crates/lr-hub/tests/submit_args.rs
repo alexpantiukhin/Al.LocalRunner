@@ -189,3 +189,55 @@ async fn non_empty_arg_gives_no_empty_warning() {
     }
     until(&local, "order sent", || local.orders().len() == 1).await;
 }
+
+
+#[test]
+fn order_needs_narrows_the_zones_and_binds_the_args_into_the_step_commands() {
+    let zoned = || {
+        lr_core::parse_profiles(PROFILES)
+            .unwrap()
+            .into_iter()
+            .find(|p| p.name == "zoned")
+            .unwrap()
+    };
+    let alpha = [("target".to_string(), "alpha".to_string())];
+    let all = lr_hub::order_needs(zoned(), None, None, &alpha).unwrap();
+    assert!(all.commands.contains("cargo test alpha"), "{:?}", all.commands);
+    assert!(all.commands.contains("git fetch origin alpha && cargo test alpha"));
+    let local: std::collections::BTreeSet<Zone> = [Zone::Local].into();
+    let near = lr_hub::order_needs(zoned(), None, Some(&local), &alpha).unwrap();
+    assert_eq!(near.zones, Some(local));
+    assert!(!near.commands.contains("git fetch origin alpha && cargo test alpha"));
+    let beta = [("target".to_string(), "beta".to_string())];
+    assert!(lr_hub::order_needs(zoned(), None, None, &beta)
+        .unwrap()
+        .commands
+        .contains("cargo test beta"));
+}
+
+#[tokio::test]
+async fn order_needs_equals_what_the_order_of_submit_carries() {
+    let mut rig = Rig::new();
+    let local = rig.local_broker(Script::local_runner());
+    rig.start();
+    let cli = rig.cli().await;
+    let args = [("target", "alpha"), ("pkg", "core")];
+    cli.submit(with_args("targeted", None, &args)).await;
+    until(&local, "order sent", || local.orders().len() == 1).await;
+    let spec = &local.orders()[0].spec;
+    let profile = lr_core::parse_profiles(PROFILES)
+        .unwrap()
+        .into_iter()
+        .find(|p| p.name == "targeted")
+        .unwrap();
+    let given: Vec<(String, String)> = args
+        .iter()
+        .map(|(n, v)| (n.to_string(), v.to_string()))
+        .collect();
+    let mut want = spec.requirements.clone();
+    want.commands = spec.all_steps().map(|s| s.command.clone()).collect();
+    assert_eq!(
+        lr_hub::order_needs(profile, None, None, &given).unwrap(),
+        want
+    );
+}
