@@ -132,9 +132,12 @@ impl Engine {
                     Err(reply) => reply,
                 }
             }
-            ReadRequest::Explain { job, client } => {
-                self.explain(&viewer, job, client.as_deref()).await
+            ReadRequest::Explain { job, client: run } => {
+                self.explain(&viewer, client, job, run.as_deref()).await
             }
+            ReadRequest::Fits { .. } => ReadReply::Fits {
+                fits: Vec::new(),
+            },
             ReadRequest::Log {
                 job,
                 step,
@@ -390,7 +393,13 @@ impl Engine {
         }
     }
 
-    async fn explain(&self, viewer: &Viewer, job: JobId, client: Option<&str>) -> ReadReply {
+    async fn explain(
+        &self,
+        viewer: &Viewer,
+        asker: &Client,
+        job: JobId,
+        client: Option<&str>,
+    ) -> ReadReply {
         let (rec, a) = match self.run_of(viewer, &job, client).await {
             Ok(found) => found,
             Err(reply) => return reply,
@@ -434,16 +443,7 @@ impl Engine {
         };
         let text = match self.find(key) {
             Some(j) if j.runner.is_none() && a.sees_fields() => {
-                let mut refused: Vec<String> = self
-                    .runner_views()
-                    .iter()
-                    .filter_map(|view| {
-                        lr_core::routing::suitable(&j.entry, view, &self.site)
-                            .err()
-                            .map(|m| format!("{}: {m}", view.name))
-                    })
-                    .collect();
-                refused.sort();
+                let refused = self.refused(&j.entry.client, &j.entry.order.requirements);
                 if refused.is_empty() {
                     text
                 } else {
@@ -472,7 +472,12 @@ impl Engine {
             Some(j) if j.runner.is_none() && a.sees_fields() => self.wait_detail(viewer, key),
             _ => None,
         };
-        ReadReply::Explain { job, text, detail }
+        ReadReply::Explain {
+            job,
+            text,
+            detail,
+            fits: None,
+        }
     }
 
     /// Who the queued order `key` waits for and the upper bound of its wait, when it waits for

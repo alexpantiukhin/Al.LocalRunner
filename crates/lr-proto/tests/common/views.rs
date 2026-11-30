@@ -60,6 +60,12 @@ pub fn read_requests() -> Vec<ReadRequest> {
         },
         ReadRequest::Unsubscribe { sub: 4 },
         ReadRequest::Unfollow { req: 9 },
+        ReadRequest::Fits {
+            needs: lr_proto::JobNeeds {
+                requirements: requirements(),
+                args: [("ref".to_string(), "main".to_string())].into(),
+            },
+        },
     ]
 }
 
@@ -134,6 +140,20 @@ pub fn read_replies() -> Vec<ReadReply> {
                 unnamed: 1,
                 bound_s: 3000,
             }),
+            fits: Some(vec![lr_proto::RunnerFit {
+                runner: "r1".into(),
+                fits: false,
+                reasons: vec!["adb not found".into()],
+                state: RunnerLiveness::Offline,
+            }]),
+        },
+        ReadReply::Fits {
+            fits: vec![lr_proto::RunnerFit {
+                runner: "r2".into(),
+                fits: true,
+                reasons: Vec::new(),
+                state: RunnerLiveness::Online,
+            }],
         },
         ReadReply::Stats(stats()),
         ReadReply::Runners {

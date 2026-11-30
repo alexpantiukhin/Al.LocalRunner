@@ -359,6 +359,7 @@ impl Engine {
                 job: job.clone(),
                 text: format!("rejected: {detail} ({})", code.as_str()),
                 detail: None,
+                fits: None,
             },
             _ => lr_proto::ReadReply::Job(Box::new(lr_proto::JobDetail {
                 summary: f.summary.clone(),

@@ -220,6 +220,13 @@ pub enum ReadRequest {
         /// Subscription id.
         sub: u64,
     },
+    /// Which runners suit these requirements of an order of the asking client, with the zone of
+    /// each runner judged relative to that client; answered with [`ReadReply::Fits`], by an
+    /// older broker with [`ReadReply::Unknown`].
+    Fits {
+        /// What the order needs.
+        needs: JobNeeds,
+    },
     /// Stop streaming the log that the read call `req` of this connection follows (the viewer
     /// went away); answered with [`ReadReply::Unsubscribed`] carrying `req`.
     Unfollow {
@@ -611,6 +618,21 @@ pub enum RunnerKind {
 /// lists unless they are asked for it: seven days.
 pub const LONG_OFFLINE_S: u64 = 7 * 24 * 3600;
 
+/// The verdict of one runner for the requirements of an order: whether the scheduler would give
+/// the order to it, and why not, computed from the runner as it is now.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RunnerFit {
+    /// The runner.
+    pub runner: String,
+    /// Whether the runner suits the order; an offline runner that suits it fits.
+    pub fits: bool,
+    /// Why it does not suit, one reason each; empty when it fits.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub reasons: Vec<String>,
+    /// How recently the runner was heard.
+    pub state: RunnerLiveness,
+}
+
 /// A runner on the runners page.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RunnerInfo {
@@ -715,9 +737,20 @@ pub enum ReadReply {
         /// for capacity; absent otherwise and from an older broker.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         detail: Option<WaitDetail>,
+        /// The verdict of every runner known to the broker, except those offline for
+        /// [`LONG_OFFLINE_S`] or longer; absent for a reader who may not see the fields of the
+        /// order, for a finished job whose stored order is unreadable, and from an older broker.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        fits: Option<Vec<RunnerFit>>,
     },
     /// Answer to `stats`.
     Stats(StatsView),
+    /// Answer to `fits`: the verdict of every runner known to the broker, except those offline
+    /// for [`LONG_OFFLINE_S`] or longer.
+    Fits {
+        /// The verdicts, by runner name.
+        fits: Vec<RunnerFit>,
+    },
     /// Answer to `runners`.
     Runners {
         /// The runners.
