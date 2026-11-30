@@ -135,6 +135,7 @@ struct Case {
     after_restart: Vec<PoolRunner>,
     service_runner: Option<Option<bool>>,
     pool_hangs: bool,
+    service_rights: bool,
 }
 
 struct Outcome {
@@ -149,6 +150,7 @@ struct Outcome {
     broker_stops: usize,
     out: String,
     said: Vec<String>,
+    service_starts: Vec<Vec<String>>,
 }
 
 async fn run(case: Case) -> Outcome {
@@ -157,6 +159,7 @@ async fn run(case: Case) -> Outcome {
     let mut roles = FakeRoles::new(false, case.answers);
     roles.service_runner = case.service_runner;
     roles.pool_hangs = case.pool_hangs;
+    roles.service_rights = case.service_rights;
     let lock = lr_cli::upgrade_lock::lock_path(&layout);
     *roles.lock_file.lock().unwrap() = Some(lock.clone());
     *roles.after_restart.lock().unwrap() = case.after_restart.clone();
@@ -208,6 +211,7 @@ async fn run(case: Case) -> Outcome {
         roles.broker_stops(),
     );
     let out = String::from_utf8_lossy(&out).into_owned();
+    let service_starts = roles.service_starts.lock().unwrap().clone();
     Outcome {
         result,
         copies,
@@ -220,6 +224,7 @@ async fn run(case: Case) -> Outcome {
         broker_stops,
         out,
         said: roles.said(),
+        service_starts,
     }
 }
 
@@ -242,6 +247,7 @@ fn case(old: &'static str, new: &'static str) -> Case {
         after_restart: Vec::new(),
         service_runner: None,
         pool_hangs: false,
+        service_rights: true,
     }
 }
 
@@ -818,6 +824,7 @@ fn report_of(o: &Outcome) -> String {
         .iter()
         .position(|l| {
             l.trim_start_matches("ok")
+                .trim_start_matches("fail")
                 .trim_start()
                 .starts_with("upgraded to")
         })
@@ -848,7 +855,7 @@ async fn a_runner_service_is_not_started_again_nor_waited_for_and_its_restart_is
     let mut c = case("0.1.0 (protocol 1.0)", "0.1.1 (protocol 1.0)");
     c.service_runner = Some(Some(true));
     c.pool = vec![peer("local:r1", "local:alex", Some("0.1.0"), true)];
-    c.after_restart = vec![peer("local:r1", "local:alex", Some("0.1.0"), false)];
+    c.after_restart = vec![peer("local:r1", "local:alex", Some("0.1.1"), true)];
     let started = tokio::time::Instant::now();
     let o = run(c).await;
     assert_eq!(o.result, Ok(0), "the upgrade itself succeeded");
@@ -861,10 +868,44 @@ async fn a_runner_service_is_not_started_again_nor_waited_for_and_its_restart_is
     let said = o.said.join("\n");
     assert!(
         said.contains("runner r1 runs as the OS service")
-            && said.contains("restart it as administrator"),
+            && said.contains("asks for administrator rights"),
         "{said}"
     );
     assert!(!said.contains("did not reconnect"), "{said}");
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_runner_service_is_started_again_after_the_binary_is_replaced_and_the_summary_says_so() {
+    let mut c = case("0.1.0 (protocol 1.0)", "0.1.1 (protocol 1.0)");
+    c.service_runner = Some(Some(false));
+    let o = run(c).await;
+    assert_eq!(o.result, Ok(0));
+    assert_eq!(o.service_starts, vec![vec!["r1".to_string()]]);
+    let said = report_of(&o);
+    assert!(said.contains("runner r1: OS service"), "{said}");
+    assert!(said.contains("restarted"), "{said}");
+    assert!(said.trim_start().starts_with("ok"), "{said}");
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_runner_service_left_stopped_ends_with_code_1_a_failed_result_and_the_command_to_start_it(
+) {
+    let mut c = case("0.1.0 (protocol 1.0)", "0.1.1 (protocol 1.0)");
+    c.service_runner = Some(Some(false));
+    c.service_rights = false;
+    let o = run(c).await;
+    assert_eq!(o.result, Ok(1));
+    assert_eq!(o.service_starts, vec![vec!["r1".to_string()]]);
+    let said = report_of(&o);
+    assert!(said.trim_start().starts_with("fail"), "{said}");
+    assert!(!said.contains("\nok"), "{said}");
+    let last = said.lines().rfind(|l| l.contains("is stopped")).unwrap();
+    assert!(
+        last.contains("runner r1")
+            && last.contains("is stopped")
+            && last.contains("as administrator:"),
+        "{last}"
+    );
 }
 
 #[tokio::test(start_paused = true)]
@@ -964,6 +1005,8 @@ fn the_runners_of_this_installation_are_not_part_of_the_pool() {
         let caps = lr_proto::WireCapabilities {
             environment: None,
             os: None,
+            secrets: Default::default(),
+            job_env: Default::default(),
             platforms: Default::default(),
             mem_mb: 0,
             cpu: 0,

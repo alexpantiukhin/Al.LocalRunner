@@ -52,11 +52,16 @@ async fn hub_absent_cancels_waiting_orders_after_absent_after_min() {
 async fn waiting_orders_are_kept_with_queued_keep() {
     let h = Harness::start("[orphans]\nabsent_after_min = 10\nqueued = \"keep\"\n");
     waiting_order(&h).await;
+    h.poke().await;
     h.clock.advance(Duration::from_secs(3600));
     h.poke().await;
+    let row = h.job_row(ALEX, "j1").await.unwrap();
     assert_eq!(
-        h.job_row(ALEX, "j1").await.unwrap().job.state,
-        JobState::Queued
+        row.job.state,
+        JobState::Queued,
+        "{:?} {:?}",
+        row.job.cancel_reason,
+        row.job.cancelled_by
     );
 }
 

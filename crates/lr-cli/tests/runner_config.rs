@@ -99,6 +99,42 @@ fn elevation_and_secret_sources_are_read() {
 }
 
 #[test]
+fn the_runner_tells_its_secrets_by_name_with_source_and_state_and_never_a_value() {
+    let exe = toml::Value::String(format!(
+        "file:{}",
+        std::env::current_exe().unwrap().display()
+    ));
+    let gone = toml::Value::String(format!(
+        "file:{}",
+        std::env::temp_dir()
+            .join("lr-no-such-secret-file")
+            .display()
+    ));
+    let c = parse(
+        &format!(
+            "[secret.set_env]\nfrom = \"env:PATH\"\n[secret.unset_env]\nfrom = \"env:LR_NO_SUCH_VARIABLE_ZZ\"\n\
+             [secret.there]\nfrom = {exe}\n[secret.gone]\nfrom = {gone}\n\
+             [secret.vault]\nfrom = \"keychain:release\"\n\
+             [job_env]\nJAVA_HOME = \"/opt/jdk\"\ninherit = [\"ANDROID_HOME\"]\n"
+        ),
+        None,
+    );
+    let wire = c.settings.capabilities(None);
+    let state = |n: &str| (wire.secrets[n].source.as_str(), wire.secrets[n].set);
+    assert_eq!(state("set_env"), ("env", true));
+    assert_eq!(state("unset_env"), ("env", false));
+    assert_eq!(state("there"), ("file", true));
+    assert_eq!(state("gone"), ("file", false));
+    assert_eq!(state("vault"), ("keychain", false));
+    assert_eq!(
+        wire.job_env.iter().map(String::as_str).collect::<Vec<_>>(),
+        ["ANDROID_HOME", "JAVA_HOME"]
+    );
+    let sent = serde_json::to_string(&wire).unwrap();
+    assert!(!sent.contains("/opt/jdk"), "{sent}");
+}
+
+#[test]
 fn a_file_secret_source_takes_an_absolute_path() {
     let path = std::env::temp_dir().join("fake-token");
     let from = toml::Value::String(format!("file:{}", path.display()));

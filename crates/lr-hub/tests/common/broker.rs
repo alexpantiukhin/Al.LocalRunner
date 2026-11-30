@@ -38,6 +38,8 @@ pub fn caps(platforms: &[&str], machine: Option<&str>) -> WireCapabilities {
     WireCapabilities {
         environment: None,
         os: None,
+        secrets: Default::default(),
+        job_env: Default::default(),
         platforms: platforms.iter().map(|p| p.to_string()).collect(),
         mem_mb: 8192,
         cpu: 8,

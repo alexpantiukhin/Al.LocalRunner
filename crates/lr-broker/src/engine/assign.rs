@@ -66,6 +66,7 @@ impl Engine {
             .collect();
         self.evict_idle(plan.waiting.first().map(|(_, w)| w));
         self.note_waits(&plan.waiting);
+        self.note_offline(&plan.waiting, now);
         self.note_rules(&plan.waiting);
         for a in plan.assignments {
             self.assign(a, now).await;

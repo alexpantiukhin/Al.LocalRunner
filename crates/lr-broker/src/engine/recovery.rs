@@ -52,6 +52,8 @@ impl Engine {
         WireCapabilities {
             environment: None,
             os: None,
+            secrets: Default::default(),
+            job_env: Default::default(),
             platforms: row.platforms.clone(),
             mem_mb: pool.mem_mb,
             cpu: pool.cpu,

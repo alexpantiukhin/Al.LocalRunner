@@ -105,6 +105,42 @@ async fn offline_runner_does_not_count_as_suitable() {
 }
 
 #[tokio::test]
+async fn an_order_whose_only_fitting_runner_is_offline_is_placed_there_and_waits() {
+    let mut rig = Rig::new();
+    rig.join("lan-a").await;
+    let mut s = Script::linux(Zone::Lan);
+    s.runners[0].online = false;
+    let lan = rig.broker("lan-a", Zone::Lan, s);
+    rig.start();
+    wait_connected(&[&lan]).await;
+    let cli = rig.cli().await;
+    let job = cli.submit(submit("remote", Some("linux"))).await;
+    until(&lan, "order placed", || lan.orders().len() == 1).await;
+    assert!(rig.active(&job).await.is_some());
+}
+
+#[tokio::test]
+async fn an_order_that_no_registered_runner_fits_is_still_refused_with_the_figures() {
+    let mut rig = Rig::new();
+    rig.join("lan-a").await;
+    let mut s = Script::linux(Zone::Lan);
+    s.runners[0].caps = caps(&["windows"], None);
+    s.runners[0].online = false;
+    let lan = rig.broker("lan-a", Zone::Lan, s);
+    rig.start();
+    wait_connected(&[&lan]).await;
+    let cli = rig.cli().await;
+    let mut req = submit("remote", Some("linux"));
+    req.wait = true;
+    cli.submit(req).await;
+    match cli.reply().await {
+        CliReply::Rejected { code, .. } => assert_eq!(code, no_runner()),
+        other => panic!("{other:?}"),
+    }
+    assert!(lan.orders().is_empty());
+}
+
+#[tokio::test]
 async fn zone_limited_order_never_queries_remote() {
     let mut rig = Rig::new();
     let profiles = PROFILES.replace(

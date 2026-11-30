@@ -167,6 +167,30 @@ pub fn update_service_with(dry_run: bool, elevated: bool, installed: bool) -> Re
     Ok(if report.running_new { 0 } else { 1 })
 }
 
+/// `runner restart-service <names>`: starts the OS service of each runner again. Without
+/// administrator rights it is refused before any change.
+pub fn restart_runner_services(names: &[String], elevated: bool) -> Result<i32, String> {
+    needs_admin("runner restart-service", false, elevated)?;
+    Ok(restart_runner_services_on(&OsSystem, Os::current(), names))
+}
+
+/// Starts the OS service of each runner of `names` again through `system`, saying so for
+/// each; the exit code is 1 when one of them did not start.
+pub fn restart_runner_services_on(system: &dyn System, os: Os, names: &[String]) -> i32 {
+    let mut code = 0;
+    for name in names {
+        let service = runner_service::service_name(os, name);
+        match apply_all(system, &plans::restart_runner_service(os, &service)) {
+            Ok(()) => println!("runner {name}: OS service {service} restarted"),
+            Err(e) => {
+                code = 1;
+                println!("runner {name}: OS service {service} did not restart: {e}");
+            }
+        }
+    }
+    code
+}
+
 /// What `broker update-service` did to the service.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UpdateReport {

@@ -204,6 +204,9 @@ pub struct RunnersArgs {
     /// Add the programs, enforcement and cache columns.
     #[arg(long)]
     pub wide: bool,
+    /// Also list the runners that have been offline for more than 7 days.
+    #[arg(long)]
+    pub all: bool,
     /// Only this broker.
     #[arg(long)]
     pub broker: Option<String>,

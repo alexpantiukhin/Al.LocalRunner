@@ -1727,7 +1727,7 @@ fn up_and_upgrade_leave_a_runner_service_to_its_manager_and_say_how_to_restart_i
     }
     let upgrade = runner_service::upgrade_line(Os::MacOs, "box");
     assert!(
-        upgrade.contains("does not restart the service")
+        upgrade.contains("starts it again after the binary is replaced")
             && upgrade
                 .ends_with("sudo launchctl kickstart -k system/com.al-localrunner.runner-box"),
         "{upgrade}"
@@ -2286,4 +2286,52 @@ fn the_launchd_agent_of_a_role_is_found_by_its_command_line() {
     let (label, _) = agent_for_argv(&argv(&["runner", "run", "--name", "r1"]), home).unwrap();
     assert_eq!(label, "com.al-localrunner.runner-r1");
     assert!(agent_for_argv(&argv(&["broker", "run"]), home).is_none());
+}
+
+#[test]
+fn restarting_a_runner_service_is_the_service_managers_restart_on_each_os() {
+    use lr_cli::os_service::plans::restart_runner_service;
+    assert_eq!(
+        runs(&restart_runner_service(
+            Os::Linux,
+            "al-localrunner-runner-r1"
+        )),
+        ["systemctl restart al-localrunner-runner-r1.service"]
+    );
+    assert_eq!(
+        runs(&restart_runner_service(
+            Os::MacOs,
+            "com.al-localrunner.runner-r1"
+        )),
+        ["launchctl kickstart -k system/com.al-localrunner.runner-r1"]
+    );
+    assert_eq!(
+        runs(&restart_runner_service(Os::Windows, "AlLocalRunner-r1")),
+        ["net stop AlLocalRunner-r1", "sc.exe start AlLocalRunner-r1"]
+    );
+}
+
+#[test]
+fn a_runner_service_that_does_not_restart_gives_exit_code_1_and_the_others_still_restart() {
+    use lr_cli::commands::service_cmd::restart_runner_services_on;
+    struct Seen(RefCell<Vec<String>>);
+    impl System for Seen {
+        fn apply(&self, action: &Action) -> Result<(), String> {
+            let line = action.to_string();
+            self.0.borrow_mut().push(line.clone());
+            match line.contains("-r1") {
+                true => Err("unit not found".into()),
+                false => Ok(()),
+            }
+        }
+    }
+    let system = Seen(RefCell::new(Vec::new()));
+    let names = ["r1".to_string(), "r2".to_string()];
+    assert_eq!(restart_runner_services_on(&system, Os::Linux, &names), 1);
+    assert_eq!(system.0.borrow().len(), 2);
+    let system = Seen(RefCell::new(Vec::new()));
+    assert_eq!(
+        restart_runner_services_on(&system, Os::Linux, &names[1..]),
+        0
+    );
 }

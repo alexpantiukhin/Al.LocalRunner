@@ -367,7 +367,12 @@ pub fn service_warning(old: Option<&str>, new: &str, command: &str) -> Option<St
 
 /// `upgrade` as the command line runs it: refused as root or administrator unless
 /// `allow_elevated`.
-pub async fn upgrade(layout: &Layout, args: UpgradeArgs) -> Result<i32, String> {
+pub async fn upgrade(
+    layout: &Layout,
+    args: UpgradeArgs,
+    no_elevate: bool,
+    elevated_child: bool,
+) -> Result<i32, String> {
     let UpgradeArgs {
         dir,
         yes,
@@ -412,7 +417,12 @@ pub async fn upgrade(layout: &Layout, args: UpgradeArgs) -> Result<i32, String> 
     let jobs = activity(layout).await;
     let others = pool(layout).await;
     let principal = lr_net::current_os_principal().map_err(|e| e.to_string())?;
-    let roles = IpcRoles { layout, principal };
+    let roles = IpcRoles {
+        layout,
+        principal,
+        no_elevate,
+        elevated_child,
+    };
     let start = unit_starter(installed.clone());
     for line in restart_env_warnings(
         layout,
@@ -631,17 +641,61 @@ impl Job<'_> {
             );
         }
         replaced?;
-        let restarted = self.reconnects(roles, &services).await;
+        let names: Vec<String> = services.iter().cloned().collect();
+        let started = match names.is_empty() {
+            true => Vec::new(),
+            false => roles.start_runner_services(&names).await,
+        };
+        let left: std::collections::BTreeSet<String> = names
+            .iter()
+            .filter(|n| !started.contains(*n))
+            .cloned()
+            .collect();
+        if !left.is_empty() {
+            code = 1;
+        }
+        let restarted = self.reconnects(roles, &left).await;
+        let os = crate::os_service::Os::current();
         let mut summary = Report::new();
-        summary.line(
-            Level::Ok,
-            format!(
-                "upgraded to {}; check the node: localrunner doctor",
-                self.new.text
+        match left.is_empty() {
+            true => summary.line(
+                Level::Ok,
+                format!(
+                    "upgraded to {}; check the node: localrunner doctor",
+                    self.new.text
+                ),
             ),
-        );
+            false => summary.line(
+                Level::Fail,
+                format!(
+                    "upgraded to {}, but runner service {} stopped",
+                    self.new.text,
+                    left.iter().cloned().collect::<Vec<_>>().join(", ")
+                ),
+            ),
+        }
         for line in report_lines(self.pool, &restarted, self.new, protocol_changed) {
             summary.line(Level::Warn, line);
+        }
+        for name in &started {
+            summary.line(
+                Level::Info,
+                format!(
+                    "runner {name}: OS service {} restarted",
+                    crate::os_service::runner_service::service_name(os, name)
+                ),
+            );
+        }
+        for name in &left {
+            summary.line(
+                Level::Warn,
+                crate::os_service::runner_service::unreachable_line(
+                    os,
+                    name,
+                    Some(false),
+                    "upgrade",
+                ),
+            );
         }
         for line in summary.lines(&Out::detect()) {
             roles.say(&line);
@@ -649,8 +703,8 @@ impl Job<'_> {
         Ok(code)
     }
 
-    /// Waits up to [`RECONNECT_WITHIN`] for the runners started again to be online on the new
-    /// version, asking every [`RECONNECT_POLL`]; a failed answer while the hub restarts counts as
+    /// Waits up to [`RECONNECT_WITHIN`] for the runners started again (all but `services`, the
+    /// OS services that stay stopped) to be online on the new version, asking every [`RECONNECT_POLL`]; a failed answer while the hub restarts counts as
     /// not back yet, and a question still unanswered at the deadline ends the wait with what
     /// the last answer said.
     async fn reconnects(

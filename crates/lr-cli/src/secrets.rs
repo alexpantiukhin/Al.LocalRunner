@@ -5,6 +5,7 @@
 use crate::runner_config::SecretFrom;
 use async_trait::async_trait;
 use lr_abstractions::{SecretError, SecretSource, SecretValue};
+use lr_proto::WireSecret;
 use std::collections::BTreeMap;
 
 /// Secrets resolved from the environment of the runner process or from a file; the OS keychain
@@ -22,6 +23,30 @@ impl ConfigSecrets {
 }
 
 impl ConfigSecrets {
+    /// What the runner tells its broker about each secret: the kind of its source and whether it
+    /// gives a value now, never the value.
+    pub fn states(&self) -> BTreeMap<String, WireSecret> {
+        self.sources
+            .iter()
+            .map(|(name, from)| {
+                let (source, set) = match from {
+                    SecretFrom::Env(var) => {
+                        ("env", std::env::var(var).is_ok_and(|v| !v.is_empty()))
+                    }
+                    SecretFrom::File(path) => ("file", path.is_file()),
+                    SecretFrom::Keychain(_) => ("keychain", false),
+                };
+                (
+                    name.clone(),
+                    WireSecret {
+                        source: source.to_string(),
+                        set,
+                    },
+                )
+            })
+            .collect()
+    }
+
     /// The secrets whose source cannot give a value now, each with the reason, names only:
     /// an `env:` variable that is unset or empty in this process, a `file:` that is missing.
     pub fn unavailable(&self) -> Vec<(String, String)> {

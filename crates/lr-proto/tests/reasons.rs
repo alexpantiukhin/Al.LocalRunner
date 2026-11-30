@@ -111,6 +111,7 @@ fn intake_refusals_have_their_own_rejected_codes() {
         "rejected_service_not_allowed",
         "rejected_command_not_allowed",
         "rejected_override_above_pool",
+        "rejected_runner_offline",
     ] {
         assert!(names.contains(needed), "{needed}");
     }

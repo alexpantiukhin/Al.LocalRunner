@@ -18,6 +18,7 @@ mod journal;
 mod local;
 mod lost;
 mod metrics;
+mod offline_wait;
 mod orders;
 mod rate;
 mod read;
@@ -146,6 +147,7 @@ impl Broker {
                 served: ServeLog::default(),
                 waits: HashMap::new(),
                 wait_codes: HashMap::new(),
+                offline_since: HashMap::new(),
                 held_by: HashMap::new(),
                 slow_peers: AtomicU64::new(0),
                 next_id: 0,
@@ -364,6 +366,7 @@ pub(crate) struct Engine {
     pub(crate) served: ServeLog,
     pub(crate) waits: HashMap<JobKey, String>,
     pub(crate) wait_codes: HashMap<JobKey, &'static str>,
+    pub(crate) offline_since: HashMap<JobKey, Timestamp>,
     pub(crate) held_by: HashMap<JobKey, String>,
     pub(crate) slow_peers: AtomicU64,
     next_id: u64,

@@ -44,16 +44,16 @@ fn running(build: StepState, test: StepState, job: JobState) -> String {
     v.to_string()
 }
 
-fn run(scenario: &str, test: &str) -> Option<Value> {
+fn run(scenario: &str, test: &str) -> Value {
     run_with("{ live: true, logs: {} }", scenario, test)
 }
 
-fn run_with(config: &str, scenario: &str, test: &str) -> Option<Value> {
+fn run_with(config: &str, scenario: &str, test: &str) -> Value {
     let first = running(StepState::Running, StepState::Queued, JobState::Running);
     run_snapshot(config, &first, scenario, test)
 }
 
-fn run_snapshot(config: &str, first: &str, scenario: &str, test: &str) -> Option<Value> {
+fn run_snapshot(config: &str, first: &str, scenario: &str, test: &str) -> Value {
     let program = format!(
         "{DOM}\nstart({config}, {first});\n{CHARTS}\n{GRAPH}\n{PAGE}\n\
          var $ = function (id) {{ return document.getElementById(id); }};\n\
@@ -80,9 +80,7 @@ const CARD: &str = r#"
 
 #[test]
 fn the_card_shows_the_log_of_the_running_step_and_of_the_step_clicked() {
-    let Some(out) = run(CARD, "the_card_shows_the_log_of_the_running_step") else {
-        return;
-    };
+    let out = run(CARD, "the_card_shows_the_log_of_the_running_step");
     assert_eq!(out["opened"]["steps"][0], "step chosen", "{out}");
     assert_eq!(out["opened"]["title"], "Log · step build");
     assert_eq!(
@@ -124,9 +122,7 @@ const CLOCK: &str = r#"
 
 #[test]
 fn the_time_of_a_running_job_ticks_in_the_grid_and_in_the_card_without_a_new_snapshot() {
-    let Some(out) = run(CLOCK, "the_time_of_a_running_job_ticks") else {
-        return;
-    };
+    let out = run(CLOCK, "the_time_of_a_running_job_ticks");
     assert_eq!(out["before"]["grid"], "30s / 20m0s", "{out}");
     assert_eq!(out["before"]["card"], "30s / 10m0s");
     assert_eq!(out["after"]["grid"], "35s / 20m0s", "{out}");
@@ -152,9 +148,7 @@ fn the_chosen_step_follows_the_run_and_a_missing_section_is_said() {
   out.done = {{ title: $("log-title").textContent }};
 "#
     );
-    let Some(out) = run(&scenario, "the_chosen_step_follows_the_run") else {
-        return;
-    };
+    let out = run(&scenario, "the_chosen_step_follows_the_run");
     assert_eq!(
         out["cut"]["title"], "Log (step build is not in the loaded part)",
         "{out}"
@@ -181,9 +175,7 @@ fn a_changed_hash_restores_the_view_with_its_tab_and_filters() {
   handlers.hashchange();
   out.queue = { project: $("f-project").value, rows: $("queue-body").children.map(function (r) { return r.attrs["data-job"]; }) };
 "##;
-    let Some(out) = run(scenario, "a_changed_hash_restores_the_view") else {
-        return;
-    };
+    let out = run(scenario, "a_changed_hash_restores_the_view");
     assert_eq!(out["runners"]["queue"], true, "{out}");
     assert_eq!(out["runners"]["runners"], false);
     let runners = out["runners"]["text"].as_str().unwrap();
@@ -232,14 +224,12 @@ fn a_runner_is_shown_online_stale_or_offline_by_how_recently_it_was_heard() {
   handlers.hashchange();
   out.rows = $("tab-runners").text();
 "##;
-    let Some(out) = run_snapshot(
+    let out = run_snapshot(
         "{ live: true, logs: {} }",
         &v.to_string(),
         scenario,
         "a_runner_is_shown_online_stale_or_offline",
-    ) else {
-        return;
-    };
+    );
     let text = out["rows"].as_str().unwrap();
     assert_eq!(text.matches("stale (silent 40 s)").count(), 1, "{text}");
     assert_eq!(text.matches("offline").count(), 2, "{text}");
@@ -260,9 +250,7 @@ fn a_step_that_never_ran_shows_a_full_skipped_bar_once_the_run_is_over() {
   out.width = fill.style.width;
 "#
     );
-    let Some(out) = run(&scenario, "a_step_that_never_ran_shows_a_full_skipped_bar") else {
-        return;
-    };
+    let out = run(&scenario, "a_step_that_never_ran_shows_a_full_skipped_bar");
     assert_eq!(out["label"], "test · skipped", "{out}");
     assert_eq!(out["cls"], "fill skipped");
     assert_eq!(out["width"], "100%");
@@ -279,9 +267,7 @@ fn a_snapshot_without_logs_says_so_once_and_offers_nothing_to_copy() {
   out.download = $("log-download").disabled;
 "#;
     let config = "{ live: false, logs: {}, with_logs: false }";
-    let Some(out) = run_with(config, scenario, "a_snapshot_without_logs_says_so_once") else {
-        return;
-    };
+    let out = run_with(config, scenario, "a_snapshot_without_logs_says_so_once");
     assert_eq!(out["title"], "Log", "{out}");
     assert_eq!(out["log"], "(logs are not included in this snapshot)");
     assert_eq!(out["copy"], true);
@@ -302,14 +288,12 @@ fn a_refused_order_is_shown_as_rejected_not_as_cancelled() {
       var tr = $("queue-body").children[0];
       out.states = tr.children.filter(function (c) { return c.className && c.className.indexOf("state-") === 0; }).map(function (c) { return c.className; });
     "#;
-    let Some(out) = run_snapshot(
+    let out = run_snapshot(
         "{ live: true, logs: {} }",
         &v.to_string(),
         scenario,
         "rejected",
-    ) else {
-        return;
-    };
+    );
     assert_eq!(out["states"][0], "state-rejected", "{out}");
 }
 
@@ -349,14 +333,12 @@ fn the_history_grid_has_a_finished_column_sorted_by_finish_time_until_a_header_i
       handlers.hashchange();
       out.explicit = ids();
     "##;
-    let Some(out) = run_snapshot(
+    let out = run_snapshot(
         "{ live: true, logs: {} }",
         &v.to_string(),
         scenario,
         "finished",
-    ) else {
-        return;
-    };
+    );
     assert_eq!(
         out["default"],
         serde_json::json!(["queued-first", "middle", "queued-last", "unfinished"]),
@@ -401,14 +383,12 @@ fn the_history_pager_shows_the_position_and_asks_the_server_for_the_page_wanted(
       $("hp-size").fire("change"); await tick();
       out.size = urls.slice(1);
     "##;
-    let Some(out) = run_snapshot(
+    let out = run_snapshot(
         "{ live: true, logs: {} }",
         &v.to_string(),
         scenario,
         "history_pager",
-    ) else {
-        return;
-    };
+    );
     assert_eq!(
         out["note"], "shown 1 of 7 queued orders; the broker's list limit cut the rest",
         "{out}"
@@ -444,14 +424,12 @@ fn without_a_total_the_history_cannot_page_and_a_complete_queue_has_no_note() {
       out.prevDisabled = $("hp-prev").disabled;
       out.nextDisabled = $("hp-next").disabled;
     "##;
-    let Some(out) = run_snapshot(
+    let out = run_snapshot(
         "{ live: true, logs: {} }",
         &v.to_string(),
         scenario,
         "history_without_total",
-    ) else {
-        return;
-    };
+    );
     assert_eq!(out["noteHidden"], true, "{out}");
     assert_eq!(out["prevDisabled"], true, "{out}");
     assert_eq!(out["nextDisabled"], true, "{out}");
@@ -485,14 +463,12 @@ fn a_finished_job_opens_with_follow_off_and_a_scroll_up_survives_the_timer_and_a
   out.after = state();
 "#
     );
-    let Some(out) = run_snapshot(
+    let out = run_snapshot(
         "{ live: true, logs: {} }",
         &done,
         &scenario,
         "finished_follow",
-    ) else {
-        return;
-    };
+    );
     assert_eq!(out["opened"]["checked"], false, "{out}");
     assert_eq!(out["opened"]["disabled"], true, "{out}");
     assert_eq!(
@@ -520,9 +496,7 @@ fn a_running_job_follows_the_end_until_scrolled_up_and_ticking_follow_returns_to
   out.back = state();
 "#
     );
-    let Some(out) = run_with("{ live: true, logs: {} }", &scenario, "running_follow") else {
-        return;
-    };
+    let out = run_with("{ live: true, logs: {} }", &scenario, "running_follow");
     assert_eq!(out["opened"]["checked"], true, "{out}");
     assert_eq!(out["opened"]["disabled"], false, "{out}");
     assert_eq!(out["followed"]["top"], 1000, "{out}");
@@ -551,9 +525,7 @@ fn a_followed_job_that_finishes_gets_one_last_load_and_follow_switches_off() {
   out.before = before;
 "#
         );
-    let Some(out) = run_with("{ live: true, logs: {} }", &scenario, "finishing_follow") else {
-        return;
-    };
+    let out = run_with("{ live: true, logs: {} }", &scenario, "finishing_follow");
     assert_eq!(out["atEnd"]["checked"], false, "{out}");
     assert_eq!(out["atEnd"]["disabled"], true, "{out}");
     assert_eq!(out["atEnd"]["top"], 1000, "{out}");
@@ -579,13 +551,11 @@ fn a_job_that_finishes_while_scrolled_up_keeps_the_scroll_position() {
   out.state = state();
 "#
         );
-    let Some(out) = run_with(
+    let out = run_with(
         "{ live: true, logs: {} }",
         &scenario,
         "finishing_scrolled_up",
-    ) else {
-        return;
-    };
+    );
     assert_eq!(out["state"]["checked"], false, "{out}");
     assert_eq!(out["state"]["disabled"], true, "{out}");
     assert_eq!(out["state"]["top"], 100, "{out}");
@@ -623,14 +593,12 @@ fn the_own_runs_pin_does_not_override_the_history_order_and_a_zero_finish_is_kep
       handlers.hashchange();
       out.clicked = ids();
     "##;
-    let Some(out) = run_snapshot(
+    let out = run_snapshot(
         "(location.search = \"?as=me\", { live: true, logs: {} })",
         &v.to_string(),
         scenario,
         "pin_history",
-    ) else {
-        return;
-    };
+    );
     assert_eq!(
         out["default"],
         serde_json::json!(["other-new", "own-old", "epoch", "open"]),
@@ -675,14 +643,12 @@ fn a_runner_without_limit_support_is_marked_with_or_without_the_enforcement_fiel
       handlers.hashchange();
       out.rows = $("tab-runners").text();
     "##;
-    let Some(out) = run_snapshot(
+    let out = run_snapshot(
         "{ live: true, logs: {} }",
         &v.to_string(),
         scenario,
         "legacy_enforcement",
-    ) else {
-        return;
-    };
+    );
     let text = out["rows"].as_str().unwrap();
     assert_eq!(text.matches("(limit runs as warn)").count(), 2, "{text}");
     assert!(text.contains("unknown (limit runs as warn)"), "{text}");
@@ -706,14 +672,12 @@ fn a_held_tag_without_a_visible_job_has_no_arrow() {
       handlers.hashchange();
       out.rows = $("tab-runners").text();
     "##;
-    let Some(out) = run_snapshot(
+    let out = run_snapshot(
         "{ live: true, logs: {} }",
         &v.to_string(),
         scenario,
         "masked_held_tag",
-    ) else {
-        return;
-    };
+    );
     let text = out["rows"].as_str().unwrap();
     assert!(text.contains("gpu!, db←j7"), "{text}");
     assert!(!text.contains("gpu!←"), "{text}");
@@ -740,7 +704,7 @@ const DEFERRED: &str = r#"
   var settle = pending.length;
 "#;
 
-fn deferred(next: &str, body: &str) -> Option<Value> {
+fn deferred(next: &str, body: &str) -> Value {
     let scenario = format!("{DEFERRED}{body}");
     let first = running(StepState::Running, StepState::Queued, JobState::Running);
     let program_next = format!("var done = {next};\n{scenario}");
@@ -755,7 +719,7 @@ fn deferred(next: &str, body: &str) -> Option<Value> {
 #[test]
 fn a_slow_request_from_before_the_finish_never_overwrites_the_final_log() {
     let done = running(StepState::Passed, StepState::Passed, JobState::Passed);
-    let Some(out) = deferred(
+    let out = deferred(
         &done,
         r#"
   nextData = done; sources[0].onopen(); await flush();
@@ -765,9 +729,7 @@ fn a_slow_request_from_before_the_finish_never_overwrites_the_final_log() {
   out.text = pre.textContent;
   out.checked = follow.checked;
 "#,
-    ) else {
-        return;
-    };
+    );
     let text = out["text"].as_str().unwrap();
     assert!(text.ends_with("final\n"), "{out}");
     assert!(!text.contains("stale"), "{out}");
@@ -777,7 +739,7 @@ fn a_slow_request_from_before_the_finish_never_overwrites_the_final_log() {
 #[test]
 fn a_scroll_up_while_the_final_load_is_pending_survives_its_response() {
     let done = running(StepState::Passed, StepState::Passed, JobState::Passed);
-    let Some(out) = deferred(
+    let out = deferred(
         &done,
         r#"
   pre.scrollTop = 1000;
@@ -789,9 +751,7 @@ fn a_scroll_up_while_the_final_load_is_pending_survives_its_response() {
   out.top = pre.scrollTop;
   out.text = pre.textContent;
 "#,
-    ) else {
-        return;
-    };
+    );
     assert_eq!(out["disabled"], true, "{out}");
     assert_eq!(out["checkedAtFinish"], false, "{out}");
     assert_eq!(out["top"], 100, "{out}");
@@ -801,7 +761,7 @@ fn a_scroll_up_while_the_final_load_is_pending_survives_its_response() {
 #[test]
 fn a_followed_job_that_finishes_shows_the_end_of_its_final_log() {
     let done = running(StepState::Passed, StepState::Passed, JobState::Passed);
-    let Some(out) = deferred(
+    let out = deferred(
         &done,
         r#"
   pre.scrollTop = 1000;
@@ -810,9 +770,7 @@ fn a_followed_job_that_finishes_shows_the_end_of_its_final_log() {
   out.top = pre.scrollTop;
   out.checked = follow.checked;
 "#,
-    ) else {
-        return;
-    };
+    );
     assert_eq!(out["top"], 1000, "{out}");
     assert_eq!(out["checked"], false, "{out}");
 }
@@ -820,7 +778,7 @@ fn a_followed_job_that_finishes_shows_the_end_of_its_final_log() {
 #[test]
 fn a_response_for_a_job_closed_or_replaced_meanwhile_is_ignored() {
     let done = running(StepState::Passed, StepState::Passed, JobState::Passed);
-    let Some(out) = deferred(
+    let out = deferred(
         &done,
         r#"
   sources[0].onopen(); await flush();
@@ -831,16 +789,14 @@ fn a_response_for_a_job_closed_or_replaced_meanwhile_is_ignored() {
   slow.answer("old job\n"); await flush();
   out.text = pre.textContent;
 "#,
-    ) else {
-        return;
-    };
+    );
     assert_eq!(out["text"], "other job\n", "{out}");
 }
 
 #[test]
 fn no_load_is_started_by_the_timer_or_a_refresh_once_the_job_is_known_finished() {
     let done = running(StepState::Passed, StepState::Passed, JobState::Passed);
-    let Some(out) = deferred(
+    let out = deferred(
         &done,
         r#"
   nextData = done; sources[0].onopen(); await flush();
@@ -849,9 +805,7 @@ fn no_load_is_started_by_the_timer_or_a_refresh_once_the_job_is_known_finished()
   sources[0].onopen(); await flush();
   out.extra = pending.length - atFinish;
 "#,
-    ) else {
-        return;
-    };
+    );
     assert_eq!(out["extra"], 0, "{out}");
 }
 
@@ -867,7 +821,7 @@ fn nodes_snapshot() -> String {
     v["runners"][0]["runners"][0]["busy"] = false.into();
     v["runners"][0]["runners"].as_array_mut().unwrap().push(serde_json::json!({
         "name": "docker-1", "online": true, "liveness": "online", "busy": true, "last_seen": null,
-        "caps": {"platforms": ["linux"], "mem_mb": 8192, "cpu": 4, "environment": "container"},
+        "caps": {"platforms": ["linux"], "mem_mb": 8192, "cpu": 4, "environment": "container", "tags": ["gradle", "docker"]},
         "free_mem_mb": 4096, "free_cpu": 2, "held_tags": [], "services": [], "unmet": []
     }));
     v.to_string()
@@ -880,14 +834,12 @@ fn the_nodes_tab_draws_the_machine_with_its_runners_and_the_totals() {
   handlers.hashchange();
   out.nodes = { queue: $("tab-queue").hidden, nodes: $("tab-nodes").hidden, text: $("tab-nodes").text() };
 "##;
-    let Some(out) = run_snapshot(
+    let out = run_snapshot(
         "{ live: true, logs: {} }",
         &nodes_snapshot(),
         scenario,
         "the_nodes_tab_draws",
-    ) else {
-        return;
-    };
+    );
     assert_eq!(out["nodes"]["queue"], true, "{out}");
     assert_eq!(out["nodes"]["nodes"], false, "{out}");
     let text = out["nodes"]["text"].as_str().unwrap();
@@ -908,6 +860,9 @@ fn the_nodes_tab_draws_the_machine_with_its_runners_and_the_totals() {
         "Orders waiting",
         "working",
         "idle",
+        "docker, gradle",
+        "no programs declared",
+        "queue 2 orders",
     ] {
         assert!(text.contains(want), "{want} in {text}");
     }
@@ -926,14 +881,12 @@ fn a_click_on_a_machine_opens_its_card_and_escape_closes_it() {
   handlers["doc:keydown"]({ key: "Escape", target: { tagName: "BODY" } });
   out.closed = $("node-card").hidden;
 "##;
-    let Some(out) = run_snapshot(
+    let out = run_snapshot(
         "{ live: true, logs: {} }",
         &nodes_snapshot(),
         scenario,
         "a_click_on_a_machine",
-    ) else {
-        return;
-    };
+    );
     assert_eq!(out["count"], 1, "{out}");
     assert_eq!(out["open"]["hidden"], false, "{out}");
     assert_eq!(out["open"]["title"], "home", "{out}");
@@ -952,14 +905,12 @@ fn g_then_n_opens_the_nodes_tab() {
   out.hidden = $("tab-nodes").hidden;
   out.hash = location.hash;
 "##;
-    let Some(out) = run_snapshot(
+    let out = run_snapshot(
         "{ live: true, logs: {} }",
         &nodes_snapshot(),
         scenario,
         "g_then_n",
-    ) else {
-        return;
-    };
+    );
     assert_eq!(out["hidden"], false, "{out}");
     assert!(out["hash"].as_str().unwrap().contains("tab=nodes"), "{out}");
 }
@@ -981,14 +932,12 @@ fn the_nodes_tab_follows_a_live_event_that_changes_a_runner() {
   out.after = $("tab-nodes").text();
 "##
     );
-    let Some(out) = run_snapshot(
+    let out = run_snapshot(
         "{ live: true, logs: {} }",
         &nodes_snapshot(),
         &scenario,
         "the_nodes_tab_follows",
-    ) else {
-        return;
-    };
+    );
     assert!(
         out["before"].as_str().unwrap().contains("Runners working1"),
         "{out}"
@@ -1011,14 +960,12 @@ fn the_nodes_tab_shows_names_as_text_not_html() {
   out.bold = find($("tab-nodes"), function (n) {{ return n.tagName === "B"; }}).length;
 "##
     );
-    let Some(out) = run_snapshot(
+    let out = run_snapshot(
         "{ live: true, logs: {} }",
         &v.to_string(),
         &scenario,
         "the_nodes_tab_shows_names",
-    ) else {
-        return;
-    };
+    );
     assert!(out["text"].as_str().unwrap().contains("<b>x</b>"), "{out}");
     assert_eq!(out["bold"], 0, "{out}");
 }
@@ -1033,14 +980,12 @@ fn a_broker_without_runners_is_drawn_and_a_missing_local_broker_is_said() {
   handlers.hashchange();
   out.text = $("tab-nodes").text();
 "##;
-    let Some(out) = run_snapshot(
+    let out = run_snapshot(
         "{ live: true, logs: {} }",
         &v.to_string(),
         scenario,
         "a_broker_without_runners",
-    ) else {
-        return;
-    };
+    );
     let text = out["text"].as_str().unwrap();
     assert!(
         text.contains("home") && text.contains("pool free"),
@@ -1054,6 +999,12 @@ fn a_click_on_a_runner_opens_the_card_of_the_runner_not_of_the_machine() {
     let mut v: Value = serde_json::from_str(&nodes_snapshot()).unwrap();
     v["runners"][0]["runners"][1]["caps"]["version"] = "0.15.0".into();
     v["runners"][0]["runners"][1]["caps"]["tags"] = serde_json::json!(["gradle"]);
+    v["runners"][0]["runners"][1]["caps"]["secrets"] = serde_json::json!({
+        "registry": {"source": "env", "set": false},
+        "signing": {"source": "file", "set": true}
+    });
+    v["runners"][0]["runners"][1]["caps"]["job_env"] =
+        serde_json::json!(["ANDROID_HOME", "JAVA_HOME"]);
     let scenario = format!(
         r##"{WALK}
   location.hash = "#tab=nodes";
@@ -1065,14 +1016,12 @@ fn a_click_on_a_runner_opens_the_card_of_the_runner_not_of_the_machine() {
   out.fields = $("node-card-fields").text();
 "##
     );
-    let Some(out) = run_snapshot(
+    let out = run_snapshot(
         "{ live: true, logs: {} }",
         &v.to_string(),
         &scenario,
         "a_click_on_a_runner",
-    ) else {
-        return;
-    };
+    );
     assert_eq!(out["rows"], 1, "{out}");
     assert_eq!(out["title"], "docker-1", "{out}");
     let fields = out["fields"].as_str().unwrap();
@@ -1084,10 +1033,53 @@ fn a_click_on_a_runner_opens_the_card_of_the_runner_not_of_the_machine() {
         "0.15.0",
         "Tags",
         "gradle",
+        "Secrets",
+        "registry (env, not set), signing (file, set)",
+        "Job env",
+        "ANDROID_HOME, JAVA_HOME",
         "Capacity",
     ] {
         assert!(fields.contains(want), "{want} in {fields}");
     }
+}
+
+#[test]
+fn a_runner_offline_for_a_week_is_hidden_with_a_count_until_the_box_is_ticked() {
+    let mut v: Value = serde_json::from_str(&nodes_snapshot()).unwrap();
+    let old = &mut v["runners"][0]["runners"][1];
+    old["liveness"] = "offline".into();
+    old["online"] = false.into();
+    old["busy"] = false.into();
+    old["silent_for_s"] = (8 * 86400).into();
+    let scenario = format!(
+        r##"{WALK}
+  location.hash = "#tab=nodes";
+  handlers.hashchange();
+  out.before = $("tab-nodes").text();
+  var box = find($("tab-nodes"), function (n) {{ return n.attrs && n.attrs.id === "show-old"; }})[0];
+  out.box = !!box;
+  box.checked = true;
+  box.fire("change");
+  out.after = $("tab-nodes").text();
+"##
+    );
+    let out = run_snapshot(
+        "{ live: true, logs: {} }",
+        &v.to_string(),
+        &scenario,
+        "a_runner_offline_for_a_week",
+    );
+    let before = out["before"].as_str().unwrap();
+    assert!(!before.contains("docker-1"), "{before}");
+    assert!(before.contains("+1 long offline"), "{before}");
+    assert!(
+        before.contains("Show runners offline for more than 7 days (1 hidden)"),
+        "{before}"
+    );
+    assert_eq!(out["box"], true, "{out}");
+    let after = out["after"].as_str().unwrap();
+    assert!(after.contains("docker-1"), "{after}");
+    assert!(!after.contains("long offline)"), "{after}");
 }
 
 #[test]
@@ -1102,14 +1094,12 @@ fn a_machine_card_gives_the_os_and_the_free_disk_their_own_lines() {
   out.lines = find($("tab-nodes"), function (n) {{ return n.className === "node-line"; }}).map(function (n) {{ return n.textContent; }});
 "##
     );
-    let Some(out) = run_snapshot(
+    let out = run_snapshot(
         "{ live: true, logs: {} }",
         &v.to_string(),
         &scenario,
         "a_machine_card_lines",
-    ) else {
-        return;
-    };
+    );
     let lines: Vec<&str> = out["lines"]
         .as_array()
         .unwrap()

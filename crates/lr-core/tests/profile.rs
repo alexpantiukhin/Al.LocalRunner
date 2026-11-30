@@ -603,3 +603,39 @@ fn a_variant_with_an_unknown_key_or_zone_names_it() {
     let err = parse_profiles(bad_zone).unwrap_err().to_string();
     assert!(err.contains("variant.v"), "{err}");
 }
+
+const ONE_BROKEN: &str = "[profile.good]\ntimeout_s = 5\ncommand = \"a\"\n[profile.new]\ntimeout_s = 5\ncommand = \"b\"\nbrand_new_key = 1\n";
+
+#[test]
+fn an_unknown_key_breaks_only_its_own_profile() {
+    let file = lr_core::parse_profile_file(ONE_BROKEN).unwrap();
+    let good: Vec<&str> = file.profiles.iter().map(|p| p.name.as_str()).collect();
+    assert_eq!(good, ["good"]);
+    assert_eq!(file.broken.len(), 1);
+    assert_eq!(file.broken[0].name, "new");
+    assert!(file.broken[0].error.to_string().contains("brand_new_key"));
+}
+
+#[test]
+fn the_strict_parse_refuses_the_file_with_the_message_of_the_broken_profile() {
+    let alone = "[profile.new]\ntimeout_s = 5\ncommand = \"b\"\nbrand_new_key = 1\n";
+    let want = parse_profiles(alone).unwrap_err().to_string();
+    assert_eq!(parse_profiles(ONE_BROKEN).unwrap_err().to_string(), want);
+}
+
+#[test]
+fn invalid_toml_still_refuses_the_whole_file() {
+    assert!(matches!(
+        lr_core::parse_profile_file("[profile"),
+        Err(ProfileError::Syntax(_))
+    ));
+}
+
+#[test]
+fn a_full_link_to_a_broken_profile_breaks_the_linking_profile_only() {
+    let text = "[profile.a]\ntimeout_s = 5\ncommand = \"a\"\nfull = \"b\"\n[profile.b]\ntimeout_s = 5\ncommand = \"b\"\nnope = 1\n[profile.c]\ntimeout_s = 5\ncommand = \"c\"\n";
+    let file = lr_core::parse_profile_file(text).unwrap();
+    let good: Vec<&str> = file.profiles.iter().map(|p| p.name.as_str()).collect();
+    let bad: Vec<&str> = file.broken.iter().map(|b| b.name.as_str()).collect();
+    assert_eq!((good, bad), (vec!["c"], vec!["a", "b"]));
+}

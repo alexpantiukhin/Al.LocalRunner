@@ -92,7 +92,7 @@ async fn client_remove_revokes_the_key_and_drops_the_live_connection() {
     )
     .await;
     assert!(
-        matches!(&unknown, AdminReply::Failed { message } if message == "no hub named nobody"),
+        matches!(&unknown, AdminReply::Failed { message } if message == "no hub named nobody; registered: ci-hub"),
         "{unknown:?}"
     );
     let removed = admin(
@@ -126,4 +126,49 @@ async fn client_remove_revokes_the_key_and_drops_the_live_connection() {
     };
     assert!(refusal.contains("revoked"), "{refusal}");
     broker.stop();
+}
+
+fn row(
+    name: &str,
+    kind: lr_abstractions::MachineKind,
+    revoked: bool,
+) -> lr_abstractions::MachineRow {
+    lr_abstractions::MachineRow {
+        name: name.into(),
+        machine_id: "m".into(),
+        kind,
+        label: String::new(),
+        public_key: name.into(),
+        registered_at: lr_core::Timestamp(1),
+        last_seen: None,
+        revoked_at: revoked.then_some(lr_core::Timestamp(2)),
+    }
+}
+
+#[test]
+fn a_runner_is_removed_by_the_name_the_lists_show_with_local() {
+    use lr_abstractions::MachineKind::{Hub, Runner};
+    use lr_cli::broker_admin::removal_target;
+    let known = [row("box-1", Runner, false), row("ci-hub", Hub, false)];
+    assert_eq!(removal_target(&known, "box-1", Runner), Ok("box-1"));
+    assert_eq!(removal_target(&known, "local:box-1", Runner), Ok("box-1"));
+    assert_eq!(
+        removal_target(&known, "local:ci-hub", Hub).unwrap_err(),
+        "no hub named local:ci-hub; registered: ci-hub"
+    );
+}
+
+#[test]
+fn the_error_of_a_missing_runner_names_the_registered_ones() {
+    use lr_abstractions::MachineKind::Runner;
+    use lr_cli::broker_admin::removal_target;
+    let known = [row("a", Runner, false), row("b", Runner, true)];
+    assert_eq!(
+        removal_target(&known, "local:zzz", Runner).unwrap_err(),
+        "no runner named local:zzz; registered: a"
+    );
+    assert_eq!(
+        removal_target(&[], "x", Runner).unwrap_err(),
+        "no runner named x; no runner is registered"
+    );
 }

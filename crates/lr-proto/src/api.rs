@@ -561,6 +561,19 @@ pub enum RunnerLiveness {
     Offline,
 }
 
+impl RunnerInfo {
+    /// Whether the runner is offline and has been silent for [`LONG_OFFLINE_S`] or longer, by the
+    /// silence the broker measured; false for a broker too old to report it.
+    pub fn long_offline(&self) -> bool {
+        let gone = match self.liveness {
+            Some(RunnerLiveness::Offline) => true,
+            Some(_) => false,
+            None => !self.online,
+        };
+        gone && self.silent_for_s.is_some_and(|s| s >= LONG_OFFLINE_S)
+    }
+}
+
 /// How a runner is connected to the broker.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -573,6 +586,10 @@ pub enum RunnerKind {
     #[serde(other)]
     Unknown,
 }
+
+/// Seconds of silence after which an offline runner counts as long offline and is left out of
+/// lists unless they are asked for it: seven days.
+pub const LONG_OFFLINE_S: u64 = 7 * 24 * 3600;
 
 /// A runner on the runners page.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

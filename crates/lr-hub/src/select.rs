@@ -77,6 +77,13 @@ pub fn suitable(runners: &[RunnerCaps], req: &Requirements) -> Result<usize, Str
     Err(why.join("; "))
 }
 
+/// Whether a known runner that is offline would suit the order once it is back.
+pub fn fits_when_back(runners: &[RunnerCaps], req: &Requirements) -> bool {
+    runners
+        .iter()
+        .any(|r| !r.online && satisfies(&r.clone().into_capabilities(), req).is_ok())
+}
+
 /// What became of one broker in a query.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Answer {
@@ -254,6 +261,15 @@ impl Choice {
         }
         if let Some(name) = nearest {
             return Pass::Chosen(name);
+        }
+        let back = groups.iter().flatten().find(|c| {
+            matches!(
+                answers.get(&c.name),
+                Some(Answer::Runners(r, _)) if fits_when_back(r, &self.req)
+            )
+        });
+        if let Some(c) = back {
+            return Pass::Chosen(c.name.clone());
         }
         let unavailable: Vec<String> = answers
             .iter()

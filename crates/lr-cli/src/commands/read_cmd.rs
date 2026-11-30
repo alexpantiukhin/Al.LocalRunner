@@ -691,14 +691,51 @@ pub async fn fetch_runner_view(
     Ok((per, problems))
 }
 
-/// `runners [--broker B]`.
+/// Splits the runners that have been offline for [`lr_proto::LONG_OFFLINE_S`] or longer off `per`:
+/// what is left to list, and for each broker that lost some, how many.
+pub fn without_long_offline(per: Vec<RunnerView>) -> (Vec<RunnerView>, Vec<(String, usize)>) {
+    let mut hidden = Vec::new();
+    let kept = per
+        .into_iter()
+        .map(|(broker, mut runners, pools)| {
+            let before = runners.len();
+            runners.retain(|r| !r.long_offline());
+            if runners.len() < before {
+                hidden.push((broker.clone(), before - runners.len()));
+            }
+            (broker, runners, pools)
+        })
+        .collect();
+    (kept, hidden)
+}
+
+/// The line that says how many runners of `broker` a list left out.
+pub fn hidden_long_offline_text(broker: &str, count: usize) -> String {
+    let noun = if count == 1 { "runner" } else { "runners" };
+    format!(
+        "broker {broker}: {count} {noun} offline for more than 7 days hidden; `localrunner runners --all` lists them"
+    )
+}
+
+/// `runners [--broker B] [--all]`.
 pub async fn runners(layout: &Layout, a: RunnersArgs) -> Result<i32, String> {
     let client = hub(layout).await?;
     let fetched = fetch_runner_view(&client, a.broker.as_deref()).await;
     client.close().await;
     let (per, problems) = fetched?;
+    let (per, hidden) = if a.all || a.name.is_some() {
+        (per, Vec::new())
+    } else {
+        without_long_offline(per)
+    };
     if a.json {
         let mut out = runners_document(&per, &problems);
+        if !hidden.is_empty() {
+            out["hidden_long_offline"] = json!(hidden
+                .iter()
+                .cloned()
+                .collect::<std::collections::BTreeMap<_, _>>());
+        }
         if let Some(lock) = crate::upgrade_lock::live_here(layout) {
             out["upgrade"] = json!(crate::upgrade_lock::describe(&lock));
         }
@@ -720,6 +757,12 @@ pub async fn runners(layout: &Layout, a: RunnersArgs) -> Result<i32, String> {
         };
         for line in lines {
             println!("{line}");
+        }
+        for (broker, count) in &hidden {
+            println!(
+                "{}",
+                out.paint(&hidden_long_offline_text(broker, *count), Tone::Dim)
+            );
         }
         for p in &problems {
             eprintln!("{p}");

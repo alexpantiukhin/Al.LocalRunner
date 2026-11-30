@@ -68,9 +68,7 @@ fn csv_export_defuses_formulas() {
         csv_cell_source(),
         serde_json::to_string(&cases).unwrap()
     );
-    let Some(out) = common::node::run(&program, "csv_export_defuses_formulas") else {
-        return;
-    };
+    let out = common::node::run(&program, "csv_export_defuses_formulas");
     let cells: Vec<String> = serde_json::from_value(out).unwrap();
     assert_eq!(
         cells,

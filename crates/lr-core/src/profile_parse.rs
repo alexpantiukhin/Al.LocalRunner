@@ -162,64 +162,133 @@ pub fn ignored_sections(text: &str) -> Result<Vec<String>, ProfileError> {
     Ok(keys)
 }
 
-/// Parses `.localrunner/profiles.toml` into validated profiles ordered by name.
+/// A profile of the file that cannot be used, with the reason.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BrokenProfile {
+    /// Profile name.
+    pub name: String,
+    /// What is wrong with it.
+    pub error: ProfileError,
+}
+
+/// The profiles of a file that can be used and the ones that cannot.
+#[derive(Debug, Clone, Default)]
+pub struct ProfileFile {
+    /// Valid profiles ordered by name.
+    pub profiles: Vec<Profile>,
+    /// Profiles with an error, ordered by name.
+    pub broken: Vec<BrokenProfile>,
+    /// Errors of `[needs.<name>]` sets; a profile that uses a broken set is in `broken` too.
+    pub broken_needs: Vec<ProfileError>,
+}
+
+/// Parses `.localrunner/profiles.toml` into validated profiles ordered by name; the first
+/// broken profile fails the whole file.
 pub fn parse_profiles(text: &str) -> Result<Vec<Profile>, ProfileError> {
+    let file = parse_profile_file(text)?;
+    if let Some(e) = file.broken_needs.into_iter().next() {
+        return Err(e);
+    }
+    match file.broken.into_iter().next() {
+        Some(b) => Err(b.error),
+        None => Ok(file.profiles),
+    }
+}
+
+/// Parses every profile of the file on its own: an error in one profile (an unknown key of a
+/// newer release, a typo) leaves the others usable. Only an error of the file as a whole
+/// (invalid TOML) fails the call.
+pub fn parse_profile_file(text: &str) -> Result<ProfileFile, ProfileError> {
     let file: RawFile = toml::from_str(text).map_err(|e| ProfileError::Syntax(e.to_string()))?;
-    let mut sets = BTreeMap::new();
+    let mut sets: BTreeMap<String, Result<RawNeeds, ProfileError>> = BTreeMap::new();
     for (name, value) in file.needs {
-        let raw: RawNeeds = value.try_into().map_err(|e: toml::de::Error| {
+        let raw: Result<RawNeeds, ProfileError> = value.try_into().map_err(|e: toml::de::Error| {
             ProfileError::invalid(&format!("needs.{name}"), &error_key(&e), e.to_string())
-        })?;
+        });
         sets.insert(name, raw);
     }
-    let profiles: Vec<Profile> = file
-        .profile
-        .into_iter()
-        .map(|(name, value)| {
-            check_zone_variant_keys(&name, &value)?;
-            check_variant_keys(&name, &value)?;
-            let raw: RawProfile = value
-                .try_into()
-                .map_err(|e: toml::de::Error| ProfileError::invalid(&name, "", e.to_string()))?;
-            build(name, raw, &sets)
-        })
-        .collect::<Result<_, _>>()?;
-    check_full(&profiles)?;
-    Ok(profiles)
+    let mut profiles = Vec::new();
+    let mut broken = Vec::new();
+    for (name, value) in file.profile {
+        match build_one(&name, value, &sets) {
+            Ok(p) => profiles.push(p),
+            Err(error) => broken.push(BrokenProfile { name, error }),
+        }
+    }
+    for (name, error) in check_full(&profiles, &broken) {
+        profiles.retain(|p| p.name != name);
+        broken.push(BrokenProfile { name, error });
+    }
+    broken.sort_by(|a, b| a.name.cmp(&b.name));
+    let broken_needs = sets.into_values().filter_map(Result::err).collect();
+    Ok(ProfileFile {
+        profiles,
+        broken,
+        broken_needs,
+    })
+}
+
+fn build_one(
+    name: &str,
+    value: toml::Value,
+    sets: &BTreeMap<String, Result<RawNeeds, ProfileError>>,
+) -> Result<Profile, ProfileError> {
+    check_zone_variant_keys(name, &value)?;
+    check_variant_keys(name, &value)?;
+    let raw: RawProfile = value
+        .try_into()
+        .map_err(|e: toml::de::Error| ProfileError::invalid(name, "", e.to_string()))?;
+    build(name.to_string(), raw, sets)
 }
 
 /// `full = "<profile>"` names another profile that declares the job timeout, the memory and
-/// the CPU, and is not a narrow one itself.
-fn check_full(profiles: &[Profile]) -> Result<(), ProfileError> {
-    for p in profiles {
-        let Some(full) = &p.full else {
-            continue;
-        };
-        let bad = |reason: String| Err(ProfileError::invalid(&p.name, "full", reason));
-        if full == &p.name {
-            return bad("a profile cannot be its own full run".into());
-        }
-        let Some(target) = profiles.iter().find(|x| &x.name == full) else {
-            return bad(format!("unknown profile `{full}`"));
-        };
-        if target.full.is_some() {
-            return bad(format!(
-                "`{full}` is itself linked by `full`: name the profile of the full run"
-            ));
-        }
-        let u = target.undeclared();
-        if !u.is_empty() {
-            let mut lacks = Vec::new();
-            for (missing, key) in [(u.timeout, "timeout_s"), (u.mem, "mem_mb"), (u.cpu, "cpu")] {
-                if missing {
-                    lacks.push(key);
-                }
+/// the CPU, and is not a narrow one itself. Returns the profiles whose link is wrong.
+fn check_full(profiles: &[Profile], broken: &[BrokenProfile]) -> Vec<(String, ProfileError)> {
+    profiles
+        .iter()
+        .filter_map(|p| {
+            check_full_of(p, profiles, broken)
+                .err()
+                .map(|e| (p.name.clone(), e))
+        })
+        .collect()
+}
+
+fn check_full_of(
+    p: &Profile,
+    profiles: &[Profile],
+    broken: &[BrokenProfile],
+) -> Result<(), ProfileError> {
+    let Some(full) = &p.full else {
+        return Ok(());
+    };
+    let bad = |reason: String| Err(ProfileError::invalid(&p.name, "full", reason));
+    if full == &p.name {
+        return bad("a profile cannot be its own full run".into());
+    }
+    if broken.iter().any(|b| &b.name == full) {
+        return bad(format!("profile `{full}` has an error of its own"));
+    }
+    let Some(target) = profiles.iter().find(|x| &x.name == full) else {
+        return bad(format!("unknown profile `{full}`"));
+    };
+    if target.full.is_some() {
+        return bad(format!(
+            "`{full}` is itself linked by `full`: name the profile of the full run"
+        ));
+    }
+    let u = target.undeclared();
+    if !u.is_empty() {
+        let mut lacks = Vec::new();
+        for (missing, key) in [(u.timeout, "timeout_s"), (u.mem, "mem_mb"), (u.cpu, "cpu")] {
+            if missing {
+                lacks.push(key);
             }
-            return bad(format!(
-                "`{full}` must declare {} to bound this profile",
-                lacks.join(", ")
-            ));
         }
+        return bad(format!(
+            "`{full}` must declare {} to bound this profile",
+            lacks.join(", ")
+        ));
     }
     Ok(())
 }
@@ -350,7 +419,7 @@ fn build_profile_variants(
 fn build(
     name: String,
     raw: RawProfile,
-    sets: &BTreeMap<String, RawNeeds>,
+    sets: &BTreeMap<String, Result<RawNeeds, ProfileError>>,
 ) -> Result<Profile, ProfileError> {
     let (max_zone, variants) = match raw.zone {
         Some(RawZone::Max(z)) => (Some(z), BTreeMap::new()),
@@ -374,9 +443,13 @@ fn build(
     };
     let needs = match &raw.needs {
         Some(set) => {
-            let base = sets.get(set).ok_or_else(|| {
-                ProfileError::invalid(&name, "needs", format!("unknown needs set `{set}`"))
-            })?;
+            let base = sets
+                .get(set)
+                .ok_or_else(|| {
+                    ProfileError::invalid(&name, "needs", format!("unknown needs set `{set}`"))
+                })?
+                .as_ref()
+                .map_err(Clone::clone)?;
             own.over(base)
         }
         None => own,

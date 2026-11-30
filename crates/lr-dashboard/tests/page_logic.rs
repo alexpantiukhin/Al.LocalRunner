@@ -15,7 +15,7 @@ const FAKE_DOM: &str = "var document = { createElementNS: function (ns, tag) { r
     attrs: {}, kids: [], textContent: '', setAttribute: function (k, v) { this.attrs[k] = v; }, \
     appendChild: function (c) { this.kids.push(c); } }; } };\n";
 
-fn node(program: &str, test: &str) -> Option<Value> {
+fn node(program: &str, test: &str) -> Value {
     common::node::run(program, test)
 }
 
@@ -67,9 +67,7 @@ fn table_and_csv_rows_carry_source_directory_and_the_job_timeout() {
         function("row"),
         function("csvCell"),
     );
-    let Some(rows) = node(&program, "table_and_csv_rows") else {
-        return;
-    };
+    let rows = node(&program, "table_and_csv_rows");
     assert_eq!(rows[0]["source"], "session");
     assert_eq!(rows[0]["cwd"], "D:/work/alpha");
     assert_eq!(
@@ -92,9 +90,7 @@ fn the_log_of_the_chosen_step_is_its_section() {
         function("stepLog"),
         serde_json::to_string(log).unwrap()
     );
-    let Some(parts) = node(&program, "the_log_of_the_chosen_step") else {
-        return;
-    };
+    let parts = node(&program, "the_log_of_the_chosen_step");
     assert_eq!(
         parts[0],
         "=== step build | project=o/r ===\nb1\nb2\n=== step build passed, exit 0, 12 ms ==="
@@ -165,9 +161,7 @@ fn stats_show_saturation_by_wait_reason_and_runner_lanes_of_the_day() {
          var meter = LRCharts.meter(12288, 16384, 'MB');\n\
          console.log(JSON.stringify({{ sat: sat, lanes: lanes, bars: bars, meter: meter }}));"
     );
-    let Some(out) = node(&program, "stats_show_saturation") else {
-        return;
-    };
+    let out = node(&program, "stats_show_saturation");
     assert_eq!(
         out["sat"],
         json!([{"code": "memory", "name": "memory", "jobs": 2, "ms": 2 * 100_000}])

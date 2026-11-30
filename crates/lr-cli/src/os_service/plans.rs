@@ -289,6 +289,25 @@ pub fn update_service(os: Os, exe: &Path, binary: &Path) -> Vec<Action> {
     }
 }
 
+/// Starts the OS service `service` of a runner again, also when it still runs: the step of
+/// `upgrade` after the binary is replaced.
+pub fn restart_runner_service(os: Os, service: &str) -> Vec<Action> {
+    match os {
+        Os::Windows => vec![
+            Action::run("net", &["stop", service]).tolerating(Tolerate::Anything),
+            Action::run("sc.exe", &["start", service]).tolerating(Tolerate::Codes(vec![1056])),
+        ],
+        Os::Linux => vec![Action::run(
+            "systemctl",
+            &["restart", &format!("{service}.service")],
+        )],
+        Os::MacOs => vec![Action::run(
+            "launchctl",
+            &["kickstart", "-k", &format!("system/{service}")],
+        )],
+    }
+}
+
 /// Removes the broker service and its binary (`uninstall`, `autostart off broker`); the state
 /// directory, the account and the keys stay (spec 10.5). A service that is not there is fine.
 pub fn uninstall_service(os: Os, binary: &Path) -> Vec<Action> {

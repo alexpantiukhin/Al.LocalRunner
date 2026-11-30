@@ -101,6 +101,7 @@ dialog::backdrop { background: rgba(0,0,0,.4); }
 .rn-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rn-state { color: var(--muted); }
 .rn-cap { grid-column: 2 / 4; color: var(--muted); font-size: 11px; }
+.rn-tags { grid-column: 1 / 4; color: var(--muted); font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--skip); display: inline-block; }
 .dot.online { background: var(--ok); }
 .dot.busy { background: var(--accent); }

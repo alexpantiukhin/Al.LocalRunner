@@ -123,3 +123,27 @@ fn an_unknown_profile_name_keeps_the_old_error() {
     assert_eq!(o.status.code(), Some(1));
     assert!(err(&o).contains("no profile unit2 in"), "{}", err(&o));
 }
+
+#[test]
+fn a_broken_profile_is_named_and_fails_the_check_while_the_good_one_is_listed() {
+    let dir = common::TempDir::new("one-broken");
+    let text =
+        format!("{GOOD}[profile.new]\ncommand = \"true\"\ntimeout_s = 5\nbrand_new_key = 1\n");
+    let o = check(dir.path(), &text, &[]);
+    assert_eq!(o.status.code(), Some(1), "{}", err(&o));
+    let text = out(&o);
+    assert!(text.contains("error: profile new cannot be used"), "{text}");
+    assert!(text.contains("brand_new_key"), "{text}");
+    assert!(text.contains("profile unit:"), "{text}");
+}
+
+#[test]
+fn checking_the_good_profile_by_name_ignores_the_broken_one() {
+    let dir = common::TempDir::new("one-broken-by-name");
+    let text =
+        format!("{GOOD}[profile.new]\ncommand = \"true\"\ntimeout_s = 5\nbrand_new_key = 1\n");
+    assert_eq!(check(dir.path(), &text, &["unit"]).status.code(), Some(0));
+    let o = check(dir.path(), &text, &["new"]);
+    assert_eq!(o.status.code(), Some(1));
+    assert!(err(&o).contains("brand_new_key"), "{}", err(&o));
+}

@@ -395,6 +395,13 @@ pub enum RunnerAction {
         #[command(subcommand)]
         action: CacheAction,
     },
+    /// Start the OS services of runners again (administrator rights); `upgrade` runs it.
+    #[command(hide = true)]
+    RestartService {
+        /// Runner names.
+        #[arg(required = true)]
+        names: Vec<String>,
+    },
     /// Runners of the pool (on the broker).
     List,
     /// Remove a runner and revoke its key (on the broker; asks for confirmation).

@@ -6,7 +6,7 @@
   var params = new URLSearchParams(location.search);
   var S = {
     data: JSON.parse($("lr-data").textContent), tab: "queue", sort: { col: "", dir: 1 },
-    sel: -1, hp: { offset: 0, limit: 100 }, open: null, paused: false, missed: 0, log: "", logGen: 0, stick: false, step: "", stepAuto: true, as: params.get("as") || ""
+    sel: -1, hp: { offset: 0, limit: 100 }, open: null, paused: false, missed: 0, log: "", logGen: 0, stick: false, step: "", stepAuto: true, as: params.get("as") || "", showOld: false
   };
   var FILTERS = ["text", "project", "source", "label", "runner", "profile", "state", "period"];
   var FINAL = ["passed", "failed", "timeout", "cancelled", "lost"];
@@ -148,13 +148,23 @@
     if (r.liveness === "online") return "online";
     return r.online ? "online" : "offline";
   }
+  function oldToggle(count) {
+    if (!count && !S.showOld) return null;
+    var box = el("input", { type: "checkbox", id: "show-old" });
+    box.checked = S.showOld;
+    box.addEventListener("change", function () { S.showOld = box.checked; render(); });
+    return el("label", { cls: "note old-toggle" }, [box, " Show runners offline for more than 7 days" + (count ? " (" + count + " hidden)" : "")]);
+  }
   function renderRunners() {
-    var root = $("tab-runners");
+    var root = $("tab-runners"), hiddenOld = 0;
     var kids = (S.data.runners || []).map(function (b) {
       var p = b.pool;
       var queued = S.data.jobs.filter(function (j) { return j.list === "queued" && j.broker === b.broker; });
       var t = el("table", {}, [el("tr", {}, ["Runner", "State", "Platforms", "Queue", "Free mem", "Free CPU", "Tags held", "Services", "Enforcement", "Version", "Unmet"].map(function (h) { return el("th", { text: h }); }))]);
-      b.runners.filter(function (r) { return !S.filters.runner || r.name.indexOf(S.filters.runner) >= 0; }).forEach(function (r) {
+      b.runners.filter(function (r) {
+        if (!S.showOld && !b.stale && graphLongOffline(r)) { hiddenOld += 1; return false; }
+        return !S.filters.runner || r.name.indexOf(S.filters.runner) >= 0;
+      }).forEach(function (r) {
         t.appendChild(el("tr", { cls: b.stale ? "stale" : "" }, [
           el("td", { text: r.name }),
           el("td", { text: runnerState(r) + (r.last_seen ? " · " + when(r.last_seen) : "") }),
@@ -175,6 +185,8 @@
         el("div", { cls: "scroll" }, [t])
       ]);
     });
+    var toggle = oldToggle(hiddenOld);
+    if (toggle) kids.unshift(toggle);
     root.replaceChildren.apply(root, kids.length ? kids : [el("p", { text: "No runners known." })]);
   }
   function svgEl(tag, attrs) {
@@ -187,11 +199,12 @@
   function poolText(p) { return p ? "pool free " + p.freeCpu + "/" + p.totalCpu + " cores · " + gb(p.freeMemMb) + "/" + gb(p.totalMemMb) : "pool unknown"; }
   function nodeRunner(m, r) {
     var idle = r.state === "online" ? "idle" : r.state;
-    var row = el("div", { cls: "rn " + r.state, title: r.name + " · " + capacity(r), "data-runner": r.name }, [
+    var row = el("div", { cls: "rn " + r.state, title: r.name + " · " + capacity(r) + (r.tags.length ? " · " + r.tags.join(", ") : ""), "data-runner": r.name }, [
       el("span", { cls: "dot " + r.state }),
       el("span", { cls: "rn-name", text: r.name }),
       el("span", { cls: "rn-state", text: r.working ? "working" : idle }),
-      el("span", { cls: "rn-cap", text: capacity(r) })
+      el("span", { cls: "rn-cap", text: capacity(r) }),
+      el("span", { cls: "rn-tags", text: r.tags.length ? r.tagsText : "no programs declared" })
     ]);
     row.addEventListener("click", function (e) { e.stopPropagation(); openNode(m, r.name); });
     return row;
@@ -212,7 +225,8 @@
       ]),
       el("div", { cls: "node-line", text: down ? "no connection · last known values" : m.os || "OS unknown" }),
       el("div", { cls: "node-line", text: "disk free " + gb(m.diskFreeMb) }),
-      el("div", { cls: "node-line", text: poolText(m.pool) })
+      el("div", { cls: "node-line", text: poolText(m.pool) }),
+      el("div", { cls: "node-line", text: "queue " + m.queue + (m.queue === 1 ? " order" : " orders") })
     ].concat(cols.length ? [el("div", { cls: "cols" }, cols)] : []));
     card.style.left = box.x + "px"; card.style.top = box.y + "px"; card.style.width = box.w + "px";
     card.addEventListener("click", function () { openNode(m); });
@@ -227,7 +241,7 @@
   function fillRunner(m, r, where) {
     $("node-card-title").textContent = r.name;
     var f = [["Machine", m.broker], ["Where", where], ["State", r.state], ["OS", r.os], ["Capacity", capacity(r)], ["Version", r.version], ["Last seen", r.lastSeen ? when(r.lastSeen) : null],
-      ["Tags", r.tags.join(", ")], ["Timeout ceiling", r.maxJobTimeoutS ? dur(r.maxJobTimeoutS * 1000) : null], ["Zone for clients", r.zone], ["Kind", r.kind]];
+      ["Tags", r.tags.join(", ")], ["Secrets", r.secrets.join(", ")], ["Job env", r.jobEnv.join(", ")], ["Timeout ceiling", r.maxJobTimeoutS ? dur(r.maxJobTimeoutS * 1000) : null], ["Zone for clients", r.zone], ["Kind", r.kind]];
     var dl = $("node-card-fields");
     dl.replaceChildren();
     f.forEach(function (p) { if (p[1] != null && p[1] !== "") { dl.appendChild(el("dt", { text: p[0] })); dl.appendChild(el("dd", { text: String(p[1]) })); } });
@@ -241,7 +255,7 @@
       S.nodeRunner = null;
     }
     $("node-card-title").textContent = m.broker;
-    var f = [["Zone", m.zone], ["State", m.state === "online" ? "online" : "no connection"], ["Roles", m.roles.join(", ")], ["OS", m.os], ["Disk free", m.diskFreeMb == null ? null : gb(m.diskFreeMb)], ["Pool", m.pool ? poolText(m.pool) : null]];
+    var f = [["Zone", m.zone], ["State", m.state === "online" ? "online" : "no connection"], ["Roles", m.roles.join(", ")], ["OS", m.os], ["Disk free", m.diskFreeMb == null ? null : gb(m.diskFreeMb)], ["Pool", m.pool ? poolText(m.pool) : null], ["Queue", m.queue + (m.queue === 1 ? " order" : " orders")]];
     m.host.forEach(function (r) { f.push(["Runner " + r.name, "on the machine · " + r.state + " · " + capacity(r)]); });
     m.container.forEach(function (r) { f.push(["Runner " + r.name, "container · " + r.state + " · " + capacity(r)]); });
     var dl = $("node-card-fields");
@@ -250,11 +264,11 @@
     $("node-card").hidden = false;
   }
   function renderNodes() {
-    var root = $("tab-nodes"), model = buildGraph(S.data);
+    var root = $("tab-nodes"), model = buildGraph(S.data, { showAll: S.showOld });
     if (!model.machines.length) { root.replaceChildren(el("p", { text: "No machines known." })); $("node-card").hidden = true; return; }
     var lay = layoutGraph(model), t = model.totals;
     var tiles = [
-      ["Runners online", t.runnersOnline + " of " + t.runnersAll], ["Machines online", t.machinesOnline + " of " + t.machinesAll],
+      ["Runners online", t.runnersOnline + " of " + t.runnersAll + (t.hiddenOffline ? " (+" + t.hiddenOffline + " long offline)" : "")], ["Machines online", t.machinesOnline + " of " + t.machinesAll],
       ["Cores free", t.cpuFree + " of " + t.cpuTotal], ["Memory free", gb(t.memFreeMb) + " of " + gb(t.memTotalMb)],
       ["Disk free", t.diskFreeMb ? gb(t.diskFreeMb) : "—"], ["Runners working", String(t.working)], ["Orders waiting", String(t.waiting)]
     ].map(function (p) { return el("div", { cls: "tile" }, [el("span", { cls: "tile-label", text: p[0] }), el("strong", { text: p[1] })]); });
@@ -273,6 +287,8 @@
     });
     model.machines.forEach(function (m) { stage.appendChild(nodeMachine(m, lay.boxes[m.broker])); });
     var parts = [el("div", { cls: "tiles" }, tiles)];
+    var toggle = oldToggle(t.hiddenOffline);
+    if (toggle) parts.push(toggle);
     if (model.centre === null) parts.push(el("p", { cls: "note", text: "No local broker: machines are placed by their zone." }));
     parts.push(el("div", { cls: "scroll" }, [stage]));
     root.replaceChildren.apply(root, parts);
