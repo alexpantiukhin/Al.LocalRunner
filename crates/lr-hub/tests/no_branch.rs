@@ -31,13 +31,14 @@ async fn orders_from_one_directory_on_two_branches_without_ref_are_duplicates() 
 }
 
 #[tokio::test]
-async fn the_log_header_has_no_branch_line() {
+async fn the_log_header_names_the_directory_and_has_no_branch_line() {
     let mut rig = Rig::new();
     let local = rig.local_broker(Script::local_runner().on_order(OnOrder::Silent));
     rig.start();
     let cli = rig.cli().await;
     let mut req = submit("unit", None);
     req.identity.note = Some("why".into());
+    let directory = format!("=== directory {} ===", req.identity.cwd.display());
     let job = cli.submit(req).await;
     until(&local, "order reaches the broker", || {
         local.orders().len() == 1
@@ -45,5 +46,6 @@ async fn the_log_header_has_no_branch_line() {
     .await;
     let log = String::from_utf8(rig.store.file(&log_path(&job)).unwrap()).unwrap();
     assert!(log.contains("=== note: why ==="), "{log}");
+    assert!(log.contains(&directory), "{log}");
     assert!(!log.contains("=== branch"), "{log}");
 }
