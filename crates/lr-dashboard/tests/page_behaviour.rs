@@ -1330,7 +1330,10 @@ fn the_runners_tab_lists_fits_and_does_not_fit_with_reasons_and_states() {
     );
     assert_eq!(out["before"]["tab"], "details", "{out}");
     assert!(
-        out["asking"].as_str().unwrap().contains("Asking the broker"),
+        out["asking"]
+            .as_str()
+            .unwrap()
+            .contains("Asking the broker"),
         "{out}"
     );
     assert_eq!(out["after"]["tab"], "runners", "{out}");
@@ -1410,7 +1413,10 @@ fn opening_the_tab_asks_for_one_job_only() {
 "#,
         "opening_the_tab_asks_for_one_job_only",
     );
-    assert_eq!(out["opened"], 0, "a card asks nothing until its tab opens: {out}");
+    assert_eq!(
+        out["opened"], 0,
+        "a card asks nothing until its tab opens: {out}"
+    );
     assert_eq!(out["tab"], 1, "{out}");
     assert_eq!(out["snapshots"], 1, "a snapshot asks for no verdict: {out}");
     assert_eq!(out["again"], 1, "the open card keeps its answer: {out}");
@@ -1430,9 +1436,18 @@ fn an_older_broker_with_no_fits_hides_the_tab() {
   out.view = view();
 "#;
     for (answer, test) in [
-        ("routes[\"/api/explain/\"] = { body: { job: \"j-run\" } };", "no_fits_field"),
-        ("routes[\"/api/explain/\"] = { body: { fits: null } };", "null_fits"),
-        ("routes[\"/api/explain/\"] = { ok: false, body: null };", "not_found"),
+        (
+            "routes[\"/api/explain/\"] = { body: { job: \"j-run\" } };",
+            "no_fits_field",
+        ),
+        (
+            "routes[\"/api/explain/\"] = { body: { fits: null } };",
+            "null_fits",
+        ),
+        (
+            "routes[\"/api/explain/\"] = { ok: false, body: null };",
+            "not_found",
+        ),
     ] {
         let out = nav(&format!("{answer}\n{scenario}"), test);
         assert_eq!(out["hidden"], true, "{test}: {out}");
@@ -1645,7 +1660,10 @@ fn the_runner_card_links_its_jobs_and_the_holder_of_a_tag() {
     assert_eq!(out["holder"]["title"], "j-run · running", "{out}");
     assert_eq!(out["holder"]["back"], "← Back to runner box-1", "{out}");
     assert_eq!(out["fromMachine"]["title"], "box-1", "{out}");
-    assert_eq!(out["fromMachine"]["back"], "← Back to machine home", "{out}");
+    assert_eq!(
+        out["fromMachine"]["back"], "← Back to machine home",
+        "{out}"
+    );
     assert_eq!(out["machine"]["title"], "home", "{out}");
     assert_eq!(out["machine"]["back"], Value::Null, "{out}");
 }
@@ -1672,7 +1690,10 @@ fn a_runner_of_the_graph_opens_its_card_from_the_keyboard() {
         "{out}"
     );
     for key in ["enter", "space"] {
-        assert_eq!(out[key]["stopped"], true, "the machine card does not open too: {out}");
+        assert_eq!(
+            out[key]["stopped"], true,
+            "the machine card does not open too: {out}"
+        );
         assert_eq!(out[key]["view"]["title"], "box-1", "{out}");
         assert_eq!(out[key]["view"]["runner"], true, "{out}");
         assert_eq!(out[key]["view"]["back"], Value::Null, "{out}");

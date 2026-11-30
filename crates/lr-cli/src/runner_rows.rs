@@ -1,7 +1,7 @@
+use crate::commands::history_cmd::shown_state;
 use crate::commands::read_cmd::{
     behind_text, kind_text, liveness_text, missing_programs_text, version_behind,
 };
-use crate::commands::history_cmd::shown_state;
 use crate::commands::timefmt::format_time;
 use lr_core::{JobId, JobState};
 use lr_proto::{CardRow, CardTone, JobSummary, RunnerInfo, ServiceState, WireServiceStatus};
@@ -34,7 +34,7 @@ pub fn runner_jobs(runner: &str, jobs: &[JobSummary]) -> Vec<RunnerJob> {
         .copied()
         .filter(|s| s.state.is_final())
         .collect();
-    finished.sort_by(|a, b| b.finished_at.cmp(&a.finished_at));
+    finished.sort_by_key(|s| std::cmp::Reverse(s.finished_at));
     let mut seen = BTreeSet::new();
     mine.iter()
         .copied()

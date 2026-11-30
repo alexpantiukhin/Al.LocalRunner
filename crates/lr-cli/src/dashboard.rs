@@ -167,10 +167,7 @@ pub async fn log_copy(
 /// The verdict of every runner on `job` from the first reachable broker that has the job;
 /// `None` when that broker gives none (an older broker, or this hub may not see the fields of
 /// the order).
-pub async fn fits_of(
-    client: &IpcClient,
-    job: &JobId,
-) -> Result<Option<Vec<RunnerFit>>, DataError> {
+pub async fn fits_of(client: &IpcClient, job: &JobId) -> Result<Option<Vec<RunnerFit>>, DataError> {
     let brokers = known_brokers(client).await.map_err(unavailable)?;
     for b in brokers.iter().filter(|b| b.available) {
         let req = ReadRequest::Explain {

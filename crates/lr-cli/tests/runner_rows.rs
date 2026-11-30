@@ -266,7 +266,12 @@ fn the_jobs_row_has_running_first_then_at_most_five_finished() {
     }
     all.push(summary("run-1", JobState::Running, "dev-win", None));
     all.push(summary("other", JobState::Running, "box-2", None));
-    all.push(summary("late", JobState::Passed, "box-2", Some(1_800_000_000_000)));
+    all.push(summary(
+        "late",
+        JobState::Passed,
+        "box-2",
+        Some(1_800_000_000_000),
+    ));
     let mut waiting = summary("wait", JobState::Queued, "dev-win", None);
     waiting.started_at = None;
     all.push(waiting);
