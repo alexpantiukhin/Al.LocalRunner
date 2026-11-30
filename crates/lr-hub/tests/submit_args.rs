@@ -5,6 +5,27 @@ use common::*;
 use lr_core::Zone;
 use lr_proto::{CliReply, CliRequest, ProtocolErrorCode};
 
+fn run() -> lr_hub::RunResources {
+    lr_hub::RunResources::default()
+}
+
+const NARROW: &str = "
+[profile.narrow]
+command = \"cargo test {target}\"
+full = \"unit\"
+
+[profile.narrow.args.target]
+default = \"all\"
+";
+
+fn narrow() -> lr_core::Profile {
+    lr_core::parse_profiles(&format!("{PROFILES}{NARROW}"))
+        .unwrap()
+        .into_iter()
+        .find(|p| p.name == "narrow")
+        .unwrap()
+}
+
 fn with_args(
     profile: &str,
     platform: Option<&str>,
@@ -200,7 +221,7 @@ fn order_needs_narrows_the_zones_and_binds_the_args_into_the_step_commands() {
             .unwrap()
     };
     let alpha = [("target".to_string(), "alpha".to_string())];
-    let all = lr_hub::order_needs(zoned(), None, None, &alpha).unwrap();
+    let all = lr_hub::order_needs(zoned(), None, None, &alpha, run()).unwrap();
     assert!(
         all.commands.contains("cargo test alpha"),
         "{:?}",
@@ -210,13 +231,13 @@ fn order_needs_narrows_the_zones_and_binds_the_args_into_the_step_commands() {
         .commands
         .contains("git fetch origin alpha && cargo test alpha"));
     let local: std::collections::BTreeSet<Zone> = [Zone::Local].into();
-    let near = lr_hub::order_needs(zoned(), None, Some(&local), &alpha).unwrap();
+    let near = lr_hub::order_needs(zoned(), None, Some(&local), &alpha, run()).unwrap();
     assert_eq!(near.zones, Some(local));
     assert!(!near
         .commands
         .contains("git fetch origin alpha && cargo test alpha"));
     let beta = [("target".to_string(), "beta".to_string())];
-    assert!(lr_hub::order_needs(zoned(), None, None, &beta)
+    assert!(lr_hub::order_needs(zoned(), None, None, &beta, run())
         .unwrap()
         .commands
         .contains("cargo test beta"));
@@ -244,7 +265,86 @@ async fn order_needs_equals_what_the_order_of_submit_carries() {
     let mut want = spec.requirements.clone();
     want.commands = spec.all_steps().map(|s| s.command.clone()).collect();
     assert_eq!(
-        lr_hub::order_needs(profile, None, None, &given).unwrap(),
+        lr_hub::order_needs(profile, None, None, &given, run()).unwrap(),
         want
     );
+}
+
+#[test]
+fn order_needs_of_a_profile_that_leaves_values_to_the_run_names_the_missing_flags() {
+    assert_eq!(
+        lr_hub::order_needs(narrow(), None, None, &[], run()),
+        Err(lr_hub::NotDerived::LeftToRun(vec![
+            "--timeout",
+            "--mem",
+            "--cpu"
+        ]))
+    );
+    let some = lr_hub::RunResources {
+        mem_mb: Some(512),
+        ..run()
+    };
+    assert_eq!(
+        lr_hub::order_needs(narrow(), None, None, &[], some),
+        Err(lr_hub::NotDerived::LeftToRun(vec!["--timeout", "--cpu"]))
+    );
+}
+
+#[test]
+fn order_needs_applies_the_flags_of_the_run() {
+    let unit = lr_core::parse_profiles(PROFILES)
+        .unwrap()
+        .into_iter()
+        .find(|p| p.name == "unit")
+        .unwrap();
+    let flags = lr_hub::RunResources {
+        timeout_s: Some(120),
+        mem_mb: Some(4096),
+        cpu: Some(3),
+    };
+    let needs = lr_hub::order_needs(unit.clone(), None, None, &[], flags).unwrap();
+    assert_eq!(
+        (needs.timeout_s, needs.mem_mb, needs.cpu),
+        (120, 4096, 3)
+    );
+    let above = lr_hub::RunResources {
+        timeout_s: Some(601),
+        ..run()
+    };
+    assert!(matches!(
+        lr_hub::order_needs(unit, None, None, &[], above),
+        Err(lr_hub::NotDerived::Refused(text)) if text.contains("it only lowers")
+    ));
+}
+
+#[tokio::test]
+async fn order_needs_with_the_flags_of_the_run_equals_what_the_order_of_submit_carries() {
+    let mut rig = Rig::new();
+    rig.files.put(
+        &repo_root().join(".localrunner").join("profiles.toml"),
+        format!("{PROFILES}{NARROW}").as_bytes(),
+    );
+    let local = rig.local_broker(Script::local_runner());
+    rig.start();
+    let cli = rig.cli().await;
+    let mut req = with_args("narrow", None, &[("target", "alpha")]);
+    req.timeout_s = Some(300);
+    req.mem_mb = Some(2048);
+    req.cpu = Some(2);
+    cli.submit(req).await;
+    until(&local, "order sent", || local.orders().len() == 1).await;
+    let spec = &local.orders()[0].spec;
+    let mut want = spec.requirements.clone();
+    want.commands = spec.all_steps().map(|s| s.command.clone()).collect();
+    let flags = lr_hub::RunResources {
+        timeout_s: Some(300),
+        mem_mb: Some(2048),
+        cpu: Some(2),
+    };
+    let given = [("target".to_string(), "alpha".to_string())];
+    assert_eq!(
+        lr_hub::order_needs(narrow(), None, None, &given, flags).unwrap(),
+        want
+    );
+    assert_eq!((want.timeout_s, want.mem_mb, want.cpu), (300, 2048, 2));
 }

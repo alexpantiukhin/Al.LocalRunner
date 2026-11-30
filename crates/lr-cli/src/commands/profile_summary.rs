@@ -382,8 +382,12 @@ pub struct ProfileFits {
     /// Why no order could be made of the profile with the given options; nothing was asked.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
-    /// The brokers that answered.
-    pub brokers: Vec<BrokerFits>,
+    /// The flags the profile leaves to the run and the check did not get, such as `--timeout`;
+    /// the profile was not checked.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub left_to_run: Vec<String>,
+    /// The brokers that answered; `None` when the profile was not checked.
+    pub brokers: Option<Vec<BrokerFits>>,
     /// A line per broker that did not answer.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub problems: Vec<String>,
@@ -413,7 +417,7 @@ pub fn fit_lines(list: &[ProfileFits]) -> Vec<String> {
             "profile {} on the runners of the hub, as they are now:",
             p.profile
         ));
-        for b in &p.brokers {
+        for b in p.brokers.iter().flatten() {
             if b.fits.is_empty() {
                 out.push(format!("  broker {}: knows no runner", b.broker));
                 continue;

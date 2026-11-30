@@ -19,7 +19,7 @@ mod logs;
 pub use logs::not_found_hint;
 mod metrics;
 mod orders;
-pub use orders::order_needs;
+pub use orders::{order_needs, NotDerived, RunResources};
 mod outbox;
 pub mod policy;
 pub mod reaper;

@@ -188,3 +188,19 @@ fn profile_check_takes_the_options_of_submit_that_change_requirements() {
     );
     assert_eq!(o.status.code(), Some(0), "{}", err(&o));
 }
+
+#[test]
+fn the_flags_of_the_run_are_taken_as_submit_takes_them() {
+    let dir = common::TempDir::new("run-flags");
+    let o = check(
+        dir.path(),
+        GOOD,
+        &["--timeout", "60", "--mem", "2g", "--cpu", "2"],
+    );
+    assert_eq!(o.status.code(), Some(0), "{}", err(&o));
+    let bad = check(dir.path(), GOOD, &["--mem", "lots"]);
+    assert_eq!(bad.status.code(), Some(2), "{}", err(&bad));
+    assert!(err(&bad).contains("is not a memory size"), "{}", err(&bad));
+    let zero = check(dir.path(), GOOD, &["--cpu", "0"]);
+    assert_eq!(zero.status.code(), Some(2), "{}", err(&zero));
+}

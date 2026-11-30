@@ -10,6 +10,7 @@ use crate::paths::Layout;
 use crate::runner_config::SecretFrom;
 use lr_broker::policy::PolicyFile;
 use lr_core::{Profile, Zone};
+use lr_hub::NotDerived;
 use lr_proto::{JobNeeds, ReadReply, ReadRequest};
 use lr_runner::secret_var;
 use std::collections::{BTreeMap, BTreeSet};
@@ -172,14 +173,18 @@ pub struct Shape {
     pub args: Vec<(String, String)>,
     /// `--zones` (or `--max-zone`).
     pub zones: Option<BTreeSet<Zone>>,
+    /// `--timeout`, `--mem` and `--cpu`.
+    pub run: lr_hub::RunResources,
 }
 
 /// The note of `profile check` when no hub answers.
 pub const NO_HUB: &str = "the hub is not running: only the variants are checked, against the runners of this installation (localrunner up starts it)";
 
 /// Asks every broker the hub knows which of its runners suit an order of each of `profiles`,
-/// with the requirements derived as `submit` derives them with the options of `shape`. No order
-/// is created; an error means the hub did not list its brokers.
+/// with the requirements derived as `submit` derives them with the options of `shape`. A profile
+/// that leaves `--timeout`, `--mem` or `--cpu` to the run and does not get them from `shape` is
+/// not checked, and nothing is asked for it. No order is created; an error means the hub did not
+/// list its brokers.
 pub async fn hub_fits(
     client: &IpcClient,
     profiles: &[Profile],
@@ -193,22 +198,34 @@ pub async fn hub_fits(
             shape.platform.as_deref(),
             shape.zones.as_ref(),
             &shape.args,
+            shape.run,
         );
         let mut found = ProfileFits {
             profile: p.name.clone(),
             error: None,
-            brokers: Vec::new(),
+            left_to_run: Vec::new(),
+            brokers: None,
             problems: Vec::new(),
         };
         let requirements = match derived {
             Ok(r) => r,
-            Err(e) => {
+            Err(NotDerived::Refused(e)) => {
                 found.error = Some(e);
+                out.push(found);
+                continue;
+            }
+            Err(NotDerived::LeftToRun(flags)) => {
+                found.error = Some(format!(
+                    "the run brings {}; pass them to profile check as to submit",
+                    flags.join("/")
+                ));
+                found.left_to_run = flags.into_iter().map(str::to_string).collect();
                 out.push(found);
                 continue;
             }
         };
         found.problems = unreachable.clone();
+        let mut brokers = Vec::new();
         for broker in &names {
             let request = ReadRequest::Fits {
                 needs: JobNeeds {
@@ -217,7 +234,7 @@ pub async fn hub_fits(
                 },
             };
             match super::view::read(client, broker, request).await {
-                Ok(ReadReply::Fits { fits }) => found.brokers.push(BrokerFits {
+                Ok(ReadReply::Fits { fits }) => brokers.push(BrokerFits {
                     broker: broker.clone(),
                     fits,
                 }),
@@ -225,6 +242,7 @@ pub async fn hub_fits(
                 Err(e) => found.problems.push(e),
             }
         }
+        found.brokers = Some(brokers);
         out.push(found);
     }
     Ok(out)
@@ -241,12 +259,20 @@ pub async fn run(layout: &Layout, action: ProfileAction) -> Result<i32, String> 
             args,
             zones,
             max_zone,
+            timeout,
+            mem,
+            cpu,
             json,
         } => {
             let shape = Shape {
                 platform,
                 args,
                 zones: zones.or(max_zone.map(Zone::up_to)),
+                run: lr_hub::RunResources {
+                    timeout_s: timeout,
+                    mem_mb: mem,
+                    cpu,
+                },
             };
             check(
                 layout,
@@ -277,7 +303,7 @@ async fn runners_of_hub(
 }
 
 /// `profile check [profile] [--label L] [--file path] [--platform P] [--arg n=v] [--zones Z]
-/// [--json]`: the summary, the warnings, the verdict of every runner of the hub and the secrets
+/// [--timeout S] [--mem SIZE] [--cpu N] [--json]`: the summary, the warnings, the verdict of every runner of the hub and the secrets
 /// report.
 pub async fn check(
     layout: &Layout,

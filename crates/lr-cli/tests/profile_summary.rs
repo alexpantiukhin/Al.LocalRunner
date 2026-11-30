@@ -100,9 +100,10 @@ fn any_requirements() -> lr_core::Requirements {
     lr_core::Requirements::from_profile(&parse_profiles(UNIT).unwrap()[0], None).unwrap()
 }
 
-const UNIT: &str = "[profile.unit]\ncommand = \"cargo test\"\ntimeout_s = 60\nmem_mb = 512\n";
+const UNIT: &str =
+    "[profile.unit]\ncommand = \"cargo test\"\ntimeout_s = 60\nmem_mb = 512\ncpu = 1\n";
 
-const SHIP: &str = "[profile.ship]\ncommand = \"make {what}\"\ntimeout_s = 60\n[profile.ship.args.what]\none_of = [\"build\", \"deploy\"]\ndefault = \"build\"\n";
+const SHIP: &str = "[profile.ship]\ncommand = \"make {what}\"\ntimeout_s = 60\nmem_mb = 512\ncpu = 1\n[profile.ship.args.what]\none_of = [\"build\", \"deploy\"]\ndefault = \"build\"\n";
 
 fn lines(text: &str) -> Vec<String> {
     let list: Vec<_> = parse_profiles(text)
@@ -421,8 +422,8 @@ async fn profile_check_an_arg_that_selects_a_variant_changes_the_verdict() {
         ..Shape::default()
     };
     let shipped = hub_fits(&client, &profiles, &deploy).await.unwrap();
-    assert!(plain[0].brokers[0].fits[0].fits);
-    assert!(!shipped[0].brokers[0].fits[0].fits);
+    assert!(plain[0].brokers.as_ref().unwrap()[0].fits[0].fits);
+    assert!(!shipped[0].brokers.as_ref().unwrap()[0].fits[0].fits);
     let commands: Vec<Vec<String>> = seen
         .lock()
         .unwrap()
@@ -484,4 +485,118 @@ async fn profile_check_a_profile_that_cannot_make_an_order_says_why_and_asks_not
         .unwrap()
         .iter()
         .all(|r| !matches!(r, CliRequest::Read(_))));
+}
+
+const NARROW: &str = "[profile.all]\ncommand = \"cargo test\"\ntimeout_s = 900\nmem_mb = 4096\ncpu = 4\n[profile.one]\ncommand = \"cargo test {t}\"\nfull = \"all\"\n[profile.one.args.t]\n";
+
+fn one() -> Vec<lr_core::Profile> {
+    parse_profiles(NARROW)
+        .unwrap()
+        .into_iter()
+        .filter(|p| p.name == "one")
+        .collect()
+}
+
+fn by_memory() -> Judge {
+    Box::new(|_, req| {
+        if req.mem_mb > 1024 {
+            vec![fit(
+                "small",
+                &[&format!("needs {} MB, the runner has 1024", req.mem_mb)],
+                RunnerLiveness::Online,
+            )]
+        } else {
+            vec![fit("small", &[], RunnerLiveness::Online)]
+        }
+    })
+}
+
+fn run(timeout_s: u64, mem_mb: u64, cpu: u32) -> Shape {
+    Shape {
+        run: lr_hub::RunResources {
+            timeout_s: Some(timeout_s),
+            mem_mb: Some(mem_mb),
+            cpu: Some(cpu),
+        },
+        ..Shape::default()
+    }
+}
+
+#[tokio::test]
+async fn profile_check_a_profile_that_leaves_values_to_the_run_without_flags_is_not_checked_and_asks_nothing(
+) {
+    let (client, seen) = fake_hub(&["home"], by_memory()).await;
+    let list = hub_fits(&client, &one(), &Shape::default()).await.unwrap();
+    assert_eq!(
+        fit_lines(&list),
+        vec![
+            "profile one on the runners of the hub: not checked: the run brings --timeout/--mem/--cpu; pass them to profile check as to submit"
+        ]
+    );
+    let v = serde_json::to_value(&list).unwrap();
+    assert!(v[0]["brokers"].is_null(), "{v}");
+    assert_eq!(
+        v[0]["left_to_run"],
+        serde_json::json!(["--timeout", "--mem", "--cpu"])
+    );
+    assert!(seen
+        .lock()
+        .unwrap()
+        .iter()
+        .all(|r| !matches!(r, CliRequest::Read(_))));
+}
+
+#[tokio::test]
+async fn profile_check_the_flags_of_the_run_change_the_verdict() {
+    let (client, seen) = fake_hub(&["home"], by_memory()).await;
+    let small = hub_fits(&client, &one(), &run(300, 512, 2)).await.unwrap();
+    let big = hub_fits(&client, &one(), &run(300, 2048, 2)).await.unwrap();
+    assert!(small[0].brokers.as_ref().unwrap()[0].fits[0].fits);
+    assert!(!big[0].brokers.as_ref().unwrap()[0].fits[0].fits);
+    let asked: Vec<(u64, u64, u32)> = seen
+        .lock()
+        .unwrap()
+        .iter()
+        .filter_map(|r| match r {
+            CliRequest::Read(CliRead {
+                request: ReadRequest::Fits { needs },
+                ..
+            }) => Some((
+                needs.requirements.timeout_s,
+                needs.requirements.mem_mb,
+                needs.requirements.cpu,
+            )),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(asked, vec![(300, 512, 2), (300, 2048, 2)]);
+}
+
+#[tokio::test]
+async fn profile_check_flags_of_the_run_on_a_profile_that_declares_them_change_the_query_as_submit_does(
+) {
+    let (client, seen) = fake_hub(&["home"], by_memory()).await;
+    let list = hub_fits(&client, &parse_profiles(UNIT).unwrap(), &run(30, 2048, 3))
+        .await
+        .unwrap();
+    assert!(!list[0].brokers.as_ref().unwrap()[0].fits[0].fits);
+    let asked = seen.lock().unwrap().iter().find_map(|r| match r {
+        CliRequest::Read(CliRead {
+            request: ReadRequest::Fits { needs },
+            ..
+        }) => Some((
+            needs.requirements.timeout_s,
+            needs.requirements.mem_mb,
+            needs.requirements.cpu,
+        )),
+        _ => None,
+    });
+    assert_eq!(asked, Some((30, 2048, 3)));
+    let above = hub_fits(&client, &parse_profiles(UNIT).unwrap(), &run(61, 512, 1))
+        .await
+        .unwrap();
+    assert!(
+        above[0].error.as_deref().unwrap().contains("it only lowers"),
+        "{above:?}"
+    );
 }

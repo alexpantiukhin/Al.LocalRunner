@@ -453,7 +453,8 @@ pub enum ProfileAction {
     /// hub knows (fits or does not fit, and why; no order is created), then check the secrets:
     /// whether the policy lets the client request them, whether a runner of this machine has a
     /// source for each, and the variable each one becomes in the job. Without a running hub only
-    /// the variants are checked, against the runners of this installation.
+    /// the variants are checked, against the runners of this installation. A profile that leaves
+    /// `--timeout`, `--mem` or `--cpu` to the run is judged only when they are given.
     Check {
         /// Profile name; without one, every profile.
         profile: Option<String>,
@@ -477,6 +478,17 @@ pub enum ProfileAction {
         /// Shorthand for `--zones` from local up to this zone.
         #[arg(long = "max-zone", value_name = "ZONE", value_parser = parse_zone)]
         max_zone: Option<lr_core::Zone>,
+        /// The timeout of the run in seconds, as `submit --timeout` takes it: it sets the timeout
+        /// of a profile that has none and only lowers one that has it.
+        #[arg(long)]
+        timeout: Option<u64>,
+        /// Memory for the run instead of the profile value, as `submit --mem` takes it: MB
+        /// (`6144`) or with a unit (`6g`, `512m`).
+        #[arg(long, value_name = "SIZE", value_parser = parse_mem_mb)]
+        mem: Option<u64>,
+        /// CPU cores for the run instead of the profile value, as `submit --cpu` takes them.
+        #[arg(long, value_name = "CORES", value_parser = clap::value_parser!(u32).range(1..))]
+        cpu: Option<u32>,
         /// Print one JSON document instead of text.
         #[arg(long)]
         json: bool,
