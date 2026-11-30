@@ -1,5 +1,6 @@
 var GRAPH_ZONES = ["shared", "lan", "remote"];
 var GRAPH_TAGS_SHOWN = 4;
+var GRAPH_LONG_OFFLINE_S = 7 * 24 * 3600;
 var GRAPH_RING = { shared: 260, lan: 340, remote: 420 };
 var GRAPH_ANGLE = { shared: -62, lan: 18, remote: -138 };
 var GRAPH_CARD = { runnerW: 200, runnerH: 52, head: 94, section: 18, pad: 10, gap: 8, minW: 260, margin: 12 };
@@ -14,6 +15,11 @@ function graphState(r, reachable) {
   var heard = r.liveness === "online" || (r.liveness !== "offline" && r.online);
   if (!heard) return "offline";
   return r.busy === true ? "busy" : "online";
+}
+
+function graphLongOffline(r) {
+  var gone = r.liveness === "offline" || (r.liveness !== "online" && r.liveness !== "stale" && !r.online);
+  return gone && typeof r.silent_for_s === "number" && r.silent_for_s >= GRAPH_LONG_OFFLINE_S;
 }
 
 function graphPool(p) {
@@ -59,11 +65,12 @@ function graphRunner(r, reachable) {
     os: caps.os || platforms || null,
     caps_os: caps.os || null,
     zone: r.zone || null,
-    kind: r.kind || null
+    kind: r.kind || null,
+    longOffline: reachable && graphLongOffline(r)
   };
 }
 
-function graphMachine(name, entry, jobs) {
+function graphMachine(name, entry, jobs, showAll) {
   var status = entry.status, group = entry.group;
   var reachable = (status ? status.available !== false : true) && !(group && group.stale);
   var m = {
@@ -76,11 +83,13 @@ function graphMachine(name, entry, jobs) {
     os: null,
     containerOs: null,
     roles: ["broker"],
+    hidden: 0,
     host: [],
     container: []
   };
   ((group && group.runners) || []).forEach(function (r) {
     var run = graphRunner(r, reachable);
+    if (run.longOffline && !showAll) { m.hidden += 1; return; }
     var inBox = r.caps && r.caps.environment === "container";
     (inBox ? m.container : m.host).push(run);
   });
@@ -101,11 +110,12 @@ function graphMachine(name, entry, jobs) {
 
 function graphTotals(machines, jobs) {
   var t = { runnersOnline: 0, runnersAll: 0, machinesOnline: 0, machinesAll: machines.length,
-    cpuFree: 0, cpuTotal: 0, memFreeMb: 0, memTotalMb: 0, diskFreeMb: 0, working: 0,
+    cpuFree: 0, cpuTotal: 0, memFreeMb: 0, memTotalMb: 0, diskFreeMb: 0, working: 0, hiddenOffline: 0,
     waiting: jobs.filter(function (j) { return j.list === "queued"; }).length };
   machines.forEach(function (m) {
     var runners = m.host.concat(m.container);
     t.runnersAll += runners.length;
+    t.hiddenOffline += m.hidden;
     if (m.state !== "online") return;
     t.machinesOnline += 1;
     if (m.pool) {
@@ -121,13 +131,14 @@ function graphTotals(machines, jobs) {
   return t;
 }
 
-function buildGraph(data) {
+function buildGraph(data, opts) {
+  var showAll = !!(opts && opts.showAll);
   var byName = {}, order = [];
   (data.brokers || []).forEach(function (b) { byName[b.name] = { status: b, group: null }; order.push(b.name); });
   (data.runners || []).forEach(function (g) {
     if (!byName[g.broker]) { byName[g.broker] = { status: null, group: g }; order.push(g.broker); } else { byName[g.broker].group = g; }
   });
-  var machines = order.map(function (name) { return graphMachine(name, byName[name], data.jobs || []); });
+  var machines = order.map(function (name) { return graphMachine(name, byName[name], data.jobs || [], showAll); });
   var centre = null;
   machines.forEach(function (m) { if (centre === null && m.zone === "local") centre = m.broker; });
   machines.forEach(function (m) { if (m.broker === centre) m.roles.push("hub"); });

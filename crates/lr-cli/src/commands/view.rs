@@ -330,6 +330,9 @@ pub fn runners_of(reply: ReadReply) -> Option<Vec<RunnerInfo>> {
 }
 
 fn not_serving(r: &RunnerInfo) -> Option<&'static str> {
+    if r.long_offline() {
+        return None;
+    }
     match (r.liveness, r.online) {
         (Some(RunnerLiveness::Stale), _) => Some("stale"),
         (Some(RunnerLiveness::Offline), _) | (None, false) => Some("offline"),
@@ -361,6 +364,10 @@ pub fn add_runners(doc: &mut Value, per: &[(String, Vec<RunnerInfo>)]) {
             })
             .collect();
         b["runners"] = json!(listed);
+        let long = runners.iter().filter(|r| r.long_offline()).count();
+        if long > 0 {
+            b["long_offline_hidden"] = json!(long);
+        }
         let current = env!("CARGO_PKG_VERSION");
         let notes: Vec<Value> = runners
             .iter()
@@ -435,7 +442,11 @@ pub fn not_serving_lines(per: &[(String, Vec<RunnerInfo>)]) -> Vec<String> {
             .iter()
             .filter_map(|r| not_serving(r).map(|s| (r, s)))
             .collect();
+        let long = runners.iter().filter(|r| r.long_offline()).count();
         if bad.is_empty() {
+            if long > 0 {
+                out.push(super::read_cmd::hidden_long_offline_text(broker, long));
+            }
             continue;
         }
         out.push(format!("broker {broker}: runners that do not take work"));
@@ -448,6 +459,9 @@ pub fn not_serving_lines(per: &[(String, Vec<RunnerInfo>)]) -> Vec<String> {
                 r.name,
                 r.last_seen.map_or("-".into(), format_time)
             ));
+        }
+        if long > 0 {
+            out.push(super::read_cmd::hidden_long_offline_text(broker, long));
         }
     }
     out

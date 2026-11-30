@@ -4,7 +4,8 @@ use lr_cli::commands::history_cmd::{
 };
 use lr_cli::commands::log_cmd::LogPrinter;
 use lr_cli::commands::read_cmd::{
-    pool_runner_lines, runner_card, runner_lines, runners_document, stats_lines,
+    hidden_long_offline_text, pool_runner_lines, runner_card, runner_lines, runners_document,
+    stats_lines, without_long_offline,
 };
 use lr_cli::commands::timefmt::{format_ms, format_time, parse_since, Since};
 use lr_cli::commands::view::{
@@ -1572,4 +1573,76 @@ fn the_exit_127_hint_of_a_log_is_taken_out_of_its_markers() {
         "exit 127: `git` was not found on runner r1; list `git` in `programs`"
     );
     assert!(hint_of("all good\n").is_none());
+}
+
+const WEEK_S: u64 = 7 * 24 * 3600;
+
+#[test]
+fn a_runner_is_long_offline_only_when_offline_and_silent_for_a_week() {
+    let long = runner_info("gone", RunnerLiveness::Offline, WEEK_S);
+    assert!(long.long_offline());
+    assert!(!runner_info("recent", RunnerLiveness::Offline, WEEK_S - 1).long_offline());
+    assert!(!runner_info("slow", RunnerLiveness::Stale, 3 * WEEK_S).long_offline());
+    assert!(!runner_info("up", RunnerLiveness::Online, 3 * WEEK_S).long_offline());
+    let mut old_broker = runner_info("old", RunnerLiveness::Offline, WEEK_S);
+    old_broker.liveness = None;
+    assert!(old_broker.long_offline(), "an older broker says only online=false");
+    old_broker.silent_for_s = None;
+    assert!(!old_broker.long_offline(), "without the silence it cannot be told");
+}
+
+#[test]
+fn the_runners_list_leaves_out_the_runners_offline_for_a_week_and_says_how_many() {
+    let per = vec![
+        (
+            "home".to_string(),
+            vec![
+                runner_info("up", RunnerLiveness::Online, 1),
+                runner_info("recent", RunnerLiveness::Offline, WEEK_S - 1),
+                runner_info("gone", RunnerLiveness::Offline, WEEK_S),
+                runner_info("lost", RunnerLiveness::Offline, 30 * 86_400),
+            ],
+            Vec::new(),
+        ),
+        (
+            "far".to_string(),
+            vec![runner_info("far-up", RunnerLiveness::Online, 1)],
+            Vec::new(),
+        ),
+    ];
+    let (kept, hidden) = without_long_offline(per);
+    let names: Vec<&str> = kept[0].1.iter().map(|r| r.name.as_str()).collect();
+    assert_eq!(names, ["up", "recent"]);
+    assert_eq!(kept[1].1.len(), 1);
+    assert_eq!(hidden, vec![("home".to_string(), 2)]);
+    let text = hidden_long_offline_text("home", 2);
+    assert!(text.contains("2 runners offline for more than 7 days hidden"), "{text}");
+    assert!(text.contains("runners --all"), "{text}");
+    assert!(hidden_long_offline_text("home", 1).contains("1 runner offline"));
+}
+
+#[test]
+fn status_leaves_the_runners_offline_for_a_week_out_and_counts_them() {
+    let per = vec![(
+        "home".to_string(),
+        vec![
+            runner_info("recent", RunnerLiveness::Offline, 3600),
+            runner_info("gone", RunnerLiveness::Offline, 30 * 86_400),
+        ],
+    )];
+    let text = not_serving_lines(&per).join("\n");
+    assert!(text.contains("recent"), "{text}");
+    assert!(!text.contains("  gone "), "{text}");
+    assert!(text.contains("1 runner offline for more than 7 days hidden"), "{text}");
+    let only_gone = vec![(
+        "home".to_string(),
+        vec![runner_info("gone", RunnerLiveness::Offline, 30 * 86_400)],
+    )];
+    let lines = not_serving_lines(&only_gone);
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    let mut doc = serde_json::json!({"brokers": [{"broker": "home"}]});
+    add_runners(&mut doc, &per);
+    assert_eq!(doc["brokers"][0]["long_offline_hidden"], 1, "{doc}");
+    let listed = doc["brokers"][0]["runners"].as_array().unwrap();
+    assert_eq!(listed.len(), 1, "{doc}");
 }

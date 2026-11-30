@@ -1044,6 +1044,42 @@ fn a_click_on_a_runner_opens_the_card_of_the_runner_not_of_the_machine() {
 }
 
 #[test]
+fn a_runner_offline_for_a_week_is_hidden_with_a_count_until_the_box_is_ticked() {
+    let mut v: Value = serde_json::from_str(&nodes_snapshot()).unwrap();
+    let old = &mut v["runners"][0]["runners"][1];
+    old["liveness"] = "offline".into();
+    old["online"] = false.into();
+    old["busy"] = false.into();
+    old["silent_for_s"] = (8 * 86400).into();
+    let scenario = format!(
+        r##"{WALK}
+  location.hash = "#tab=nodes";
+  handlers.hashchange();
+  out.before = $("tab-nodes").text();
+  var box = find($("tab-nodes"), function (n) {{ return n.attrs && n.attrs.id === "show-old"; }})[0];
+  out.box = !!box;
+  box.checked = true;
+  box.fire("change");
+  out.after = $("tab-nodes").text();
+"##
+    );
+    let out = run_snapshot(
+        "{ live: true, logs: {} }",
+        &v.to_string(),
+        &scenario,
+        "a_runner_offline_for_a_week",
+    );
+    let before = out["before"].as_str().unwrap();
+    assert!(!before.contains("docker-1"), "{before}");
+    assert!(before.contains("+1 long offline"), "{before}");
+    assert!(before.contains("Show runners offline for more than 7 days (1 hidden)"), "{before}");
+    assert_eq!(out["box"], true, "{out}");
+    let after = out["after"].as_str().unwrap();
+    assert!(after.contains("docker-1"), "{after}");
+    assert!(!after.contains("long offline)"), "{after}");
+}
+
+#[test]
 fn a_machine_card_gives_the_os_and_the_free_disk_their_own_lines() {
     let mut v: Value = serde_json::from_str(&nodes_snapshot()).unwrap();
     v["runners"][0]["runners"][0]["caps"]["os"] = "Debian GNU/Linux 12 (bookworm)".into();

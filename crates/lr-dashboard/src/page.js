@@ -6,7 +6,7 @@
   var params = new URLSearchParams(location.search);
   var S = {
     data: JSON.parse($("lr-data").textContent), tab: "queue", sort: { col: "", dir: 1 },
-    sel: -1, hp: { offset: 0, limit: 100 }, open: null, paused: false, missed: 0, log: "", logGen: 0, stick: false, step: "", stepAuto: true, as: params.get("as") || ""
+    sel: -1, hp: { offset: 0, limit: 100 }, open: null, paused: false, missed: 0, log: "", logGen: 0, stick: false, step: "", stepAuto: true, as: params.get("as") || "", showOld: false
   };
   var FILTERS = ["text", "project", "source", "label", "runner", "profile", "state", "period"];
   var FINAL = ["passed", "failed", "timeout", "cancelled", "lost"];
@@ -148,13 +148,23 @@
     if (r.liveness === "online") return "online";
     return r.online ? "online" : "offline";
   }
+  function oldToggle(count) {
+    if (!count && !S.showOld) return null;
+    var box = el("input", { type: "checkbox", id: "show-old" });
+    box.checked = S.showOld;
+    box.addEventListener("change", function () { S.showOld = box.checked; render(); });
+    return el("label", { cls: "note old-toggle" }, [box, " Show runners offline for more than 7 days" + (count ? " (" + count + " hidden)" : "")]);
+  }
   function renderRunners() {
-    var root = $("tab-runners");
+    var root = $("tab-runners"), hiddenOld = 0;
     var kids = (S.data.runners || []).map(function (b) {
       var p = b.pool;
       var queued = S.data.jobs.filter(function (j) { return j.list === "queued" && j.broker === b.broker; });
       var t = el("table", {}, [el("tr", {}, ["Runner", "State", "Platforms", "Queue", "Free mem", "Free CPU", "Tags held", "Services", "Enforcement", "Version", "Unmet"].map(function (h) { return el("th", { text: h }); }))]);
-      b.runners.filter(function (r) { return !S.filters.runner || r.name.indexOf(S.filters.runner) >= 0; }).forEach(function (r) {
+      b.runners.filter(function (r) {
+        if (!S.showOld && !b.stale && graphLongOffline(r)) { hiddenOld += 1; return false; }
+        return !S.filters.runner || r.name.indexOf(S.filters.runner) >= 0;
+      }).forEach(function (r) {
         t.appendChild(el("tr", { cls: b.stale ? "stale" : "" }, [
           el("td", { text: r.name }),
           el("td", { text: runnerState(r) + (r.last_seen ? " · " + when(r.last_seen) : "") }),
@@ -175,6 +185,8 @@
         el("div", { cls: "scroll" }, [t])
       ]);
     });
+    var toggle = oldToggle(hiddenOld);
+    if (toggle) kids.unshift(toggle);
     root.replaceChildren.apply(root, kids.length ? kids : [el("p", { text: "No runners known." })]);
   }
   function svgEl(tag, attrs) {
@@ -252,11 +264,11 @@
     $("node-card").hidden = false;
   }
   function renderNodes() {
-    var root = $("tab-nodes"), model = buildGraph(S.data);
+    var root = $("tab-nodes"), model = buildGraph(S.data, { showAll: S.showOld });
     if (!model.machines.length) { root.replaceChildren(el("p", { text: "No machines known." })); $("node-card").hidden = true; return; }
     var lay = layoutGraph(model), t = model.totals;
     var tiles = [
-      ["Runners online", t.runnersOnline + " of " + t.runnersAll], ["Machines online", t.machinesOnline + " of " + t.machinesAll],
+      ["Runners online", t.runnersOnline + " of " + t.runnersAll + (t.hiddenOffline ? " (+" + t.hiddenOffline + " long offline)" : "")], ["Machines online", t.machinesOnline + " of " + t.machinesAll],
       ["Cores free", t.cpuFree + " of " + t.cpuTotal], ["Memory free", gb(t.memFreeMb) + " of " + gb(t.memTotalMb)],
       ["Disk free", t.diskFreeMb ? gb(t.diskFreeMb) : "—"], ["Runners working", String(t.working)], ["Orders waiting", String(t.waiting)]
     ].map(function (p) { return el("div", { cls: "tile" }, [el("span", { cls: "tile-label", text: p[0] }), el("strong", { text: p[1] })]); });
@@ -275,6 +287,8 @@
     });
     model.machines.forEach(function (m) { stage.appendChild(nodeMachine(m, lay.boxes[m.broker])); });
     var parts = [el("div", { cls: "tiles" }, tiles)];
+    var toggle = oldToggle(t.hiddenOffline);
+    if (toggle) parts.push(toggle);
     if (model.centre === null) parts.push(el("p", { cls: "note", text: "No local broker: machines are placed by their zone." }));
     parts.push(el("div", { cls: "scroll" }, [stage]));
     root.replaceChildren.apply(root, parts);

@@ -10,6 +10,7 @@ const PRELUDE: &str = r#"function runner(name, o) {
   if (!o.noPlatforms) r.caps.platforms = o.platforms || ["linux"];
   if (o.liveness !== null) r.liveness = o.liveness || (r.online ? "online" : "offline");
   if (o.busy !== undefined) r.busy = o.busy;
+  if (o.silent !== undefined) r.silent_for_s = o.silent;
   if (o.env) r.caps.environment = o.env;
   if (o.os) r.caps.os = o.os;
   if (o.kind) r.kind = o.kind;
@@ -379,6 +380,41 @@ fn a_runner_lists_its_secrets_by_name_with_their_source_and_state_and_its_job_en
         serde_json::json!({"secrets": ["registry (env, not set)", "signing (file, set)"], "env": ["ANDROID_HOME", "JAVA_HOME"], "oldSecrets": [], "oldEnv": []}),
         "{v}"
     );
+}
+
+#[test]
+fn a_runner_offline_for_seven_days_is_hidden_and_counted_until_all_are_asked_for() {
+    let v = run(
+        "long-offline",
+        r#"var day = 86400;
+        var m = [{ name: "home", zone: "local", runners: [
+          runner("up"), runner("recent", { online: false, silent: 6 * day }),
+          runner("edge", { online: false, silent: 7 * day }), runner("gone", { online: false, silent: 30 * day }),
+          runner("stale", { liveness: "stale", silent: 30 * day }), runner("unknown", { online: false })] }];
+        var hidden = buildGraph(data(m)), all = buildGraph(data(m), { showAll: true });
+        console.log(JSON.stringify({ shown: names(hidden.machines[0].host), hiddenCount: hidden.totals.hiddenOffline,
+          runnersAll: hidden.totals.runnersAll, machineHidden: hidden.machines[0].hidden,
+          all: names(all.machines[0].host), allHidden: all.totals.hiddenOffline, allRunners: all.totals.runnersAll }));"#,
+    );
+    assert_eq!(
+        v,
+        serde_json::json!({
+            "shown": ["up", "recent", "stale", "unknown"], "hiddenCount": 2, "runnersAll": 4, "machineHidden": 2,
+            "all": ["up", "recent", "edge", "gone", "stale", "unknown"], "allHidden": 0, "allRunners": 6
+        }),
+        "{v}"
+    );
+}
+
+#[test]
+fn the_last_known_runners_of_an_unreachable_machine_are_never_hidden_as_long_offline() {
+    let v = run(
+        "long-offline-down",
+        r#"var g = buildGraph(data([{ name: "far", zone: "remote", available: false,
+          runners: [runner("old", { online: false, silent: 30 * 86400 })] }]));
+        console.log(JSON.stringify({ shown: names(g.machines[0].host), hidden: g.totals.hiddenOffline }));"#,
+    );
+    assert_eq!(v, serde_json::json!({"shown": ["old"], "hidden": 0}), "{v}");
 }
 
 #[test]
