@@ -80,7 +80,6 @@ fn summary(job: &str, state: JobState, mine: bool) -> JobSummary {
         profile: mine.then(|| "unit".into()),
         source: mine.then_some(WireSource::Github),
         note: mine.then(|| "flaky emulator".into()),
-        branch: mine.then(|| "feat/x".into()),
         cwd: mine.then(|| "/work/app".into()),
         timeout_s: mine.then_some(600),
         github_run_url: mine.then(|| "https://github.com/acme/app/actions/runs/7".into()),
@@ -112,6 +111,7 @@ fn status() -> StatusView {
                 last_lines: Vec::new(),
                 last_output_ago_ms: None,
                 requested: None,
+                needs: None,
             },
             RunningView {
                 summary: summary("theirs", JobState::Running, false),
@@ -119,6 +119,7 @@ fn status() -> StatusView {
                 last_lines: Vec::new(),
                 last_output_ago_ms: None,
                 requested: None,
+                needs: None,
             },
         ],
         queue: vec![QueueItem {
@@ -129,6 +130,7 @@ fn status() -> StatusView {
             priority: None,
             requested: None,
             detail: None,
+            needs: None,
         }],
         recent: Vec::new(),
         pool: PoolLoad {
@@ -194,14 +196,13 @@ fn a_card_from_a_summary_carries_the_identity_fields_the_page_reads() {
     assert_eq!(d.source, Some(WireSource::Github));
     assert_eq!(d.cwd.as_deref(), Some("/work/app"));
     assert_eq!(d.note.as_deref(), Some("flaky emulator"));
-    assert_eq!(d.branch.as_deref(), Some("feat/x"));
     assert_eq!(
         d.github_run_url.as_deref(),
         Some("https://github.com/acme/app/actions/runs/7")
     );
     let hidden = detail_of(summary("theirs", JobState::Queued, false), Vec::new(), None);
     assert!(hidden.source.is_none() && hidden.cwd.is_none() && hidden.note.is_none());
-    assert!(hidden.branch.is_none() && hidden.github_run_url.is_none());
+    assert!(hidden.github_run_url.is_none());
 }
 
 #[tokio::test]

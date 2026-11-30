@@ -294,3 +294,58 @@ async fn the_restart_remark_ends_once_the_grace_period_after_a_restart_is_over()
         "[grace] lost_min = 3 after the restart: a runner that never came back is not awaited"
     );
 }
+
+fn explained(reply: ReadReply) -> Vec<RunnerFit> {
+    match reply {
+        ReadReply::Explain { fits, .. } => fits.expect("the owner gets fits"),
+        other => panic!("expected explain, got {other:?}"),
+    }
+}
+
+fn judged(reply: ReadReply) -> Vec<RunnerFit> {
+    match reply {
+        ReadReply::Fits { fits } => fits,
+        other => panic!("expected fits, got {other:?}"),
+    }
+}
+
+fn step_commands(list: &[&str]) -> ReadRequest {
+    let mut requirements = req(512, 1, 60);
+    requirements.commands = names(list);
+    ReadRequest::Fits {
+        needs: JobNeeds {
+            requirements,
+            args: Default::default(),
+        },
+    }
+}
+
+#[tokio::test]
+async fn a_fits_query_with_the_step_commands_agrees_with_an_order_of_the_same_client() {
+    let h = Harness::start(GUEST_NAMED);
+    let _r1 = h
+        .member_runner("r1", "10.0.0.7", naming(&["build", "test"]))
+        .await;
+    let _r2 = h.member_runner("r2", "10.0.0.8", naming(&["build"])).await;
+    let mut guest = h.member_hub("visitor", "guest", "10.0.0.22").await;
+    guest.send(&order_of("j1", &["build", "test"])).await;
+    guest.accepted().await;
+    let order = explained(guest.read(explain_of("j1")).await);
+    assert!(order.iter().any(|f| !f.fits), "{order:?}");
+    let asked = judged(guest.read(step_commands(&["build", "test"])).await);
+    assert_eq!(asked, order, "a client limited to names");
+    let mut agent = h.member_hub("laptop", "agent", "10.0.0.20").await;
+    agent.send(&order_of("j2", &["build", "test"])).await;
+    agent.accepted().await;
+    let order = explained(agent.read(explain_of("j2")).await);
+    assert!(order.iter().all(|f| f.fits), "{order:?}");
+    let asked = judged(agent.read(step_commands(&["build", "test"])).await);
+    assert_eq!(asked, order, "a client trusted with any command");
+}
+
+fn explain_of(job: &str) -> ReadRequest {
+    ReadRequest::Explain {
+        job: JobId(job.into()),
+        client: None,
+    }
+}

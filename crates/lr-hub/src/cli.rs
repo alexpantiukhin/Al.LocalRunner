@@ -359,11 +359,11 @@ impl Engine {
                 job: job.clone(),
                 text: format!("rejected: {detail} ({})", code.as_str()),
                 detail: None,
+                fits: None,
             },
             _ => lr_proto::ReadReply::Job(Box::new(lr_proto::JobDetail {
                 summary: f.summary.clone(),
                 note: None,
-                branch: f.summary.branch.clone(),
                 cwd: f.summary.cwd.clone(),
                 os_user: None,
                 source: f.summary.source,
@@ -372,6 +372,7 @@ impl Engine {
                 secrets: Vec::new(),
                 cancelled_by: None,
                 wait_reason: Some(format!("rejected: {detail} ({})", code.as_str())),
+                needs: None,
             })),
         };
         Some(CliReply::Read {

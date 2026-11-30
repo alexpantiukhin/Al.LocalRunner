@@ -147,3 +147,60 @@ fn checking_the_good_profile_by_name_ignores_the_broken_one() {
     assert_eq!(o.status.code(), Some(1));
     assert!(err(&o).contains("brand_new_key"), "{}", err(&o));
 }
+
+#[test]
+fn profile_check_without_a_hub_falls_back_to_the_local_runners_and_says_so_in_one_line() {
+    let dir = common::TempDir::new("no-hub");
+    let o = check(dir.path(), GOOD, &[]);
+    assert_eq!(o.status.code(), Some(0), "{}", err(&o));
+    let text = out(&o);
+    let notes: Vec<&str> = text.lines().filter(|l| l.contains("hub")).collect();
+    assert_eq!(
+        notes,
+        vec!["note: the hub is not running: only the variants are checked, against the runners of this installation (localrunner up starts it)"],
+        "{text}"
+    );
+    let o = check(dir.path(), GOOD, &["--json"]);
+    let v: serde_json::Value =
+        serde_json::from_slice(&o.stdout).unwrap_or_else(|e| panic!("{e}: {}", out(&o)));
+    assert_eq!(v["runners"], serde_json::Value::Null);
+    assert_eq!(
+        v["note"],
+        "the hub is not running: only the variants are checked, against the runners of this installation (localrunner up starts it)"
+    );
+}
+
+#[test]
+fn profile_check_takes_the_options_of_submit_that_change_requirements() {
+    let dir = common::TempDir::new("submit-options");
+    let o = check(
+        dir.path(),
+        GOOD,
+        &[
+            "unit",
+            "--platform",
+            "linux",
+            "--zones",
+            "local,shared",
+            "--arg",
+            "a=b",
+        ],
+    );
+    assert_eq!(o.status.code(), Some(0), "{}", err(&o));
+}
+
+#[test]
+fn the_flags_of_the_run_are_taken_as_submit_takes_them() {
+    let dir = common::TempDir::new("run-flags");
+    let o = check(
+        dir.path(),
+        GOOD,
+        &["--timeout", "60", "--mem", "2g", "--cpu", "2"],
+    );
+    assert_eq!(o.status.code(), Some(0), "{}", err(&o));
+    let bad = check(dir.path(), GOOD, &["--mem", "lots"]);
+    assert_eq!(bad.status.code(), Some(2), "{}", err(&bad));
+    assert!(err(&bad).contains("is not a memory size"), "{}", err(&bad));
+    let zero = check(dir.path(), GOOD, &["--cpu", "0"]);
+    assert_eq!(zero.status.code(), Some(2), "{}", err(&zero));
+}

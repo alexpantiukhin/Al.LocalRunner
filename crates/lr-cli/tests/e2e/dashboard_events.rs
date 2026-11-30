@@ -258,7 +258,7 @@ async fn the_dashboard_streams_broker_events_masked_for_a_client_seeing_only_sum
         .await;
     assert_eq!(seen["broker"], "main", "{seen}");
     let summary = &seen["event"]["job"];
-    for hidden in ["cwd", "branch", "note", "project"] {
+    for hidden in ["cwd", "note", "project"] {
         assert!(summary[hidden].is_null(), "{hidden} is masked: {seen}");
     }
     assert_eq!(summary["state"], "queued", "{seen}");

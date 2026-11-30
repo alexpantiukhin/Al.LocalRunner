@@ -99,8 +99,18 @@ impl Engine {
         label: &str,
         spec: &OrderSpec,
     ) -> BTreeSet<String> {
+        let commands = spec.all_steps().map(|s| s.command.clone()).collect();
+        self.named_commands(key, label, commands)
+    }
+
+    pub(crate) fn named_commands(
+        &self,
+        key: &str,
+        label: &str,
+        commands: BTreeSet<String>,
+    ) -> BTreeSet<String> {
         if self.policy.file().command_mode(key, label) == CommandMode::Named {
-            spec.all_steps().map(|s| s.command.clone()).collect()
+            commands
         } else {
             BTreeSet::new()
         }

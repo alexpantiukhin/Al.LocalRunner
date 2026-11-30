@@ -40,12 +40,14 @@ pub fn status_json(views: &[(String, StatusView)]) -> Value {
                     "last_lines": r.last_lines,
                     "last_output_ago_ms": r.last_output_ago_ms,
                     "requested": r.requested,
+                    "needs": r.needs,
                 }))).collect::<Vec<_>>(),
                 "queue": v.queue.iter().map(|q| item(&q.summary, json!({
                     "position": q.position,
                     "wait_reason": q.wait_reason,
                     "priority": q.priority,
                     "requested": q.requested,
+                    "needs": q.needs,
                     "detail": q.detail,
                 }))).collect::<Vec<_>>(),
                 "recent": v.recent.iter().map(|s| item(s, Value::Object(Map::new()))).collect::<Vec<_>>(),
@@ -119,9 +121,6 @@ fn job_row(s: &JobSummary, detail: String, now: Timestamp) -> (Vec<Cell>, Option
         Cell::plain(detail.trim().to_string()),
     ];
     let mut details = Vec::new();
-    if let Some(b) = &s.branch {
-        details.push(format!("branch {b}"));
-    }
     if let Some(d) = &s.cwd {
         details.push(format!("dir {d}"));
     }
@@ -140,7 +139,7 @@ pub fn status_text(views: &[(String, StatusView)], now: Timestamp) -> String {
 }
 
 /// The lines of `status` at `now`: per broker the pool load, then a table of the running and
-/// queued jobs with their age and step or wait reason; where known, the branch, directory and
+/// queued jobs with their age and step or wait reason; where known, the directory and
 /// note of a job follow on a dimmed line under it.
 pub fn status_lines(views: &[(String, StatusView)], now: Timestamp, out: &Out) -> Vec<String> {
     let mut lines = Vec::new();

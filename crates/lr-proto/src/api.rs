@@ -2,8 +2,9 @@ use crate::caps::WireCapabilities;
 use crate::common::ServiceReport;
 use crate::reason::ReasonCode;
 use crate::stats_view::StatsView;
-use lr_core::{JobId, JobState, StepState, Timestamp};
+use lr_core::{JobId, JobState, Requirements, StepState, Timestamp};
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 
 /// Default and largest page of `history`.
 pub const HISTORY_LIMIT_DEFAULT: u64 = 100;
@@ -219,6 +220,14 @@ pub enum ReadRequest {
         /// Subscription id.
         sub: u64,
     },
+    /// Which runners suit these requirements of an order of the asking client, with the zone of
+    /// each runner judged relative to that client; answered with [`ReadReply::Fits`], by an
+    /// older broker with [`ReadReply::Unknown`].
+    Fits {
+        /// What the order needs; `requirements.commands` names the commands of its steps, which
+        /// the broker keeps only for a client limited to named commands, as it does for an order.
+        needs: JobNeeds,
+    },
     /// Stop streaming the log that the read call `req` of this connection follows (the viewer
     /// went away); answered with [`ReadReply::Unsubscribed`] carrying `req`.
     Unfollow {
@@ -266,9 +275,6 @@ pub struct JobSummary {
     /// Note `--note`; hidden at `summary`. Absent from older peers.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub note: Option<String>,
-    /// Branch of the submitter; hidden at `summary`. Absent from older peers.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub branch: Option<String>,
     /// Working directory of the submitter; hidden at `summary`. Absent from older peers.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cwd: Option<String>,
@@ -333,8 +339,6 @@ pub struct JobDetail {
     pub summary: JobSummary,
     /// Note of the submitter.
     pub note: Option<String>,
-    /// Branch.
-    pub branch: Option<String>,
     /// Working directory on the client.
     pub cwd: Option<String>,
     /// OS user of the submitter.
@@ -351,6 +355,11 @@ pub struct JobDetail {
     pub cancelled_by: Option<String>,
     /// Why it waits, for a queued job.
     pub wait_reason: Option<String>,
+    /// What the order needs from a runner, read from the stored order; absent for a reader who
+    /// does not see the order fields, when the stored order cannot be read, and from an older
+    /// broker.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub needs: Option<JobNeeds>,
 }
 
 /// A running job with steps and the tail of the current step.
@@ -371,6 +380,21 @@ pub struct RunningView {
     /// an older broker.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub requested: Option<Requested>,
+    /// What the job needs from a runner; absent for a reader who does not see the order
+    /// fields and from an older broker.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub needs: Option<JobNeeds>,
+}
+
+/// What an order needs from a runner: the requirements its profile gives and the profile
+/// arguments the submitter passed.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct JobNeeds {
+    /// The requirements of the order.
+    pub requirements: Requirements,
+    /// The profile arguments (`--arg`), as given.
+    #[serde(default)]
+    pub args: BTreeMap<String, String>,
 }
 
 /// What an order asks for.
@@ -503,6 +527,10 @@ pub struct QueueItem {
     /// peers.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub detail: Option<WaitDetail>,
+    /// What the order needs from a runner, hidden from a reader who may not see its fields.
+    /// Absent from older peers.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub needs: Option<JobNeeds>,
 }
 
 /// Pool load.
@@ -590,6 +618,21 @@ pub enum RunnerKind {
 /// Seconds of silence after which an offline runner counts as long offline and is left out of
 /// lists unless they are asked for it: seven days.
 pub const LONG_OFFLINE_S: u64 = 7 * 24 * 3600;
+
+/// The verdict of one runner for the requirements of an order: whether the scheduler would give
+/// the order to it, and why not, computed from the runner as it is now.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RunnerFit {
+    /// The runner.
+    pub runner: String,
+    /// Whether the runner suits the order; an offline runner that suits it fits.
+    pub fits: bool,
+    /// Why it does not suit, one reason each; empty when it fits.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub reasons: Vec<String>,
+    /// How recently the runner was heard.
+    pub state: RunnerLiveness,
+}
 
 /// A runner on the runners page.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -695,9 +738,20 @@ pub enum ReadReply {
         /// for capacity; absent otherwise and from an older broker.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         detail: Option<WaitDetail>,
+        /// The verdict of every runner known to the broker, except those offline for
+        /// [`LONG_OFFLINE_S`] or longer; absent for a reader who may not see the fields of the
+        /// order, for a finished job whose stored order is unreadable, and from an older broker.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        fits: Option<Vec<RunnerFit>>,
     },
     /// Answer to `stats`.
     Stats(StatsView),
+    /// Answer to `fits`: the verdict of every runner known to the broker, except those offline
+    /// for [`LONG_OFFLINE_S`] or longer.
+    Fits {
+        /// The verdicts, by runner name.
+        fits: Vec<RunnerFit>,
+    },
     /// Answer to `runners`.
     Runners {
         /// The runners.

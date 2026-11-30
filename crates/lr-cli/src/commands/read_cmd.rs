@@ -2,16 +2,17 @@
 //! as text or `--json`.
 
 use super::jobs::hub;
-use super::timefmt::{format_ms, format_time, now};
+use super::timefmt::{format_ms, now};
 use super::view::{is_plain_missing, missing_job_error, print_json, problem, reachable, read};
 use super::{ExplainArgs, RunnersArgs, StatsArgs};
 use crate::ipc_client::IpcClient;
 use crate::paths::Layout;
 use crate::render::{Card, Cell, Out, Table, Tone};
+use crate::runner_rows::{runner_jobs, runner_rows, RunnerJob};
 use lr_core::JobId;
 use lr_proto::{
-    PoolInfo, ReadReply, ReadRequest, RunnerInfo, RunnerKind, RunnerLiveness, SpreadView,
-    StatsFilter, StatsView, WaitDetail,
+    CardTone, HistoryFilter, JobSummary, PoolInfo, ReadReply, ReadRequest, RunnerInfo, RunnerKind,
+    RunnerLiveness, SpreadView, StatsFilter, StatsView, StatusFilter, WaitDetail,
 };
 use serde_json::json;
 
@@ -365,7 +366,7 @@ pub fn behind_text(runner: Option<&str>, current: &str) -> String {
     )
 }
 
-fn liveness_text(r: &RunnerInfo) -> String {
+pub(crate) fn liveness_text(r: &RunnerInfo) -> String {
     match (r.liveness, r.online) {
         (Some(RunnerLiveness::Stale), _) => match r.silent_for_s {
             Some(s) => format!("stale (silent {s} s)"),
@@ -376,7 +377,7 @@ fn liveness_text(r: &RunnerInfo) -> String {
     }
 }
 
-fn kind_text(r: &RunnerInfo) -> Option<&'static str> {
+pub(crate) fn kind_text(r: &RunnerInfo) -> Option<&'static str> {
     match r.kind {
         Some(RunnerKind::Local) => Some("local"),
         Some(RunnerKind::Joined) => Some("joined"),
@@ -467,76 +468,21 @@ pub fn runner_table(runners: &[&RunnerInfo], wide: bool) -> Table {
 
 /// Everything known about one runner, a label and a value per line.
 pub fn runner_card(r: &RunnerInfo) -> Card {
-    let c = &r.caps;
-    let mine = env!("CARGO_PKG_VERSION");
+    runner_card_with(r, &[])
+}
+
+/// [`runner_card`] with the `jobs` row naming `jobs`, without links.
+pub fn runner_card_with(r: &RunnerInfo, jobs: &[RunnerJob]) -> Card {
     let mut card = Card::new();
-    card.row("name", r.name.clone());
-    card.row("state", state_cell(r));
-    if let Some(kind) = kind_text(r) {
-        card.row("kind", kind);
-    }
-    card.row("last seen", r.last_seen.map_or("-".into(), format_time));
-    card.row("platforms", listed(c.platforms.iter()));
-    let version = match c.version.as_deref() {
-        Some(v) if v == mine => Cell::plain(v),
-        Some(v) => Cell::warn(format!("{v} (this binary: {mine})")),
-        None => Cell::warn(format!("unknown (this binary: {mine})")),
-    };
-    card.row("version", version);
-    if version_behind(c.version.as_deref(), mine) {
-        card.row("", Cell::warn(behind_text(c.version.as_deref(), mine)));
-    }
-    card.row(
-        "memory",
-        format!("{} MB, free in the pool {} MB", c.mem_mb, r.free_mem_mb),
-    );
-    card.row("cpu", format!("{}, free in the pool {}", c.cpu, r.free_cpu));
-    card.row("disk", format!("{} GB free", c.disk_mb / 1024));
-    card.row("tags", listed(c.tags.iter()));
-    card.row("programs", listed(c.programs.iter()));
-    if !c.programs_missing.is_empty() {
-        card.row("", Cell::warn(missing_programs_text(&c.programs_missing)));
-    }
-    if let (Some(busy), Some(can)) = (r.busy, r.can_start_now) {
-        card.row(
-            "ready",
-            format!(
-                "{}; can start a job now: {}",
-                if busy { "busy" } else { "idle" },
-                if can { "yes" } else { "no" }
-            ),
-        );
-    }
-    let older = if c.enforce_limit {
-        ""
-    } else {
-        match c.enforcement.as_deref() {
-            Some("watcher") => " (limit mode not supported: runs as warn; no systemd here, so the memory of a job is not limited; in a container the total limit is set by Docker: mem_limit, cpus)",
-            _ => " (limit mode not supported: runs as warn; an earlier version, or the runner has not reported it yet)",
-        }
-    };
-    card.row(
-        "enforcement",
-        format!("{}{older}", c.enforcement.as_deref().unwrap_or("unknown")),
-    );
-    for t in &r.held_tags {
-        let kind = if t.exclusive { ", exclusive" } else { "" };
-        let holder = if t.job.0.is_empty() {
-            String::new()
-        } else {
-            format!(" by {}", t.job)
+    for row in runner_rows(r, jobs) {
+        let tone = match row.tone {
+            CardTone::Plain => Tone::Plain,
+            CardTone::Ok => Tone::Ok,
+            CardTone::Warn => Tone::Warn,
+            CardTone::Bad => Tone::Bad,
+            CardTone::Dim => Tone::Dim,
         };
-        card.row("tag", format!("{} held{holder}{kind}", t.tag));
-    }
-    for s in &r.services {
-        let state = format!("{:?}", s.state).to_lowercase();
-        card.row("service", format!("{}: {state}", s.name));
-    }
-    if let (Some(used), Some(max)) = (c.cache_used_mb, c.cache_max_mb) {
-        card.row("cache", format!("{used}/{max} MB"));
-    }
-    for u in &r.unmet {
-        card.row("unmet", Cell::bad(u.clone()));
+        card.row(&row.label, Cell::new(row.value, tone));
     }
     card
 }
@@ -645,15 +591,58 @@ pub fn runner_listing(per: &[RunnerView], out: &Out, wide: bool) -> Vec<String> 
 }
 
 /// The cards of the runners called `name`, per broker that has one.
-pub fn runner_cards(per: &[RunnerView], name: &str, out: &Out) -> Vec<String> {
+pub fn runner_cards(
+    per: &[RunnerView],
+    name: &str,
+    jobs: &[(String, Vec<JobSummary>)],
+    out: &Out,
+) -> Vec<String> {
     let mut lines = Vec::new();
     for (b, runners, _) in per {
+        let on_broker = jobs
+            .iter()
+            .find(|(j, _)| j == b)
+            .map_or(&[][..], |(_, s)| s.as_slice());
         for r in runners.iter().filter(|r| r.name == name) {
             lines.push(out.paint(&format!("broker {b}"), Tone::Head));
-            lines.extend(indented(runner_card(r).lines(out)));
+            let card = runner_card_with(r, &runner_jobs(name, on_broker));
+            lines.extend(indented(card.lines(out)));
         }
     }
     lines
+}
+
+/// The jobs of the runner `name` on each broker of `per` that has it: those running now and
+/// its latest finished runs, for the `jobs` row of its card.
+pub async fn jobs_on_runner(
+    client: &IpcClient,
+    per: &[RunnerView],
+    name: &str,
+) -> Vec<(String, Vec<JobSummary>)> {
+    let mut found = Vec::new();
+    for (b, runners, _) in per {
+        if !runners.iter().any(|r| r.name == name) {
+            continue;
+        }
+        let mut jobs = Vec::new();
+        if let Ok(ReadReply::Status(s)) =
+            read(client, b, ReadRequest::Status(StatusFilter::default())).await
+        {
+            jobs.extend(s.running.into_iter().map(|r| r.summary));
+        }
+        let finished = HistoryFilter {
+            runner: Some(name.to_string()),
+            limit: Some(crate::runner_rows::FINISHED_JOBS as u64 * 4),
+            ..HistoryFilter::default()
+        };
+        if let Ok(ReadReply::History { jobs: done, .. }) =
+            read(client, b, ReadRequest::History(finished)).await
+        {
+            jobs.extend(done);
+        }
+        found.push((b.clone(), jobs));
+    }
+    found
 }
 
 /// The document of `runners --json`.
@@ -721,6 +710,10 @@ pub fn hidden_long_offline_text(broker: &str, count: usize) -> String {
 pub async fn runners(layout: &Layout, a: RunnersArgs) -> Result<i32, String> {
     let client = hub(layout).await?;
     let fetched = fetch_runner_view(&client, a.broker.as_deref()).await;
+    let jobs = match (&fetched, a.name.as_deref()) {
+        (Ok((per, _)), Some(name)) if !a.json => jobs_on_runner(&client, per, name).await,
+        _ => Vec::new(),
+    };
     client.close().await;
     let (per, problems) = fetched?;
     let (per, hidden) = if a.all || a.name.is_some() {
@@ -747,7 +740,7 @@ pub async fn runners(layout: &Layout, a: RunnersArgs) -> Result<i32, String> {
         let out = Out::detect();
         let lines = match a.name.as_deref() {
             Some(name) => {
-                let cards = runner_cards(&per, name, &out);
+                let cards = runner_cards(&per, name, &jobs, &out);
                 if cards.is_empty() {
                     return Err(format!("no runner called {name} on the brokers asked"));
                 }

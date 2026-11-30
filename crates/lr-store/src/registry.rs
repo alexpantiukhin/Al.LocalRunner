@@ -47,14 +47,16 @@ fn code_row(r: &Row<'_>) -> rusqlite::Result<JoinCodeRow> {
     })
 }
 
-fn accept_min_mem(r: &Row<'_>, idx: usize) -> rusqlite::Result<Option<u64>> {
+fn accept_floors(r: &Row<'_>, idx: usize) -> rusqlite::Result<(Option<u64>, Option<u64>)> {
     let text: Option<String> = r.get(idx)?;
-    Ok(text
-        .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
-        .and_then(|v| v["min_mem_mb"].as_u64()))
+    let value = text.and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok());
+    Ok(value.map_or((None, None), |v| {
+        (v["min_mem_mb"].as_u64(), v["min_free_disk_mb"].as_u64())
+    }))
 }
 
 fn runner_row(r: &Row<'_>) -> rusqlite::Result<RunnerRow> {
+    let (accept_min_mem_mb, accept_min_free_disk_mb) = accept_floors(r, 10)?;
     Ok(RunnerRow {
         name: r.get(0)?,
         machine_name: r.get(1)?,
@@ -66,7 +68,8 @@ fn runner_row(r: &Row<'_>) -> rusqlite::Result<RunnerRow> {
         cache_used_mb: col_u64(r, 7)?,
         free_disk_mb: col_u64(r, 8)?,
         services: col_json(r, 9)?,
-        accept_min_mem_mb: accept_min_mem(r, 10)?,
+        accept_min_mem_mb,
+        accept_min_free_disk_mb,
         last_seen: col_opt_time(r, 11)?,
         state: col_enum(r, 12)?,
         enforcement: r.get(13)?,
@@ -306,9 +309,13 @@ pub(crate) fn upsert_runner(conn: &mut Connection, r: RunnerRow) -> R<()> {
                 ))));
             }
         }
-        let accept = r
-            .accept_min_mem_mb
-            .map(|m| json(&serde_json::json!({ "min_mem_mb": m })));
+        let accept =
+            (r.accept_min_mem_mb.is_some() || r.accept_min_free_disk_mb.is_some()).then(|| {
+                json(&serde_json::json!({
+                    "min_mem_mb": r.accept_min_mem_mb,
+                    "min_free_disk_mb": r.accept_min_free_disk_mb,
+                }))
+            });
         tx.execute(
             &format!(
                 "INSERT INTO runner ({RUNNER}) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15) \

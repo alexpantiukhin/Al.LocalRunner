@@ -297,28 +297,35 @@ impl Meter for MemoryMeter {
     }
 }
 
-struct Feed<S, E> {
+struct Feed<S, E, F> {
     snapshot: S,
     subscribers: Vec<mpsc::UnboundedSender<E>>,
     logs: HashMap<JobId, Vec<u8>>,
+    fits: HashMap<JobId, Option<Vec<F>>>,
+    explained: Vec<JobId>,
     cancels: Vec<(JobId, CancelRequest)>,
     pages: Vec<HistoryWindow>,
     unavailable: Option<String>,
 }
 
-/// A data source serving a settable snapshot, published events, logs and recorded cancels.
-pub struct FakeDataSource<S, E> {
-    feed: Arc<Mutex<Feed<S, E>>>,
+/// A data source serving a settable snapshot, published events, logs, runner verdicts of type
+/// `F` and recorded cancels.
+pub struct FakeDataSource<S, E, F = ()> {
+    feed: Arc<Mutex<Feed<S, E, F>>>,
 }
 
-impl<S: Clone + Send + 'static, E: Clone + Send + 'static> FakeDataSource<S, E> {
+impl<S: Clone + Send + 'static, E: Clone + Send + 'static, F: Clone + Send + 'static>
+    FakeDataSource<S, E, F>
+{
     /// A source serving `snapshot`.
-    pub fn new(snapshot: S) -> FakeDataSource<S, E> {
+    pub fn new(snapshot: S) -> FakeDataSource<S, E, F> {
         FakeDataSource {
             feed: Arc::new(Mutex::new(Feed {
                 snapshot,
                 subscribers: Vec::new(),
                 logs: HashMap::new(),
+                fits: HashMap::new(),
+                explained: Vec::new(),
                 cancels: Vec::new(),
                 pages: Vec::new(),
                 unavailable: None,
@@ -343,6 +350,16 @@ impl<S: Clone + Send + 'static, E: Clone + Send + 'static> FakeDataSource<S, E> 
     /// Sets the saved log of a job.
     pub fn set_log(&self, job: JobId, log: Vec<u8>) {
         self.feed.lock().unwrap().logs.insert(job, log);
+    }
+
+    /// Sets the runner verdicts of a job; `None` stands for a broker that gives none.
+    pub fn set_fits(&self, job: JobId, fits: Option<Vec<F>>) {
+        self.feed.lock().unwrap().fits.insert(job, fits);
+    }
+
+    /// The jobs whose verdicts were asked for so far, in order.
+    pub fn explained(&self) -> Vec<JobId> {
+        self.feed.lock().unwrap().explained.clone()
     }
 
     /// Makes every call fail with `Unavailable(reason)`, or serve again with `None`.
@@ -378,13 +395,15 @@ impl<E: Send> EventStream<E> for ChannelStream<E> {
 }
 
 #[async_trait]
-impl<S, E> DataSource for FakeDataSource<S, E>
+impl<S, E, F> DataSource for FakeDataSource<S, E, F>
 where
     S: Clone + Send + 'static,
     E: Clone + Send + 'static,
+    F: Clone + Send + 'static,
 {
     type Snapshot = S;
     type Event = E;
+    type Verdict = F;
 
     async fn snapshot(&self) -> Result<S, DataError> {
         self.check()?;
@@ -414,6 +433,13 @@ where
             .get(job)
             .cloned()
             .ok_or(DataError::NotFound)
+    }
+
+    async fn explain(&self, job: &JobId) -> Result<Option<Vec<F>>, DataError> {
+        self.check()?;
+        let mut feed = self.feed.lock().unwrap();
+        feed.explained.push(job.clone());
+        feed.fits.get(job).cloned().ok_or(DataError::NotFound)
     }
 
     async fn cancel(&self, job: &JobId, request: CancelRequest) -> Result<(), DataError> {

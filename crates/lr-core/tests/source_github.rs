@@ -8,7 +8,6 @@ fn facts() -> SenderFacts {
         sender_pid: 1,
         sender_start: None,
         cwd: std::path::PathBuf::from("/w/plain-dir"),
-        branch: None,
         worktree_root: None,
         repo_root: None,
         origin: None,

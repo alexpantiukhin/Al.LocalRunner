@@ -6,8 +6,8 @@ use crate::policy::OthersOrders;
 use lr_abstractions::{JobRecord, JobRow, SourceKind, Spread, Stats, StepRow};
 use lr_core::{JobState, StepState, Timestamp};
 use lr_proto::{
-    ClientUsageView, JobDetail, JobSummary, MemoryStatsView, ProfileStatsView, QueueEvent,
-    ReasonCode, SpreadView, StatsView, StepStatsView, StepView, Topic, WireSource,
+    ClientUsageView, JobDetail, JobNeeds, JobSummary, MemoryStatsView, OrderSpec, ProfileStatsView,
+    QueueEvent, ReasonCode, SpreadView, StatsView, StepStatsView, StepView, Topic, WireSource,
 };
 
 /// How much of a run a reader may see.
@@ -57,7 +57,7 @@ pub fn access(viewer: &Viewer, run_client: &str, others: OthersOrders) -> Access
 }
 
 /// The summary as `access` allows: `None` when hidden; project, label, profile, source, note,
-/// branch, directory and canceller removed at `summary`.
+/// directory and canceller removed at `summary`.
 pub fn mask_summary(mut s: JobSummary, access: Access) -> Option<JobSummary> {
     match access {
         Access::Hidden => None,
@@ -67,7 +67,6 @@ pub fn mask_summary(mut s: JobSummary, access: Access) -> Option<JobSummary> {
             s.profile = None;
             s.source = None;
             s.note = None;
-            s.branch = None;
             s.cwd = None;
             s.timeout_s = None;
             s.github_run_url = None;
@@ -88,7 +87,6 @@ pub fn mask_detail(mut d: JobDetail, access: Access) -> Option<JobDetail> {
     d.summary = mask_summary(d.summary, access)?;
     if !access.sees_fields() {
         d.note = None;
-        d.branch = None;
         d.cwd = None;
         d.os_user = None;
         d.source = None;
@@ -97,6 +95,7 @@ pub fn mask_detail(mut d: JobDetail, access: Access) -> Option<JobDetail> {
         d.secrets.clear();
         d.cancelled_by = None;
         d.wait_reason = None;
+        d.needs = None;
     }
     Some(d)
 }
@@ -185,7 +184,6 @@ pub fn summary_of(row: &JobRow) -> JobSummary {
         profile: Some(row.profile.clone()),
         source: Some(wire_source(row.source)),
         note: row.note.clone(),
-        branch: row.branch.clone(),
         cwd: Some(row.cwd.clone()),
         timeout_s: None,
         github_run_url: None,
@@ -265,6 +263,14 @@ pub fn live_steps(
     steps
 }
 
+pub(crate) fn stored_needs(rec: &JobRecord) -> Option<JobNeeds> {
+    let spec: OrderSpec = serde_json::from_str(&rec.spec.resolved_json).ok()?;
+    Some(JobNeeds {
+        requirements: spec.requirements,
+        args: spec.args.into_iter().collect(),
+    })
+}
+
 /// The unmasked full record of a stored run.
 pub fn detail_of(rec: &JobRecord, wait_reason: Option<String>) -> JobDetail {
     let row = &rec.job;
@@ -273,7 +279,6 @@ pub fn detail_of(rec: &JobRecord, wait_reason: Option<String>) -> JobDetail {
     JobDetail {
         summary,
         note: row.note.clone(),
-        branch: row.branch.clone(),
         cwd: Some(row.cwd.clone()),
         os_user: Some(row.os_user.clone()),
         source: Some(wire_source(row.source)),
@@ -286,6 +291,7 @@ pub fn detail_of(rec: &JobRecord, wait_reason: Option<String>) -> JobDetail {
         secrets: row.secrets.clone(),
         cancelled_by: row.cancelled_by.clone().filter(|b| !b.is_empty()),
         wait_reason,
+        needs: stored_needs(rec),
     }
 }
 
@@ -314,7 +320,6 @@ pub(crate) fn summary_of_job(job: &Job) -> JobSummary {
             lr_core::Source::Github(_) => WireSource::Github,
         }),
         note: job.spec.identity.note.clone(),
-        branch: job.spec.identity.branch.clone(),
         cwd: Some(job.spec.identity.cwd.display().to_string()),
         timeout_s: Some(job.entry.order.requirements.timeout_s),
         github_run_url: match &job.spec.identity.source {

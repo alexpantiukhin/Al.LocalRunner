@@ -5,7 +5,6 @@ fn same_order(a: &OrderSpec, b: &OrderSpec) -> bool {
     a.profile == b.profile
         && a.identity.label == b.identity.label
         && a.identity.cwd == b.identity.cwd
-        && a.identity.branch == b.identity.branch
         && a.args == b.args
 }
 

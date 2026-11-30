@@ -2,9 +2,10 @@ use crate::handles::checked_dir;
 use lr_abstractions::{Files, Frame, MAX_FRAME_BYTES};
 use lr_core::{
     bind_args, parse_profile_file, resolve_for_platform, validate_label, BrokenProfile, JobId,
-    Profile, ProfileFile, Requirements, Timestamp,
+    Profile, ProfileFile, Requirements, StepSpec, Timestamp, Zone,
 };
 use lr_proto::{HubToBroker, Order, OrderSpec, ResourceOverride, SubmitRequest, WireCode};
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -76,18 +77,61 @@ fn platform_of(profile: &Profile, flag: Option<&str>) -> Result<Option<String>, 
     }
 }
 
-fn require_flags(profile: &Profile, req: &SubmitRequest) -> Result<(), Refusal> {
+/// The values `--timeout`, `--mem` and `--cpu` of a run, as `submit` takes them.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct RunResources {
+    /// `--timeout`, in seconds.
+    pub timeout_s: Option<u64>,
+    /// `--mem`, in MB.
+    pub mem_mb: Option<u64>,
+    /// `--cpu`, in cores.
+    pub cpu: Option<u32>,
+}
+
+impl RunResources {
+    fn of(req: &SubmitRequest) -> RunResources {
+        RunResources {
+            timeout_s: req.timeout_s,
+            mem_mb: req.mem_mb,
+            cpu: req.cpu,
+        }
+    }
+}
+
+/// Why `order_needs` derived no requirements.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum NotDerived {
+    /// `submit` would refuse the order with this text.
+    Refused(String),
+    /// The profile leaves these values to the run and the run did not bring them: the flags,
+    /// such as `--timeout`, that `submit` would ask for.
+    LeftToRun(Vec<&'static str>),
+}
+
+fn missing_flags(profile: &Profile, run: RunResources) -> Vec<&'static str> {
     let u = profile.undeclared();
     let mut missing = Vec::new();
-    if u.timeout && req.timeout_s.is_none() {
-        missing.push("--timeout <seconds>");
+    if u.timeout && run.timeout_s.is_none() {
+        missing.push("--timeout");
     }
-    if u.mem && req.mem_mb.is_none() {
-        missing.push("--mem <size>");
+    if u.mem && run.mem_mb.is_none() {
+        missing.push("--mem");
     }
-    if u.cpu && req.cpu.is_none() {
-        missing.push("--cpu <cores>");
+    if u.cpu && run.cpu.is_none() {
+        missing.push("--cpu");
     }
+    missing
+}
+
+fn require_flags(profile: &Profile, run: RunResources) -> Result<(), Refusal> {
+    let missing: Vec<&str> = missing_flags(profile, run)
+        .into_iter()
+        .map(|flag| match flag {
+            "--timeout" => "--timeout <seconds>",
+            "--mem" => "--mem <size>",
+            _ => "--cpu <cores>",
+        })
+        .collect();
     if missing.is_empty() {
         return Ok(());
     }
@@ -102,65 +146,180 @@ fn require_flags(profile: &Profile, req: &SubmitRequest) -> Result<(), Refusal> 
     )))
 }
 
-fn lower_timeout(
-    spec: &mut OrderSpec,
-    profile_timeout: u64,
-    flag: Option<u64>,
-) -> Result<(), Refusal> {
+fn run_timeout(profile_timeout: u64, flag: Option<u64>) -> Result<Option<u64>, Refusal> {
     let Some(t) = flag else {
-        return Ok(());
+        return Ok(None);
     };
     if profile_timeout == 0 {
         if t == 0 {
             return Err(invalid("--timeout must be at least 1 second"));
         }
-        spec.requirements.timeout_s = t;
-        for step in spec
-            .steps
-            .iter_mut()
-            .chain(spec.zone_steps.values_mut().flatten())
-            .chain(spec.variants.iter_mut().flat_map(|v| v.steps.iter_mut()))
-            .filter(|s| s.timeout_s == 0)
-        {
-            step.timeout_s = t;
-        }
-        return Ok(());
+        return Ok(Some(t));
     }
     if t == 0 || t > profile_timeout {
         return Err(invalid(format!(
             "--timeout {t} must be between 1 and the profile timeout {profile_timeout} s: it only lowers"
         )));
     }
+    Ok(Some(t))
+}
+
+fn lower_timeout(
+    spec: &mut OrderSpec,
+    profile_timeout: u64,
+    flag: Option<u64>,
+) -> Result<(), Refusal> {
+    let Some(t) = run_timeout(profile_timeout, flag)? else {
+        return Ok(());
+    };
     spec.requirements.timeout_s = t;
-    for step in spec
+    let steps = spec
         .steps
         .iter_mut()
         .chain(spec.zone_steps.values_mut().flatten())
-        .chain(spec.variants.iter_mut().flat_map(|v| v.steps.iter_mut()))
-    {
-        step.timeout_s = step.timeout_s.min(t);
+        .chain(spec.variants.iter_mut().flat_map(|v| v.steps.iter_mut()));
+    if profile_timeout == 0 {
+        for step in steps.filter(|s| s.timeout_s == 0) {
+            step.timeout_s = t;
+        }
+    } else {
+        for step in steps {
+            step.timeout_s = step.timeout_s.min(t);
+        }
     }
     Ok(())
 }
 
-fn override_resources(spec: &mut OrderSpec, req: &SubmitRequest) -> Result<(), Refusal> {
-    if req.mem_mb == Some(0) {
+fn apply_resources(requirements: &mut Requirements, run: RunResources) -> Result<(), Refusal> {
+    if run.mem_mb == Some(0) {
         return Err(invalid("--mem must be at least 1 MB"));
     }
-    if req.cpu == Some(0) {
+    if run.cpu == Some(0) {
         return Err(invalid("--cpu must be at least 1 core"));
     }
-    if let Some(mem) = req.mem_mb {
-        spec.requirements.mem_mb = mem;
+    if let Some(mem) = run.mem_mb {
+        requirements.mem_mb = mem;
     }
-    if let Some(cpu) = req.cpu {
-        spec.requirements.cpu = cpu;
+    if let Some(cpu) = run.cpu {
+        requirements.cpu = cpu;
     }
+    Ok(())
+}
+
+fn override_resources(spec: &mut OrderSpec, run: RunResources) -> Result<(), Refusal> {
+    apply_resources(&mut spec.requirements, run)?;
     spec.overrides = ResourceOverride {
-        mem_mb: req.mem_mb,
-        cpu: req.cpu,
+        mem_mb: run.mem_mb,
+        cpu: run.cpu,
     };
     Ok(())
+}
+
+struct Shaped {
+    profile: Profile,
+    requirements: Requirements,
+    resolved: Profile,
+    zone_steps: BTreeMap<Zone, Vec<StepSpec>>,
+    variants: Vec<lr_proto::OrderVariant>,
+}
+
+fn shape(
+    mut profile: Profile,
+    platform: Option<&str>,
+    zones: Option<&BTreeSet<Zone>>,
+    args: &[(String, String)],
+) -> Result<Shaped, Refusal> {
+    let platform = platform_of(&profile, platform)?;
+    if let Some(asked) = zones {
+        let names =
+            |z: &BTreeSet<Zone>| z.iter().map(|z| z.as_str()).collect::<Vec<_>>().join(", ");
+        let mut allowed: BTreeSet<Zone> = profile.zone_steps_effective().keys().copied().collect();
+        if let Some(own) = &profile.zones {
+            allowed.retain(|z| own.contains(z));
+        }
+        let had = names(&allowed);
+        allowed.retain(|z| asked.contains(z));
+        if allowed.is_empty() {
+            return Err(invalid(format!(
+                "--zones {} names no zone that profile `{}` has steps for; it has: {had}",
+                names(asked),
+                profile.name
+            )));
+        }
+        profile.zones = Some(allowed);
+    }
+    let requirements = Requirements::from_profile(&profile, platform.as_deref())
+        .map_err(|e| invalid(e.to_string()))?;
+    let mut resolved = match &platform {
+        Some(p) => resolve_for_platform(&profile, p).map_err(|e| invalid(e.to_string()))?,
+        None => profile.clone(),
+    };
+    let mut zone_steps = resolved.zone_steps_effective();
+    bind_args(&mut resolved.steps, &profile.args, args).map_err(|e| invalid(e.to_string()))?;
+    for steps in zone_steps.values_mut() {
+        bind_args(steps, &profile.args, args).map_err(|e| invalid(e.to_string()))?;
+    }
+    if let Some(allowed) = &requirements.zones {
+        zone_steps.retain(|z, _| allowed.contains(z));
+    }
+    let mut variants: Vec<lr_proto::OrderVariant> = resolved
+        .variants
+        .iter()
+        .map(|v| lr_proto::OrderVariant {
+            name: v.name.clone(),
+            when: v.when.clone(),
+            steps: v.steps.clone(),
+        })
+        .collect();
+    for v in &mut variants {
+        bind_args(&mut v.steps, &profile.args, args).map_err(|e| invalid(e.to_string()))?;
+    }
+    Ok(Shaped {
+        profile,
+        requirements,
+        resolved,
+        zone_steps,
+        variants,
+    })
+}
+
+/// What an order of `profile` needs from a runner, derived as `submit` derives it: for
+/// `platform` (or the only platform the profile lists), within `zones` when given, with `args`
+/// bound into the steps and the `--timeout`, `--mem` and `--cpu` of `run` applied.
+/// `commands` holds the command of every step, which the broker keeps only for a client
+/// limited to named commands. A profile that leaves a value to the run and gets none from
+/// `run` gives [`NotDerived::LeftToRun`], as `submit` refuses it.
+pub fn order_needs(
+    profile: Profile,
+    platform: Option<&str>,
+    zones: Option<&BTreeSet<Zone>>,
+    args: &[(String, String)],
+    run: RunResources,
+) -> Result<Requirements, NotDerived> {
+    let refused = |Refusal::Invalid(text)| NotDerived::Refused(text);
+    let Shaped {
+        mut requirements,
+        resolved,
+        zone_steps,
+        variants,
+        ..
+    } = shape(profile, platform, zones, args).map_err(refused)?;
+    let left = missing_flags(&resolved, run);
+    if !left.is_empty() {
+        return Err(NotDerived::LeftToRun(left));
+    }
+    if let Some(t) = run_timeout(resolved.job_timeout_s(), run.timeout_s).map_err(refused)? {
+        requirements.timeout_s = t;
+    }
+    apply_resources(&mut requirements, run).map_err(refused)?;
+    requirements.commands = resolved
+        .steps
+        .iter()
+        .chain(zone_steps.values().flatten())
+        .chain(variants.iter().flat_map(|v| &v.steps))
+        .map(|s| s.command.clone())
+        .collect();
+    Ok(requirements)
 }
 
 pub(crate) async fn build(
@@ -186,58 +345,23 @@ pub(crate) async fn build(
         .map_err(|e| invalid(e.to_string()))?
         .ok_or_else(|| invalid(format!("{origin} does not exist")))?;
     let tree_profile = pick(parse(&bytes, &origin)?, req.profile.as_deref(), &origin)?;
-    let platform = platform_of(&tree_profile, req.platform.as_deref())?;
     let code = WireCode::WorkTree {
         cwd: id.cwd.display().to_string(),
     };
-    let mut profile = tree_profile;
-    if let Some(asked) = &req.zones {
-        let names = |z: &std::collections::BTreeSet<lr_core::Zone>| {
-            z.iter().map(|z| z.as_str()).collect::<Vec<_>>().join(", ")
-        };
-        let mut allowed: std::collections::BTreeSet<lr_core::Zone> =
-            profile.zone_steps_effective().keys().copied().collect();
-        if let Some(own) = &profile.zones {
-            allowed.retain(|z| own.contains(z));
-        }
-        let had = names(&allowed);
-        allowed.retain(|z| asked.contains(z));
-        if allowed.is_empty() {
-            return Err(invalid(format!(
-                "--zones {} names no zone that profile `{}` has steps for; it has: {had}",
-                names(asked),
-                profile.name
-            )));
-        }
-        profile.zones = Some(allowed);
-    }
-    let requirements = Requirements::from_profile(&profile, platform.as_deref())
-        .map_err(|e| invalid(e.to_string()))?;
-    let mut resolved = match &platform {
-        Some(p) => resolve_for_platform(&profile, p).map_err(|e| invalid(e.to_string()))?,
-        None => profile.clone(),
-    };
-    let mut zone_steps = resolved.zone_steps_effective();
-    bind_args(&mut resolved.steps, &profile.args, &req.args).map_err(|e| invalid(e.to_string()))?;
-    for steps in zone_steps.values_mut() {
-        bind_args(steps, &profile.args, &req.args).map_err(|e| invalid(e.to_string()))?;
-    }
-    if let Some(allowed) = &requirements.zones {
-        zone_steps.retain(|z, _| allowed.contains(z));
-    }
-    let mut variants: Vec<lr_proto::OrderVariant> = resolved
-        .variants
-        .iter()
-        .map(|v| lr_proto::OrderVariant {
-            name: v.name.clone(),
-            when: v.when.clone(),
-            steps: v.steps.clone(),
-        })
-        .collect();
-    for v in &mut variants {
-        bind_args(&mut v.steps, &profile.args, &req.args).map_err(|e| invalid(e.to_string()))?;
-    }
-    require_flags(&resolved, req)?;
+    let Shaped {
+        profile,
+        requirements,
+        resolved,
+        zone_steps,
+        variants,
+    } = shape(
+        tree_profile,
+        req.platform.as_deref(),
+        req.zones.as_ref(),
+        &req.args,
+    )?;
+    let run = RunResources::of(req);
+    require_flags(&resolved, run)?;
     let job_timeout_s = resolved.job_timeout_s();
     let mut spec = OrderSpec {
         profile: profile.name.clone(),
@@ -253,8 +377,8 @@ pub(crate) async fn build(
         args: req.args.clone(),
         labels: profile.labels.clone(),
     };
-    lower_timeout(&mut spec, job_timeout_s, req.timeout_s)?;
-    override_resources(&mut spec, req)?;
+    lower_timeout(&mut spec, job_timeout_s, run.timeout_s)?;
+    override_resources(&mut spec, run)?;
     let probe = order_payload(&JobId("probe".into()), &spec);
     if Frame::json(&probe).map_or(true, |f| f.len() > MAX_FRAME_BYTES / 2) {
         return Err(invalid("the order is too large for one protocol frame"));

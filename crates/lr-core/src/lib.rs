@@ -49,7 +49,7 @@ pub use queue::{
     RunningJob, ServeLog,
 };
 pub use requirements::{cache_env_var, MachineRef, Requirements};
-pub use routing::{check_runners, sort_by_preference, suitable};
+pub use routing::{check_runners, sort_by_preference, suitable, suitable_for};
 pub use scheduler::{Free, PoolLimits, Reject, Scheduler, Wait};
 pub use source_github::identity_from_github;
 pub use strategy::dispatch_order;

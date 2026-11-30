@@ -54,7 +54,8 @@ function graphRunner(r, reachable) {
     working: state === "busy",
     version: caps.version || null,
     tags: (caps.tags || []).slice().sort(),
-    tagsText: graphTags((caps.tags || []).slice().sort(), GRAPH_TAGS_SHOWN),
+    tagsText: (caps.tags || []).length ? graphTags((caps.tags || []).slice().sort(), GRAPH_TAGS_SHOWN) : "no tags",
+    warn: (caps.programs_missing || []).length > 0 || (r.unmet || []).length > 0,
     secrets: graphSecrets(caps.secrets),
     jobEnv: (caps.job_env || []).slice().sort(),
     maxJobTimeoutS: typeof caps.max_job_timeout_s === "number" ? caps.max_job_timeout_s : null,
@@ -79,6 +80,7 @@ function graphMachine(name, entry, jobs, showAll) {
     state: reachable ? "online" : "offline",
     pool: graphPool(group && group.pool),
     queue: jobs.filter(function (j) { return j.list === "queued" && j.broker === name; }).length,
+    outbox: status && typeof status.outbox === "number" ? status.outbox : null,
     diskFreeMb: null,
     os: null,
     containerOs: null,
@@ -142,7 +144,21 @@ function buildGraph(data, opts) {
   var centre = null;
   machines.forEach(function (m) { if (centre === null && m.zone === "local") centre = m.broker; });
   machines.forEach(function (m) { if (m.broker === centre) m.roles.push("hub"); });
-  return { centre: centre, machines: machines, totals: graphTotals(machines, data.jobs || []) };
+  var totals = graphTotals(machines, data.jobs || []);
+  return { centre: centre, machines: graphFilter(machines, centre, opts && opts.query), totals: totals };
+}
+
+function graphFilter(machines, centre, query) {
+  var q = (query || "").toLowerCase();
+  if (!q) return machines;
+  var has = function (name) { return name.toLowerCase().indexOf(q) >= 0; };
+  var keep = function (r) { return has(r.name); };
+  return machines.filter(function (m) {
+    if (has(m.broker)) return true;
+    m.host = m.host.filter(keep);
+    m.container = m.container.filter(keep);
+    return m.broker === centre || m.host.length + m.container.length > 0;
+  });
 }
 
 function graphSize(m) {

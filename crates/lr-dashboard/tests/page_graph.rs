@@ -21,7 +21,7 @@ function pool(freeCpu, totalCpu, freeMemGb, totalMemGb) {
 }
 function data(machines, jobs) {
   return {
-    brokers: machines.map(function (m) { return { name: m.name, zone: m.zone === undefined ? "remote" : m.zone, available: m.available !== false, outbox: 0 }; }),
+    brokers: machines.map(function (m) { return { name: m.name, zone: m.zone === undefined ? "remote" : m.zone, available: m.available !== false, outbox: m.outbox === undefined ? 0 : m.outbox }; }),
     runners: machines.map(function (m) { return { broker: m.name, stale: !!m.stale, pool: m.pool || pool(8, 8, 16, 16), runners: m.runners || [] }; }),
     jobs: jobs || []
   };
@@ -358,7 +358,7 @@ fn a_runner_shows_its_tags_cut_after_four_with_the_rest_counted() {
     );
     assert_eq!(
         v,
-        serde_json::json!({"few": "cargo, node", "many": "u, v, w, x +2", "manyAll": 6, "none": ""}),
+        serde_json::json!({"few": "cargo, node", "many": "u, v, w, x +2", "manyAll": 6, "none": "no tags"}),
         "{v}"
     );
 }
@@ -431,4 +431,77 @@ fn a_broker_counts_the_orders_queued_on_it() {
         serde_json::json!([["home", 2], ["far", 1], ["idle", 0]]),
         "{v}"
     );
+}
+
+#[test]
+fn the_machine_has_its_outbox() {
+    let v = run(
+        "outbox",
+        r#"var d = data([{ name: "home", zone: "local", outbox: 3 }, { name: "far", zone: "remote" }]);
+        d.runners.push({ broker: "orphan", stale: false, pool: pool(1, 1, 1, 1), runners: [] });
+        var g = buildGraph(d);
+        console.log(JSON.stringify(g.machines.map(function (m) { return [m.broker, m.outbox]; })));"#,
+    );
+    assert_eq!(
+        v,
+        serde_json::json!([["home", 3], ["far", 0], ["orphan", null]]),
+        "{v}"
+    );
+}
+
+#[test]
+fn a_runner_with_programs_not_found_has_a_warning_and_one_without_tags_says_no_tags() {
+    let v = run(
+        "warn",
+        r#"var missing = runner("missing"); missing.caps.programs_missing = ["adb"];
+        var unmet = runner("unmet"); unmet.unmet = ["free disk 1 GB is below min_free_disk_mb 10240"];
+        var fine = runner("fine"); fine.caps.tags = ["gradle"]; fine.caps.programs_missing = [];
+        var old = runner("old");
+        var g = buildGraph(data([{ name: "home", zone: "local", runners: [missing, unmet, fine, old] }]));
+        var out = {};
+        g.machines[0].host.forEach(function (r) { out[r.name] = [r.warn, r.tagsText]; });
+        console.log(JSON.stringify(out));"#,
+    );
+    assert_eq!(
+        v,
+        serde_json::json!({
+            "missing": [true, "no tags"], "unmet": [true, "no tags"],
+            "fine": [false, "gradle"], "old": [false, "no tags"]
+        }),
+        "{v}"
+    );
+}
+
+#[test]
+fn a_name_filter_hides_machines_and_runners_that_do_not_match() {
+    let v = run(
+        "filter",
+        r#"var m = [
+          { name: "home", zone: "local", runners: [runner("a-build"), runner("b-test", { env: "container" })] },
+          { name: "far", zone: "remote", runners: [runner("x-BUILD"), runner("x-test")] },
+          { name: "lan1", zone: "lan", runners: [runner("y")] }];
+        var shown = function (g) { return g.machines.map(function (x) { return [x.broker, names(x.host.concat(x.container))]; }); };
+        var all = buildGraph(data(m));
+        var build = buildGraph(data(m), { query: "Build" });
+        var machine = buildGraph(data(m), { query: "lan1" });
+        var none = buildGraph(data(m), { query: "nothing" });
+        console.log(JSON.stringify({ all: shown(all), build: shown(build), machine: shown(machine), none: shown(none),
+          centre: build.centre, totals: build.totals.runnersAll === all.totals.runnersAll,
+          layout: Object.keys(layoutGraph(build).boxes) }));"#,
+    );
+    assert_eq!(
+        v["build"],
+        serde_json::json!([["home", ["a-build"]], ["far", ["x-BUILD"]]]),
+        "{v}"
+    );
+    assert_eq!(
+        v["machine"],
+        serde_json::json!([["home", []], ["lan1", ["y"]]]),
+        "the hub stays in the centre: {v}"
+    );
+    assert_eq!(v["none"], serde_json::json!([["home", []]]), "{v}");
+    assert_eq!(v["centre"], "home", "{v}");
+    assert_eq!(v["totals"], true, "the tiles count every runner: {v}");
+    assert_eq!(v["layout"], serde_json::json!(["home", "far"]), "{v}");
+    assert_eq!(v["all"].as_array().unwrap().len(), 3, "{v}");
 }

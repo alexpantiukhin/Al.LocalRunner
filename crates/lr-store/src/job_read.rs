@@ -13,7 +13,7 @@ use lr_core::JobId;
 use rusqlite::types::Value;
 use rusqlite::{params_from_iter, Connection, OptionalExtension, Row};
 
-const JOB_COLUMNS: &str = "client_key, id, project, source, label, note, branch, cwd, profile, \
+const JOB_COLUMNS: &str = "client_key, id, project, source, label, note, cwd, profile, \
     platform, runner_name, client_machine, client_label, os_user, secrets, \
     queued_at, started_at, finished_at, state, exit_code, cancelled_by, \
     cancel_reason, peak_mem_mb, peak_disk_mb, zone, priority, rule";
@@ -28,27 +28,26 @@ fn job_row(r: &Row<'_>) -> rusqlite::Result<JobRow> {
         source: col_enum(r, 3)?,
         label: r.get(4)?,
         note: r.get(5)?,
-        branch: r.get(6)?,
-        cwd: r.get(7)?,
-        profile: r.get(8)?,
-        platform: r.get(9)?,
-        runner: r.get(10)?,
-        client_machine: r.get(11)?,
-        client_label: r.get(12)?,
-        os_user: r.get(13)?,
-        secrets: col_json(r, 14)?,
-        queued_at: col_time(r, 15)?,
-        started_at: col_opt_time(r, 16)?,
-        finished_at: col_opt_time(r, 17)?,
-        state: col_enum(r, 18)?,
-        exit_code: r.get(19)?,
-        cancelled_by: r.get::<_, Option<String>>(20)?.filter(|b| !b.is_empty()),
-        cancel_reason: r.get(21)?,
-        peak_mem_mb: col_opt_u64(r, 22)?,
-        peak_disk_mb: col_opt_u64(r, 23)?,
-        zone: r.get(24)?,
-        priority: r.get(25)?,
-        rule: r.get(26)?,
+        cwd: r.get(6)?,
+        profile: r.get(7)?,
+        platform: r.get(8)?,
+        runner: r.get(9)?,
+        client_machine: r.get(10)?,
+        client_label: r.get(11)?,
+        os_user: r.get(12)?,
+        secrets: col_json(r, 13)?,
+        queued_at: col_time(r, 14)?,
+        started_at: col_opt_time(r, 15)?,
+        finished_at: col_opt_time(r, 16)?,
+        state: col_enum(r, 17)?,
+        exit_code: r.get(18)?,
+        cancelled_by: r.get::<_, Option<String>>(19)?.filter(|b| !b.is_empty()),
+        cancel_reason: r.get(20)?,
+        peak_mem_mb: col_opt_u64(r, 21)?,
+        peak_disk_mb: col_opt_u64(r, 22)?,
+        zone: r.get(23)?,
+        priority: r.get(24)?,
+        rule: r.get(25)?,
     })
 }
 

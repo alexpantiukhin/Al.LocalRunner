@@ -1,5 +1,109 @@
+use lr_abstractions::fakes::{channel_pair, ManualClock};
+use lr_abstractions::{Frame, Peer, PeerAccess, Transport};
+use lr_cli::commands::profile_cmd::{hub_fits, Shape};
+use lr_cli::commands::profile_summary::fit_lines;
 use lr_cli::commands::profile_summary::{run_warnings, summarize, summary_lines, verdict};
+use lr_cli::ipc_client::IpcClient;
 use lr_core::parse_profiles;
+use lr_core::{Endpoint, Timestamp, Zone};
+use lr_proto::{
+    BrokerStatus, CliRead, CliReply, CliRequest, IpcChannel, IpcOpenReply, ReadReply, ReadRequest,
+    RunnerFit, RunnerLiveness, PROTOCOL_VERSION,
+};
+use std::sync::{Arc, Mutex};
+
+type Judge = Box<dyn Fn(&str, &lr_core::Requirements) -> Vec<RunnerFit> + Send>;
+
+async fn fake_hub(brokers: &[&str], judge: Judge) -> (IpcClient, Arc<Mutex<Vec<CliRequest>>>) {
+    let peer = |user: &str| Peer {
+        endpoint: Endpoint::Ipc {
+            os_user: user.into(),
+        },
+        key: None,
+        access: PeerAccess::Local,
+    };
+    let clock = Arc::new(ManualClock::new(Timestamp(0)));
+    let (cli, hub) = channel_pair(clock, peer("alex"), peer("alex"));
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let log = seen.clone();
+    let names: Vec<String> = brokers.iter().map(|b| b.to_string()).collect();
+    tokio::spawn(async move {
+        let _hello = hub.recv().await.expect("hello");
+        let ready = IpcOpenReply::Ready {
+            version: PROTOCOL_VERSION,
+        };
+        hub.send(Frame::json(&ready).unwrap()).await.unwrap();
+        while let Ok(frame) = hub.recv().await {
+            let req: CliRequest = lr_proto::decode(frame.as_bytes()).unwrap();
+            let reply = match &req {
+                CliRequest::Brokers => CliReply::Brokers {
+                    brokers: names
+                        .iter()
+                        .map(|n| BrokerStatus {
+                            name: n.clone(),
+                            zone: Some(Zone::Lan),
+                            available: true,
+                            outbox: 0,
+                            since: None,
+                            version: None,
+                        })
+                        .collect(),
+                },
+                CliRequest::Read(CliRead {
+                    broker: Some(b),
+                    request: ReadRequest::Fits { needs },
+                }) => CliReply::Read {
+                    broker: b.clone(),
+                    reply: ReadReply::Fits {
+                        fits: judge(b, &needs.requirements),
+                    },
+                },
+                other => panic!("profile check asked {other:?}"),
+            };
+            log.lock().unwrap().push(req);
+            hub.send(Frame::json(&reply).unwrap()).await.unwrap();
+        }
+    });
+    let client = IpcClient::open(Box::new(cli), IpcChannel::Cli)
+        .await
+        .expect("the fake hub opens the channel");
+    (client, seen)
+}
+
+fn fit(runner: &str, reasons: &[&str], state: RunnerLiveness) -> RunnerFit {
+    RunnerFit {
+        runner: runner.into(),
+        fits: reasons.is_empty(),
+        reasons: reasons.iter().map(|r| r.to_string()).collect(),
+        state,
+    }
+}
+
+fn two_brokers() -> Judge {
+    Box::new(|broker, _| match broker {
+        "home" => vec![
+            fit("r1", &[], RunnerLiveness::Online),
+            fit(
+                "r2",
+                &[
+                    "android-emulator not found",
+                    "needs 512 MB, the runner has 256",
+                ],
+                RunnerLiveness::Stale,
+            ),
+        ],
+        _ => vec![fit("vps", &[], RunnerLiveness::Offline)],
+    })
+}
+
+fn any_requirements() -> lr_core::Requirements {
+    lr_core::Requirements::from_profile(&parse_profiles(UNIT).unwrap()[0], None).unwrap()
+}
+
+const UNIT: &str =
+    "[profile.unit]\ncommand = \"cargo test\"\ntimeout_s = 60\nmem_mb = 512\ncpu = 1\n";
+
+const SHIP: &str = "[profile.ship]\ncommand = \"make {what}\"\ntimeout_s = 60\nmem_mb = 512\ncpu = 1\n[profile.ship.args.what]\none_of = [\"build\", \"deploy\"]\ndefault = \"build\"\n";
 
 fn lines(text: &str) -> Vec<String> {
     let list: Vec<_> = parse_profiles(text)
@@ -235,4 +339,268 @@ fn a_profile_that_leaves_values_to_the_run_says_which_flags_and_names_the_bound(
         w[0]
     );
     assert!(list[2].timeout_s.is_none());
+}
+
+#[tokio::test]
+async fn profile_check_lists_every_runner_of_the_hub_with_fits_or_does_not_fit_and_reasons() {
+    let (client, _) = fake_hub(&["home", "vps"], two_brokers()).await;
+    let list = hub_fits(&client, &parse_profiles(UNIT).unwrap(), &Shape::default())
+        .await
+        .unwrap();
+    assert_eq!(
+        fit_lines(&list),
+        vec![
+            "profile unit on the runners of the hub, as they are now:",
+            "  broker home:",
+            "    r1 (online): fits",
+            "    r2 (stale): does not fit",
+            "      android-emulator not found",
+            "      needs 512 MB, the runner has 256",
+            "  broker vps:",
+            "    vps (offline): fits",
+        ]
+    );
+}
+
+#[tokio::test]
+async fn profile_check_creates_no_order() {
+    let (client, seen) = fake_hub(&["home", "vps"], two_brokers()).await;
+    hub_fits(&client, &parse_profiles(UNIT).unwrap(), &Shape::default())
+        .await
+        .unwrap();
+    let seen = seen.lock().unwrap();
+    assert!(!seen.is_empty());
+    assert!(
+        seen.iter().all(|r| matches!(
+            r,
+            CliRequest::Brokers
+                | CliRequest::Read(CliRead {
+                    request: ReadRequest::Fits { .. },
+                    ..
+                })
+        )),
+        "{seen:?}"
+    );
+}
+
+#[tokio::test]
+async fn profile_check_json_carries_the_same_list() {
+    let (client, _) = fake_hub(&["home", "vps"], two_brokers()).await;
+    let list = hub_fits(&client, &parse_profiles(UNIT).unwrap(), &Shape::default())
+        .await
+        .unwrap();
+    let v = serde_json::to_value(&list).unwrap();
+    assert_eq!(v[0]["profile"], "unit");
+    assert_eq!(v[0]["brokers"][0]["broker"], "home");
+    assert_eq!(
+        v[0]["brokers"][0]["fits"],
+        serde_json::to_value(two_brokers()("home", &any_requirements())).unwrap()
+    );
+    assert_eq!(v[0]["brokers"][1]["fits"][0]["state"], "offline");
+}
+
+#[tokio::test]
+async fn profile_check_an_arg_that_selects_a_variant_changes_the_verdict() {
+    let judge: Judge = Box::new(|_, req| {
+        if req.commands.contains("make deploy") {
+            vec![fit(
+                "r1",
+                &["command make deploy is not declared by the runner"],
+                RunnerLiveness::Online,
+            )]
+        } else {
+            vec![fit("r1", &[], RunnerLiveness::Online)]
+        }
+    });
+    let (client, seen) = fake_hub(&["home"], judge).await;
+    let profiles = parse_profiles(SHIP).unwrap();
+    let plain = hub_fits(&client, &profiles, &Shape::default())
+        .await
+        .unwrap();
+    let deploy = Shape {
+        args: vec![("what".into(), "deploy".into())],
+        ..Shape::default()
+    };
+    let shipped = hub_fits(&client, &profiles, &deploy).await.unwrap();
+    assert!(plain[0].brokers.as_ref().unwrap()[0].fits[0].fits);
+    assert!(!shipped[0].brokers.as_ref().unwrap()[0].fits[0].fits);
+    let commands: Vec<Vec<String>> = seen
+        .lock()
+        .unwrap()
+        .iter()
+        .filter_map(|r| match r {
+            CliRequest::Read(CliRead {
+                request: ReadRequest::Fits { needs },
+                ..
+            }) => Some(needs.requirements.commands.iter().cloned().collect()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        commands,
+        vec![
+            vec!["make build".to_string()],
+            vec!["make deploy".to_string()]
+        ]
+    );
+}
+
+#[tokio::test]
+async fn profile_check_zones_narrow_the_requirements_sent_to_the_hub() {
+    let (client, seen) = fake_hub(&["home"], two_brokers()).await;
+    let local = Shape {
+        zones: Some([Zone::Local].into()),
+        ..Shape::default()
+    };
+    hub_fits(&client, &parse_profiles(UNIT).unwrap(), &local)
+        .await
+        .unwrap();
+    let zones = seen.lock().unwrap().iter().find_map(|r| match r {
+        CliRequest::Read(CliRead {
+            request: ReadRequest::Fits { needs },
+            ..
+        }) => needs.requirements.zones.clone(),
+        _ => None,
+    });
+    assert_eq!(zones, Some([Zone::Local].into()));
+}
+
+#[tokio::test]
+async fn profile_check_a_profile_that_cannot_make_an_order_says_why_and_asks_nothing() {
+    let (client, seen) = fake_hub(&["home"], two_brokers()).await;
+    let text =
+        "[profile.multi]\ncommand = \"true\"\ntimeout_s = 5\nplatforms = [\"linux\", \"macos\"]\n";
+    let list = hub_fits(&client, &parse_profiles(text).unwrap(), &Shape::default())
+        .await
+        .unwrap();
+    let lines = fit_lines(&list);
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    assert!(
+        lines[0].starts_with("profile multi on the runners of the hub: not checked: "),
+        "{lines:?}"
+    );
+    assert!(lines[0].contains("--platform"), "{lines:?}");
+    assert!(seen
+        .lock()
+        .unwrap()
+        .iter()
+        .all(|r| !matches!(r, CliRequest::Read(_))));
+}
+
+const NARROW: &str = "[profile.all]\ncommand = \"cargo test\"\ntimeout_s = 900\nmem_mb = 4096\ncpu = 4\n[profile.one]\ncommand = \"cargo test {t}\"\nfull = \"all\"\n[profile.one.args.t]\ndefault = \"x\"\n";
+
+fn one() -> Vec<lr_core::Profile> {
+    parse_profiles(NARROW)
+        .unwrap()
+        .into_iter()
+        .filter(|p| p.name == "one")
+        .collect()
+}
+
+fn by_memory() -> Judge {
+    Box::new(|_, req| {
+        if req.mem_mb > 1024 {
+            vec![fit(
+                "small",
+                &[&format!("needs {} MB, the runner has 1024", req.mem_mb)],
+                RunnerLiveness::Online,
+            )]
+        } else {
+            vec![fit("small", &[], RunnerLiveness::Online)]
+        }
+    })
+}
+
+fn run(timeout_s: u64, mem_mb: u64, cpu: u32) -> Shape {
+    Shape {
+        run: lr_hub::RunResources {
+            timeout_s: Some(timeout_s),
+            mem_mb: Some(mem_mb),
+            cpu: Some(cpu),
+        },
+        ..Shape::default()
+    }
+}
+
+#[tokio::test]
+async fn profile_check_a_profile_that_leaves_values_to_the_run_without_flags_is_not_checked_and_asks_nothing(
+) {
+    let (client, seen) = fake_hub(&["home"], by_memory()).await;
+    let list = hub_fits(&client, &one(), &Shape::default()).await.unwrap();
+    assert_eq!(
+        fit_lines(&list),
+        vec![
+            "profile one on the runners of the hub: not checked: the run brings --timeout/--mem/--cpu; pass them to profile check as to submit"
+        ]
+    );
+    let v = serde_json::to_value(&list).unwrap();
+    assert!(v[0]["brokers"].is_null(), "{v}");
+    assert_eq!(
+        v[0]["left_to_run"],
+        serde_json::json!(["--timeout", "--mem", "--cpu"])
+    );
+    assert!(seen
+        .lock()
+        .unwrap()
+        .iter()
+        .all(|r| !matches!(r, CliRequest::Read(_))));
+}
+
+#[tokio::test]
+async fn profile_check_the_flags_of_the_run_change_the_verdict() {
+    let (client, seen) = fake_hub(&["home"], by_memory()).await;
+    let small = hub_fits(&client, &one(), &run(300, 512, 2)).await.unwrap();
+    let big = hub_fits(&client, &one(), &run(300, 2048, 2)).await.unwrap();
+    assert!(small[0].brokers.as_ref().unwrap()[0].fits[0].fits);
+    assert!(!big[0].brokers.as_ref().unwrap()[0].fits[0].fits);
+    let asked: Vec<(u64, u64, u32)> = seen
+        .lock()
+        .unwrap()
+        .iter()
+        .filter_map(|r| match r {
+            CliRequest::Read(CliRead {
+                request: ReadRequest::Fits { needs },
+                ..
+            }) => Some((
+                needs.requirements.timeout_s,
+                needs.requirements.mem_mb,
+                needs.requirements.cpu,
+            )),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(asked, vec![(300, 512, 2), (300, 2048, 2)]);
+}
+
+#[tokio::test]
+async fn profile_check_flags_of_the_run_on_a_profile_that_declares_them_change_the_query_as_submit_does(
+) {
+    let (client, seen) = fake_hub(&["home"], by_memory()).await;
+    let list = hub_fits(&client, &parse_profiles(UNIT).unwrap(), &run(30, 2048, 3))
+        .await
+        .unwrap();
+    assert!(!list[0].brokers.as_ref().unwrap()[0].fits[0].fits);
+    let asked = seen.lock().unwrap().iter().find_map(|r| match r {
+        CliRequest::Read(CliRead {
+            request: ReadRequest::Fits { needs },
+            ..
+        }) => Some((
+            needs.requirements.timeout_s,
+            needs.requirements.mem_mb,
+            needs.requirements.cpu,
+        )),
+        _ => None,
+    });
+    assert_eq!(asked, Some((30, 2048, 3)));
+    let above = hub_fits(&client, &parse_profiles(UNIT).unwrap(), &run(61, 512, 1))
+        .await
+        .unwrap();
+    assert!(
+        above[0]
+            .error
+            .as_deref()
+            .unwrap()
+            .contains("it only lowers"),
+        "{above:?}"
+    );
 }

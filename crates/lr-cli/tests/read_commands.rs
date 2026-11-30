@@ -43,7 +43,6 @@ fn summary(job: &str, queued: u64) -> JobSummary {
         profile: Some("unit".into()),
         source: Some(WireSource::Session),
         note: None,
-        branch: None,
         cwd: None,
         timeout_s: None,
         github_run_url: None,
@@ -314,7 +313,6 @@ fn the_card_names_the_client_label_and_lists_the_profile_labels() {
     let detail = JobDetail {
         summary: run,
         note: None,
-        branch: None,
         cwd: None,
         os_user: None,
         source: None,
@@ -323,6 +321,7 @@ fn the_card_names_the_client_label_and_lists_the_profile_labels() {
         secrets: Vec::new(),
         cancelled_by: None,
         wait_reason: None,
+        needs: None,
     };
     let text = show_lines("local", &detail).join("\n");
     assert!(has_words(&text, &["client_label", "agent-1"]), "{text}");
@@ -486,7 +485,6 @@ fn history_show_prints_the_card_with_steps_and_no_secret_values() {
     let detail = JobDetail {
         summary: summary("j1", H),
         note: Some("why".into()),
-        branch: Some("main".into()),
         cwd: Some("/work/repo".into()),
         os_user: Some("alex".into()),
         source: Some(WireSource::Session),
@@ -503,6 +501,7 @@ fn history_show_prints_the_card_with_steps_and_no_secret_values() {
         secrets: vec!["registry_auth".into()],
         cancelled_by: None,
         wait_reason: None,
+        needs: None,
     };
     let text = show_lines("local", &detail).join("\n");
     for needed in [
@@ -510,7 +509,6 @@ fn history_show_prints_the_card_with_steps_and_no_secret_values() {
         "owner/repo",
         "agent-1",
         "why",
-        "main",
         "/work/repo",
         "build",
         "10.0s",
@@ -689,7 +687,7 @@ fn stats_and_runners_print_per_broker() {
     assert!(
         has_words(
             &text,
-            &["memory", "4096", "MB,", "free", "in", "the", "pool", "1024", "MB"]
+            &["mem_mb", "4096", "(4", "GB),", "free", "in", "the", "pool", "1024"]
         ),
         "{text}"
     );
@@ -831,6 +829,7 @@ fn a_snapshot_asks_logs_of_running_and_finished_jobs_on_their_broker() {
         wait_code: None,
         priority: None,
         requested: None,
+        needs: Vec::new(),
     };
     let snap = DashboardSnapshot {
         taken_at: Timestamp(0),
@@ -842,6 +841,7 @@ fn a_snapshot_asks_logs_of_running_and_finished_jobs_on_their_broker() {
             row("done", Some("b2"), DashboardList::History),
         ],
         runners: Vec::new(),
+        runner_cards: Vec::new(),
         stats: StatsView {
             profiles: Vec::new(),
             clients: Vec::new(),
@@ -982,7 +982,6 @@ fn status_with_a_job_id_parses_and_prints_its_state_and_reason() {
     let mut detail = JobDetail {
         summary: summary("j2", H),
         note: None,
-        branch: None,
         cwd: None,
         os_user: None,
         source: Some(WireSource::Session),
@@ -991,6 +990,7 @@ fn status_with_a_job_id_parses_and_prints_its_state_and_reason() {
         secrets: Vec::new(),
         cancelled_by: None,
         wait_reason: Some("the runner is busy with order j1 (3 min)".into()),
+        needs: None,
     };
     detail.summary.state = JobState::Queued;
     let text = job_lines(
@@ -1411,11 +1411,11 @@ fn a_held_tag_whose_job_is_hidden_names_no_holder() {
     ];
     let text = runner_card(&r).lines(&Out::plain()).join("\n");
     assert!(
-        has_words(&text, &["tag", "gradle", "held,", "exclusive"]),
+        has_words(&text, &["tag", "held", "gradle", "(exclusive)"]),
         "{text}"
     );
     assert!(
-        has_words(&text, &["tag", "db", "held", "by", "j7"]),
+        has_words(&text, &["tag", "held", "db", "by", "j7"]),
         "{text}"
     );
     assert!(!text.contains("held by ,"), "{text}");

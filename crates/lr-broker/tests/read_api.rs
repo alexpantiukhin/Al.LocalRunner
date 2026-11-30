@@ -101,10 +101,7 @@ async fn read_api_hides_others_orders_per_visibility() {
     assert_eq!(run.summary.label, None);
     assert_eq!(run.summary.profile, None);
     assert_eq!(run.summary.source, None);
-    assert_eq!(
-        (&run.summary.note, &run.summary.branch, &run.summary.cwd),
-        (&None, &None, &None)
-    );
+    assert_eq!((&run.summary.note, &run.summary.cwd), (&None, &None));
     assert!(run.steps.is_empty() && run.last_lines.is_empty());
     assert_eq!(s.queue[0].wait_reason, None);
     let hist = history(
@@ -118,10 +115,7 @@ async fn read_api_hides_others_orders_per_visibility() {
     let ReadReply::Job(d) = bob.read(show("j1")).await else {
         panic!("summary shows the run")
     };
-    assert_eq!(
-        (d.note.as_ref(), d.cwd.as_ref(), d.branch.as_ref()),
-        (None, None, None)
-    );
+    assert_eq!((d.note.as_ref(), d.cwd.as_ref()), (None, None));
     assert_eq!(d.os_user, None);
     assert!(d.steps.is_empty());
     assert!(matches!(
@@ -1201,4 +1195,274 @@ async fn explain_of_a_waiting_order_says_why_the_other_runners_do_not_take_it() 
         "{text}"
     );
     assert!(!text.contains("r1: needs"), "{text}");
+}
+
+#[tokio::test]
+async fn a_reader_without_access_gets_no_needs() {
+    let h = Harness::start("");
+    let (_r, _alex) = pool_with_jobs(&h).await;
+    let mut bob = h.local_hub("bob").await;
+    let s = status(bob.read(ReadRequest::Status(StatusFilter::default())).await);
+    assert!(s.running[0].needs.is_none() && s.queue[0].needs.is_none());
+    let ReadReply::Job(d) = bob.read(show("j1")).await else {
+        panic!("summary shows the run")
+    };
+    assert!(d.needs.is_none());
+}
+
+#[tokio::test]
+async fn the_owner_gets_needs_with_programs() {
+    let h = Harness::start("");
+    let (_r, mut alex) = pool_with_jobs(&h).await;
+    let s = status(
+        alex.read(ReadRequest::Status(StatusFilter::default()))
+            .await,
+    );
+    let running = s.running[0].needs.as_ref().expect("running needs");
+    assert_eq!(
+        (running.requirements.mem_mb, running.requirements.cpu),
+        (1024, 2)
+    );
+    let queued = s.queue[0].needs.as_ref().expect("queued needs");
+    assert_eq!(queued.requirements.mem_mb, 512);
+    let ReadReply::Job(d) = alex.read(show("j1")).await else {
+        panic!("own run")
+    };
+    assert_eq!(d.needs.as_ref(), Some(running));
+    alex.send(&order("j9", bash_needed())).await;
+    alex.rejected().await;
+    let ReadReply::Job(refused) = alex.read(show("j9")).await else {
+        panic!("own refused order")
+    };
+    let wanted = refused
+        .needs
+        .expect("a finished order keeps what it needed");
+    assert_eq!(wanted.requirements.programs[0].name, "bash");
+}
+
+fn with_programs(mut c: WireCapabilities, programs: &[&str]) -> WireCapabilities {
+    c.programs = programs.iter().map(|p| p.to_string()).collect();
+    c
+}
+
+fn emulator_needed() -> lr_core::Requirements {
+    let mut want = req(512, 1, 60);
+    want.programs.push(lr_core::Program {
+        name: "android-emulator".into(),
+        check: None,
+    });
+    want
+}
+
+fn fits_of(reply: ReadReply) -> Option<Vec<RunnerFit>> {
+    match reply {
+        ReadReply::Explain { fits, .. } => fits,
+        other => panic!("expected explain, got {other:?}"),
+    }
+}
+
+fn fit(runner: &str, reasons: &[&str], state: RunnerLiveness) -> RunnerFit {
+    RunnerFit {
+        runner: runner.into(),
+        fits: reasons.is_empty(),
+        reasons: reasons.iter().map(|r| r.to_string()).collect(),
+        state,
+    }
+}
+
+async fn one_fits_of_three(h: &Harness) -> (Vec<Conn>, Conn) {
+    let mut r1 = h
+        .member_runner(
+            "r1",
+            "10.0.0.7",
+            with_programs(linux(), &["android-emulator"]),
+        )
+        .await;
+    let r2 = h.member_runner("r2", "10.0.0.8", linux()).await;
+    let small = with_programs(caps(&["linux"], 256, 2), &["android-emulator"]);
+    let r3 = h.member_runner("r3", "10.0.0.9", small).await;
+    let mut alex = h.local_hub("alex").await;
+    alex.send(&order("j1", emulator_needed())).await;
+    alex.accepted().await;
+    r1.assign().await;
+    r1.send(&started("j1", 1)).await;
+    alex.send(&order("j2", emulator_needed())).await;
+    alex.accepted().await;
+    alex.sync().await;
+    (vec![r1, r2, r3], alex)
+}
+
+fn fits_query(requirements: lr_core::Requirements) -> ReadRequest {
+    ReadRequest::Fits {
+        needs: JobNeeds {
+            requirements,
+            args: Default::default(),
+        },
+    }
+}
+
+fn fits_answer(reply: ReadReply) -> Vec<RunnerFit> {
+    match reply {
+        ReadReply::Fits { fits } => fits,
+        other => panic!("expected fits, got {other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn explain_lists_fitting_and_not_fitting_runners_with_reasons() {
+    let h = Harness::start("");
+    let (_runners, mut alex) = one_fits_of_three(&h).await;
+    let fits = fits_of(alex.read(explain_of("j2")).await).expect("the owner gets fits");
+    assert_eq!(
+        fits,
+        vec![
+            fit("r1", &[], RunnerLiveness::Online),
+            fit(
+                "r2",
+                &["android-emulator not found"],
+                RunnerLiveness::Online
+            ),
+            fit(
+                "r3",
+                &["needs 512 MB, the runner has 256"],
+                RunnerLiveness::Online
+            ),
+        ]
+    );
+    let running = fits_of(alex.read(explain_of("j1")).await).expect("a running job has fits");
+    assert_eq!(running, fits);
+}
+
+#[tokio::test]
+async fn the_explain_text_for_not_fitting_runners_is_unchanged() {
+    let h = Harness::start("");
+    let (_runners, mut alex) = one_fits_of_three(&h).await;
+    let text = explain_text(alex.read(explain_of("j2")).await);
+    assert!(
+        text.contains(
+            "; runners that do not suit it: r2: android-emulator not found; \
+             r3: needs 512 MB, the runner has 256; priority: "
+        ),
+        "{text}"
+    );
+}
+
+#[tokio::test]
+async fn an_offline_runner_that_fits_is_listed_as_fits_with_state_offline() {
+    let h = Harness::start("");
+    let r1 = h.member_runner("r1", "10.0.0.7", linux()).await;
+    let _r2 = h
+        .member_runner("r2", "10.0.0.8", caps(&["linux"], 256, 2))
+        .await;
+    r1.close().await;
+    let mut alex = h.local_hub("alex").await;
+    alex.until_runner("r1", false).await;
+    let fits = fits_answer(alex.read(fits_query(req(512, 1, 60))).await);
+    assert_eq!(
+        fits,
+        vec![
+            fit("r1", &[], RunnerLiveness::Offline),
+            fit(
+                "r2",
+                &["needs 512 MB, the runner has 256"],
+                RunnerLiveness::Online
+            ),
+        ]
+    );
+}
+
+#[tokio::test]
+async fn a_runner_offline_for_more_than_seven_days_is_left_out() {
+    let h = Harness::start("");
+    let r1 = h.member_runner("r1", "10.0.0.7", linux()).await;
+    r1.close().await;
+    let mut watcher = h.local_hub("root").await;
+    watcher.until_runner("r1", false).await;
+    watcher.close().await;
+    h.clock
+        .advance(std::time::Duration::from_secs(LONG_OFFLINE_S + 60));
+    let _r2 = h.member_runner("r2", "10.0.0.8", linux()).await;
+    let mut alex = h.local_hub("alex").await;
+    let ReadReply::Runners { runners, .. } = alex.read(ReadRequest::Runners).await else {
+        panic!("runners")
+    };
+    assert!(runners.iter().any(|r| r.name == "r1" && r.long_offline()));
+    let fits = fits_answer(alex.read(fits_query(req(512, 1, 60))).await);
+    assert_eq!(fits, vec![fit("r2", &[], RunnerLiveness::Online)]);
+}
+
+#[tokio::test]
+async fn a_reader_without_access_gets_no_fits() {
+    let h = Harness::start("");
+    let (_r, mut alex) = pool_with_jobs(&h).await;
+    assert!(fits_of(alex.read(explain_of("j2")).await).is_some());
+    let mut bob = h.local_hub("bob").await;
+    let reply = bob.read(explain_of("j2")).await;
+    assert!(matches!(reply, ReadReply::Explain { .. }), "{reply:?}");
+    assert_eq!(fits_of(reply), None);
+    assert_eq!(fits_of(bob.read(explain_of("j1")).await), None);
+}
+
+async fn finished_with_bash(h: &Harness, damage: bool) -> Conn {
+    let mut r1 = h
+        .member_runner("r1", "10.0.0.7", with_programs(linux(), &["bash"]))
+        .await;
+    let _r2 = h.member_runner("r2", "10.0.0.8", linux()).await;
+    let mut alex = h.local_hub("alex").await;
+    alex.send(&order("j1", bash_needed())).await;
+    alex.accepted().await;
+    r1.assign().await;
+    r1.send(&started("j1", 1)).await;
+    h.until_state(ALEX, "j1", JobState::Running).await;
+    if damage {
+        let broken = lr_abstractions::JobSpecRow {
+            resolved_json: "{".into(),
+        };
+        let key = lr_abstractions::JobKey::new(ALEX, "j1");
+        assert_eq!(
+            lr_abstractions::BrokerStore::replace_spec(&*h.store, &key, broken)
+                .await
+                .unwrap(),
+            lr_abstractions::Applied::Changed
+        );
+    }
+    r1.send(&result("j1", 2, JobState::Passed, 0)).await;
+    h.until_state(ALEX, "j1", JobState::Passed).await;
+    alex
+}
+
+#[tokio::test]
+async fn a_finished_job_is_judged_by_its_stored_order() {
+    let h = Harness::start("");
+    let mut alex = finished_with_bash(&h, false).await;
+    let fits = fits_of(alex.read(explain_of("j1")).await).expect("stored order is readable");
+    assert_eq!(
+        fits,
+        vec![
+            fit("r1", &[], RunnerLiveness::Online),
+            fit("r2", &["bash not found"], RunnerLiveness::Online),
+        ]
+    );
+}
+
+#[tokio::test]
+async fn a_finished_job_with_no_readable_stored_order_has_no_fits_and_no_error() {
+    let h = Harness::start("");
+    let mut alex = finished_with_bash(&h, true).await;
+    let reply = alex.read(explain_of("j1")).await;
+    let ReadReply::Explain { text, fits, .. } = reply else {
+        panic!("expected explain, got {reply:?}")
+    };
+    assert!(text.starts_with("finished: passed"), "{text}");
+    assert_eq!(fits, None);
+}
+
+#[tokio::test]
+async fn fits_request_returns_the_same_list_as_explain_for_the_same_requirements() {
+    let h = Harness::start("");
+    let (_runners, mut alex) = one_fits_of_three(&h).await;
+    let explained = fits_of(alex.read(explain_of("j2")).await).expect("fits");
+    let asked = fits_answer(alex.read(fits_query(emulator_needed())).await);
+    assert_eq!(asked, explained);
+    assert_eq!(asked.iter().filter(|f| f.fits).count(), 1);
 }

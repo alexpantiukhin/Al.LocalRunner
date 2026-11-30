@@ -3,13 +3,16 @@
 
 use crate::commands::view::{known_brokers, read};
 use crate::ipc_client::IpcClient;
+use crate::needs_rows::needs_rows;
+use crate::runner_rows::{runner_jobs, runner_rows};
 use lr_abstractions::HistoryWindow;
 use lr_core::{JobState, Timestamp};
 use lr_obs::Redactor;
 use lr_proto::{
     effective_limit, BrokerRunners, CliReply, CliRequest, DashboardJob, DashboardList,
     DashboardSnapshot, GridCount, HistoryFilter, HistoryPage, HubOrder, JobDetail, JobSummary,
-    ReadReply, ReadRequest, StatsFilter, StatsView, StatusFilter, StepView, HISTORY_LIMIT_MAX,
+    ReadReply, ReadRequest, RunnerCardRows, StatsFilter, StatsView, StatusFilter, StepView,
+    HISTORY_LIMIT_MAX,
 };
 use std::time::Duration;
 
@@ -21,11 +24,10 @@ pub const ORDERS_WAIT: Duration = Duration::from_secs(5);
 pub const HISTORY_LIMIT: u64 = 100;
 
 /// A card from a list summary: the order fields the summary carries (source, directory, note,
-/// branch, run link) are copied, so a summary its broker masked leaves them empty.
+/// run link) are copied, so a summary its broker masked leaves them empty.
 pub fn detail_of(summary: JobSummary, steps: Vec<StepView>, wait: Option<String>) -> JobDetail {
     JobDetail {
         note: summary.note.clone(),
-        branch: summary.branch.clone(),
         cwd: summary.cwd.clone(),
         os_user: None,
         source: summary.source,
@@ -35,10 +37,12 @@ pub fn detail_of(summary: JobSummary, steps: Vec<StepView>, wait: Option<String>
         secrets: Vec::new(),
         cancelled_by: None,
         wait_reason: wait,
+        needs: None,
     }
 }
 
 fn job(broker: &str, list: DashboardList, detail: JobDetail) -> DashboardJob {
+    let needs = detail.needs.as_ref().map(needs_rows).unwrap_or_default();
     DashboardJob {
         broker: Some(broker.to_string()),
         list,
@@ -49,6 +53,7 @@ fn job(broker: &str, list: DashboardList, detail: JobDetail) -> DashboardJob {
         wait_code: None,
         priority: None,
         requested: None,
+        needs,
     }
 }
 
@@ -139,6 +144,7 @@ pub async fn build_snapshot_page(
         brokers: brokers.clone(),
         jobs: Vec::new(),
         runners: Vec::new(),
+        runner_cards: Vec::new(),
         stats: StatsView {
             profiles: Vec::new(),
             clients: Vec::new(),
@@ -165,6 +171,7 @@ pub async fn build_snapshot_page(
                 .map(|l| redactor.redact_text(l))
                 .collect();
             j.requested = r.requested;
+            j.needs = r.needs.as_ref().map(needs_rows).unwrap_or_default();
             snap.jobs.push(j);
         }
         queue_shown += status.queue.len() as u64;
@@ -186,6 +193,7 @@ pub async fn build_snapshot_page(
             j.wait_code = q.wait_code;
             j.priority = q.priority;
             j.requested = q.requested;
+            j.needs = q.needs.as_ref().map(needs_rows).unwrap_or_default();
             snap.jobs.push(j);
         }
         if window.is_some() {
@@ -212,6 +220,18 @@ pub async fn build_snapshot_page(
         if let Ok(ReadReply::Runners { runners, .. }) =
             read(client, name, ReadRequest::Runners).await
         {
+            let on_broker: Vec<JobSummary> = snap
+                .jobs
+                .iter()
+                .filter(|j| j.broker.as_deref() == Some(name))
+                .map(|j| j.detail.summary.clone())
+                .collect();
+            snap.runner_cards
+                .extend(runners.iter().map(|r| RunnerCardRows {
+                    broker: name.to_string(),
+                    runner: r.name.clone(),
+                    rows: runner_rows(r, &runner_jobs(&r.name, &on_broker)),
+                }));
             snap.runners.push(BrokerRunners {
                 broker: name.to_string(),
                 pool: status.pool,
@@ -293,12 +313,13 @@ pub fn add_hub_orders(snap: &mut DashboardSnapshot, orders: Vec<HubOrder>, filte
             wait_code: None,
             priority: None,
             requested: None,
+            needs: Vec::new(),
         });
     }
 }
 
 /// Keeps the last known rows of every broker `snap` found unreachable, marked stale: its jobs
-/// (in place of the hub's thinner rows of the same jobs) and its runners (spec 9.3).
+/// (in place of the hub's thinner rows of the same jobs), its runners and their cards (spec 9.3).
 pub fn keep_last_known(snap: &mut DashboardSnapshot, last: Option<&DashboardSnapshot>) {
     let Some(last) = last else {
         return;
@@ -332,6 +353,12 @@ pub fn keep_last_known(snap: &mut DashboardSnapshot, last: Option<&DashboardSnap
                 stale: true,
                 ..old.clone()
             });
+            snap.runner_cards.extend(
+                last.runner_cards
+                    .iter()
+                    .filter(|c| c.broker == old.broker)
+                    .cloned(),
+            );
         }
     }
 }

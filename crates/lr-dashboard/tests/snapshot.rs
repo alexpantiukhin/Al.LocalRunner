@@ -145,7 +145,6 @@ fn job_card_shows_secret_names_without_values() {
     assert_eq!(
         keys,
         [
-            "branch",
             "cancelled_by",
             "cwd",
             "github_run_url",
@@ -190,7 +189,7 @@ fn job_card_shows_the_reason_code_of_the_end() {
 }
 
 #[test]
-fn job_card_and_runner_page_show_peaks_and_enforcement() {
+fn job_card_shows_peaks() {
     let mut snapshot = common::snapshot();
     snapshot.jobs[0].detail.summary.reason = Some(lr_proto::ReasonCode::ResourceExceeded);
     snapshot.jobs[0].detail.summary.peak_mem_mb = Some(900);
@@ -206,10 +205,6 @@ fn job_card_and_runner_page_show_peaks_and_enforcement() {
     let card = &card[..card.find("var dl").unwrap()];
     assert!(card.contains("[\"Peak memory\", s.peak_mem_mb"));
     assert!(card.contains("[\"Peak disk\", s.peak_disk_mb"));
-    let runners = &script[script.find("function renderRunners(").unwrap()..];
-    let runners = &runners[..runners.find("function renderBrokers(").unwrap()];
-    assert!(runners.contains("\"Enforcement\"") && runners.contains("r.caps.enforcement"));
-    assert!(runners.contains("\"Version\"") && runners.contains("r.caps.version"));
 }
 
 #[test]

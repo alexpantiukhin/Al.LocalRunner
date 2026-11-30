@@ -9,6 +9,7 @@ mod cancel;
 mod conn;
 mod drain;
 mod events;
+mod fits;
 mod follow;
 mod hello;
 mod history;

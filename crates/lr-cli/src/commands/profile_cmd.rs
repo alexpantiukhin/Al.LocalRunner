@@ -1,11 +1,17 @@
 //! `profile check`: a summary of the project profiles and the secrets they ask for, checked before a run.
 
 use super::args::ProfileAction;
-use super::profile_summary::{run_warnings, summarize, summary_lines, verdict, ProfileSummary};
+use super::profile_summary::{
+    fit_lines, run_warnings, summarize, summary_lines, verdict, BrokerFits, ProfileFits,
+    ProfileSummary,
+};
+use crate::ipc_client::IpcClient;
 use crate::paths::Layout;
 use crate::runner_config::SecretFrom;
 use lr_broker::policy::PolicyFile;
-use lr_core::Profile;
+use lr_core::{Profile, Zone};
+use lr_hub::NotDerived;
+use lr_proto::{JobNeeds, ReadReply, ReadRequest};
 use lr_runner::secret_var;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
@@ -158,30 +164,153 @@ fn runner_sources(layout: &Layout) -> Vec<(String, BTreeMap<String, SecretFrom>)
         .collect()
 }
 
+/// The options of `submit` that change what an order needs, as `profile check` takes them.
+#[derive(Debug, Clone, Default)]
+pub struct Shape {
+    /// `--platform`.
+    pub platform: Option<String>,
+    /// `--arg name=value`, in the order given.
+    pub args: Vec<(String, String)>,
+    /// `--zones` (or `--max-zone`).
+    pub zones: Option<BTreeSet<Zone>>,
+    /// `--timeout`, `--mem` and `--cpu`.
+    pub run: lr_hub::RunResources,
+}
+
+/// The note of `profile check` when no hub answers.
+pub const NO_HUB: &str = "the hub is not running: only the variants are checked, against the runners of this installation (localrunner up starts it)";
+
+/// Asks every broker the hub knows which of its runners suit an order of each of `profiles`,
+/// with the requirements derived as `submit` derives them with the options of `shape`. A profile
+/// that leaves `--timeout`, `--mem` or `--cpu` to the run and does not get them from `shape` is
+/// not checked, and nothing is asked for it. No order is created; an error means the hub did not
+/// list its brokers.
+pub async fn hub_fits(
+    client: &IpcClient,
+    profiles: &[Profile],
+    shape: &Shape,
+) -> Result<Vec<ProfileFits>, String> {
+    let (names, unreachable) = super::view::reachable(client, None).await?;
+    let mut out = Vec::new();
+    for p in profiles {
+        let derived = lr_hub::order_needs(
+            p.clone(),
+            shape.platform.as_deref(),
+            shape.zones.as_ref(),
+            &shape.args,
+            shape.run,
+        );
+        let mut found = ProfileFits {
+            profile: p.name.clone(),
+            error: None,
+            left_to_run: Vec::new(),
+            brokers: None,
+            problems: Vec::new(),
+        };
+        let requirements = match derived {
+            Ok(r) => r,
+            Err(NotDerived::Refused(e)) => {
+                found.error = Some(e);
+                out.push(found);
+                continue;
+            }
+            Err(NotDerived::LeftToRun(flags)) => {
+                found.error = Some(format!(
+                    "the run brings {}; pass them to profile check as to submit",
+                    flags.join("/")
+                ));
+                found.left_to_run = flags.into_iter().map(str::to_string).collect();
+                out.push(found);
+                continue;
+            }
+        };
+        found.problems = unreachable.clone();
+        let mut brokers = Vec::new();
+        for broker in &names {
+            let request = ReadRequest::Fits {
+                needs: JobNeeds {
+                    requirements: requirements.clone(),
+                    args: shape.args.iter().cloned().collect(),
+                },
+            };
+            match super::view::read(client, broker, request).await {
+                Ok(ReadReply::Fits { fits }) => brokers.push(BrokerFits {
+                    broker: broker.clone(),
+                    fits,
+                }),
+                Ok(other) => found.problems.push(super::view::problem(broker, &other)),
+                Err(e) => found.problems.push(e),
+            }
+        }
+        found.brokers = Some(brokers);
+        out.push(found);
+    }
+    Ok(out)
+}
+
 /// `profile check ...`: dispatches the action.
-pub fn run(layout: &Layout, action: ProfileAction) -> Result<i32, String> {
+pub async fn run(layout: &Layout, action: ProfileAction) -> Result<i32, String> {
     match action {
         ProfileAction::Check {
             profile,
             label,
             file,
+            platform,
+            args,
+            zones,
+            max_zone,
+            timeout,
+            mem,
+            cpu,
             json,
-        } => check(
-            layout,
-            profile.as_deref(),
-            label.as_deref(),
-            file.as_deref(),
-            json,
-        ),
+        } => {
+            let shape = Shape {
+                platform,
+                args,
+                zones: zones.or(max_zone.map(Zone::up_to)),
+                run: lr_hub::RunResources {
+                    timeout_s: timeout,
+                    mem_mb: mem,
+                    cpu,
+                },
+            };
+            check(
+                layout,
+                profile.as_deref(),
+                label.as_deref(),
+                file.as_deref(),
+                &shape,
+                json,
+            )
+            .await
+        }
     }
 }
 
-/// `profile check [profile] [--label L] [--file path] [--json]`: the summary, the warnings and the secrets report.
-pub fn check(
+async fn runners_of_hub(
+    layout: &Layout,
+    profiles: &[Profile],
+    shape: &Shape,
+) -> Result<Vec<ProfileFits>, String> {
+    let Ok(client) = super::jobs::hub(layout).await else {
+        return Err(NO_HUB.to_string());
+    };
+    let found = hub_fits(&client, profiles, shape).await;
+    client.close().await;
+    found.map_err(|e| {
+        format!("the hub did not list its brokers ({e}): only the variants are checked, against the runners of this installation")
+    })
+}
+
+/// `profile check [profile] [--label L] [--file path] [--platform P] [--arg n=v] [--zones Z]
+/// [--timeout S] [--mem SIZE] [--cpu N] [--json]`: the summary, the warnings, the verdict of every runner of the hub and the secrets
+/// report.
+pub async fn check(
     layout: &Layout,
     profile: Option<&str>,
     label: Option<&str>,
     file: Option<&Path>,
+    shape: &Shape,
     json: bool,
 ) -> Result<i32, String> {
     let default = Path::new(".localrunner").join("profiles.toml");
@@ -214,7 +343,15 @@ pub fn check(
         env_set: var_set,
     };
     let (secret_lines, secrets_ok) = report(&profiles, &machine);
-    let facts = super::variant_check::local_facts(layout);
+    let runners = runners_of_hub(layout, &profiles, shape).await;
+    let facts = match &runners {
+        Ok(_) => Vec::new(),
+        Err(_) => super::variant_check::local_facts(layout),
+    };
+    let (runners, note) = match runners {
+        Ok(list) => (Some(list), None),
+        Err(note) => (None, Some(note)),
+    };
     let variant_lines: Vec<String> = profiles
         .iter()
         .flat_map(|p| super::variant_check::variant_warnings(p, &facts))
@@ -237,6 +374,8 @@ pub fn check(
                 .collect::<Vec<_>>(),
             "broken_needs": needs.iter().map(ToString::to_string).collect::<Vec<_>>(),
             "variant_warnings": variant_lines,
+            "runners": runners,
+            "note": note,
             "secrets": { "ok": secrets_ok, "lines": secret_lines },
         });
         println!("{doc}");
@@ -256,9 +395,15 @@ pub fn check(
     if profiles.is_empty() && broken.is_empty() && needs.is_empty() {
         println!("no profiles in {}", path.display());
     }
+    let runner_lines = match (&runners, &note) {
+        (Some(list), _) => fit_lines(list),
+        (None, Some(note)) => vec![format!("note: {note}")],
+        (None, None) => Vec::new(),
+    };
     for l in summary_lines(&summaries)
         .into_iter()
         .chain(variant_lines.into_iter().map(|w| format!("warning: {w}")))
+        .chain(runner_lines)
         .chain(secret_lines)
     {
         println!("{l}");

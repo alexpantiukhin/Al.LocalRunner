@@ -81,8 +81,6 @@ pub struct Identity {
     pub sender_start: Option<u64>,
     /// Working directory of the submitter.
     pub cwd: PathBuf,
-    /// Current branch, `None` when detached, without commits or outside git.
-    pub branch: Option<String>,
     /// Root of the worktree containing `cwd`, `None` outside git.
     pub worktree_root: Option<PathBuf>,
     /// Root of the main repository (differs from `worktree_root` in a linked worktree).
@@ -188,8 +186,6 @@ pub struct SenderFacts {
     pub sender_start: Option<u64>,
     /// Working directory.
     pub cwd: PathBuf,
-    /// Current branch, `None` when detached or outside git.
-    pub branch: Option<String>,
     /// Root of the worktree containing `cwd`, `None` outside git.
     pub worktree_root: Option<PathBuf>,
     /// Root of the main repository, `None` outside git.
@@ -223,7 +219,6 @@ pub(crate) fn build_identity(
         sender_pid: facts.sender_pid,
         sender_start: facts.sender_start,
         cwd: facts.cwd,
-        branch: facts.branch,
         worktree_root: facts.worktree_root,
         repo_root: facts.repo_root,
         project,

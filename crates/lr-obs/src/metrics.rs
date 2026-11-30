@@ -4,7 +4,7 @@
 //! Cardinality stays bounded: only catalog names and label sets are accepted, label values
 //! the spec enumerates must come from that list, a value is at most
 //! [`MAX_LABEL_VALUE_BYTES`] printable bytes, and a metric has at most
-//! [`MAX_SERIES_PER_METRIC`] series. Project, branch, client label and job names are never
+//! [`MAX_SERIES_PER_METRIC`] series. Project, client label and job names are never
 //! labels; the `client` label exists only with `[metrics] client_label = true` and only on
 //! [`CLIENT_LABEL_METRICS`]. Refused updates are counted in [`Metrics::rejected`]. Series of
 //! a runner, service or pool that is gone are removed with [`Meter::forget`], which also

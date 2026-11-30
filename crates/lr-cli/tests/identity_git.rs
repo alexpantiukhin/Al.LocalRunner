@@ -10,7 +10,6 @@ fn no_remote_uses_repo_root_name() {
     std::fs::create_dir(&sub).unwrap();
     let id = session("alex", None, &sub).unwrap();
     assert_eq!(id.project, "plain-repo");
-    assert!(id.branch.is_some());
     assert_eq!(
         id.worktree_root.as_deref().unwrap().file_name().unwrap(),
         "plain-repo"
@@ -50,14 +49,6 @@ fn https_origin_without_git_suffix_gives_owner_repo_project() {
 }
 
 #[test]
-fn detached_head_has_no_branch() {
-    let tmp = TempDir::new("detached");
-    init_repo(tmp.path());
-    git(tmp.path(), &["checkout", "-q", "--detach"]);
-    assert_eq!(session("alex", None, tmp.path()).unwrap().branch, None);
-}
-
-#[test]
 fn linked_worktree_records_both_roots() {
     let tmp = TempDir::new("main-repo");
     init_repo(tmp.path());
@@ -74,7 +65,6 @@ fn linked_worktree_records_both_roots() {
         ],
     );
     let id = session("alex", None, &linked).unwrap();
-    assert_eq!(id.branch.as_deref(), Some("side"));
     assert_eq!(
         id.worktree_root.as_deref().unwrap().file_name().unwrap(),
         "linked-wt"

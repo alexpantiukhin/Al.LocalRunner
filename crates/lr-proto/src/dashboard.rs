@@ -1,4 +1,5 @@
 use crate::api::{JobDetail, PoolLoad, QueueEvent, RunnerInfo};
+use crate::card_rows::CardRow;
 use crate::ipc::BrokerStatus;
 use crate::stats_view::StatsView;
 use lr_core::Timestamp;
@@ -31,7 +32,7 @@ pub struct DashboardJob {
     /// Position in the queue from 1.
     #[serde(default)]
     pub position: Option<u32>,
-    /// The card: summary, project, source, label, note, branch, directory, steps.
+    /// The card: summary, project, source, label, note, directory, steps.
     pub detail: JobDetail,
     /// Last lines of the current step of a running job.
     #[serde(default)]
@@ -48,6 +49,10 @@ pub struct DashboardJob {
     /// What the job asked for, as [`crate::QueueItem::requested`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub requested: Option<crate::Requested>,
+    /// What the job needs from a runner as rows, built once for the CLI and the page; empty
+    /// when the broker gave none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub needs: Vec<CardRow>,
 }
 
 /// The runners of one broker with its pool load.
@@ -76,6 +81,10 @@ pub struct DashboardSnapshot {
     pub jobs: Vec<DashboardJob>,
     /// Runners per broker.
     pub runners: Vec<BrokerRunners>,
+    /// The card of each runner as rows, the rows `runners <name>` prints; empty from an older
+    /// hub.
+    #[serde(default)]
+    pub runner_cards: Vec<RunnerCardRows>,
     /// Statistics.
     pub stats: StatsView,
     /// Which part of the history the finished jobs are; absent when the brokers do not report
@@ -86,6 +95,17 @@ pub struct DashboardSnapshot {
     /// the brokers do not report the total.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub queue_count: Option<GridCount>,
+}
+
+/// The card of one runner as rows, built once for the CLI and the dashboard.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RunnerCardRows {
+    /// Broker that holds the runner.
+    pub broker: String,
+    /// Runner name.
+    pub runner: String,
+    /// The rows of the card, in order.
+    pub rows: Vec<CardRow>,
 }
 
 /// The part of the history a snapshot carries: `shown` runs from run number `offset` (from 0,

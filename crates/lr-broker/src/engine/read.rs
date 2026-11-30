@@ -8,9 +8,10 @@ use crate::MAX_SUBSCRIPTIONS;
 use lr_abstractions::{Frame, JobFilter, JobKey, JobRecord, JobRow, StatsQuery};
 use lr_core::{JobId, JobState};
 use lr_proto::{
-    split_text, BlockingJob, BrokerToHub, JobSummary, LogChunk, PoolLoad, QueueItem, ReadAnswer,
-    ReadCall, ReadReply, ReadRequest, ReasonCode, RejectReason, Requested, RunnerLiveness,
-    RunningView, StatsFilter, StatusFilter, StatusView, WaitDetail, WireSource, CHUNK_TEXT_LIMIT,
+    split_text, BlockingJob, BrokerToHub, JobNeeds, JobSummary, LogChunk, PoolLoad, QueueItem,
+    ReadAnswer, ReadCall, ReadReply, ReadRequest, ReasonCode, RejectReason, Requested,
+    RunnerLiveness, RunningView, StatsFilter, StatusFilter, StatusView, WaitDetail, WireSource,
+    CHUNK_TEXT_LIMIT,
 };
 
 const CAPACITY_WAITS: [&str; 4] = ["runner_busy", "memory", "cpu", "tag"];
@@ -21,6 +22,13 @@ fn requested_of(job: &super::Job) -> Requested {
         mem_mb: want.mem_mb,
         cpu: want.cpu,
         tags: want.tags.iter().cloned().collect(),
+    }
+}
+
+fn needs_of(job: &super::Job) -> JobNeeds {
+    JobNeeds {
+        requirements: job.entry.order.requirements.clone(),
+        args: job.spec.args.iter().cloned().collect(),
     }
 }
 
@@ -124,8 +132,16 @@ impl Engine {
                     Err(reply) => reply,
                 }
             }
-            ReadRequest::Explain { job, client } => {
-                self.explain(&viewer, job, client.as_deref()).await
+            ReadRequest::Explain { job, client: run } => {
+                self.explain(&viewer, client, job, run.as_deref()).await
+            }
+            ReadRequest::Fits { mut needs } => {
+                let commands = std::mem::take(&mut needs.requirements.commands);
+                needs.requirements.commands =
+                    self.named_commands(&client.key, &client.label, commands);
+                ReadReply::Fits {
+                    fits: self.fit_list(&super::fits::client_view(client), &needs.requirements),
+                }
             }
             ReadRequest::Log {
                 job,
@@ -242,6 +258,7 @@ impl Engine {
                 last_lines,
                 last_output_ago_ms,
                 requested: a.sees_fields().then(|| requested_of(job)),
+                needs: a.sees_fields().then(|| needs_of(job)),
             });
         }
         running.truncate(limit);
@@ -280,6 +297,7 @@ impl Engine {
                     .sees_fields()
                     .then(|| self.wait_detail(viewer, &job.key))
                     .flatten(),
+                needs: a.sees_fields().then(|| needs_of(job)),
             });
         }
         let queue_total = u32::try_from(queue.len()).unwrap_or(u32::MAX);
@@ -380,7 +398,13 @@ impl Engine {
         }
     }
 
-    async fn explain(&self, viewer: &Viewer, job: JobId, client: Option<&str>) -> ReadReply {
+    async fn explain(
+        &self,
+        viewer: &Viewer,
+        asker: &Client,
+        job: JobId,
+        client: Option<&str>,
+    ) -> ReadReply {
         let (rec, a) = match self.run_of(viewer, &job, client).await {
             Ok(found) => found,
             Err(reply) => return reply,
@@ -424,16 +448,7 @@ impl Engine {
         };
         let text = match self.find(key) {
             Some(j) if j.runner.is_none() && a.sees_fields() => {
-                let mut refused: Vec<String> = self
-                    .runner_views()
-                    .iter()
-                    .filter_map(|view| {
-                        lr_core::routing::suitable(&j.entry, view, &self.site)
-                            .err()
-                            .map(|m| format!("{}: {m}", view.name))
-                    })
-                    .collect();
-                refused.sort();
+                let refused = self.refused(&j.entry.client, &j.entry.order.requirements);
                 if refused.is_empty() {
                     text
                 } else {
@@ -462,7 +477,18 @@ impl Engine {
             Some(j) if j.runner.is_none() && a.sees_fields() => self.wait_detail(viewer, key),
             _ => None,
         };
-        ReadReply::Explain { job, text, detail }
+        let fits = match (a.sees_fields(), self.find(key)) {
+            (false, _) => None,
+            (true, Some(j)) => Some(self.fit_list(&j.entry.client, &j.entry.order.requirements)),
+            (true, None) => crate::api::stored_needs(&rec)
+                .map(|needs| self.fit_list(&super::fits::client_view(asker), &needs.requirements)),
+        };
+        ReadReply::Explain {
+            job,
+            text,
+            detail,
+            fits,
+        }
     }
 
     /// Who the queued order `key` waits for and the upper bound of its wait, when it waits for

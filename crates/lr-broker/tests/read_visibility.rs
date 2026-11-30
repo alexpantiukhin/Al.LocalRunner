@@ -68,7 +68,6 @@ async fn full_visibility_shows_every_field_but_not_the_log() {
     assert_eq!(s.profile.as_deref(), Some("unit"));
     assert_eq!(s.source, Some(WireSource::Session));
     assert_eq!(d.note.as_deref(), Some("why"));
-    assert_eq!(d.branch.as_deref(), Some("main"));
     assert_eq!(d.cwd.as_deref(), Some("/work/repo"));
     assert_eq!(d.os_user.as_deref(), Some("alex"));
     assert_eq!(

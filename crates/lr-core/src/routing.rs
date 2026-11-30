@@ -1,6 +1,7 @@
 use crate::matching::{satisfies, Mismatch};
 use crate::model::Zone;
-use crate::queue::{QueueEntry, RunnerView};
+use crate::queue::{ClientView, QueueEntry, RunnerView};
+use crate::requirements::Requirements;
 use crate::scheduler::Reject;
 use crate::zone::Site;
 use std::cmp::Reverse;
@@ -10,15 +11,25 @@ use std::cmp::Reverse;
 ///
 /// The zone is computed from the two connections, not taken from the runner report.
 pub fn suitable(entry: &QueueEntry, runner: &RunnerView, site: &Site) -> Result<Zone, Mismatch> {
+    suitable_for(&entry.client, &entry.order.requirements, runner, site)
+}
+
+/// Checks that `runner` suits the requirements `req` of an order of `client`, as [`suitable`]
+/// does for a queued order, and returns the pairwise zone of the runner relative to `client`.
+pub fn suitable_for(
+    client: &ClientView,
+    req: &Requirements,
+    runner: &RunnerView,
+    site: &Site,
+) -> Result<Zone, Mismatch> {
     let zone = site.zone_between(
-        &entry.client.endpoint,
-        &entry.client.label,
+        &client.endpoint,
+        &client.label,
         &runner.endpoint,
         &runner.name,
     );
     let mut caps = runner.caps.clone();
     caps.zone = zone;
-    let req = &entry.order.requirements;
     let reasons = match satisfies(&caps, req) {
         Ok(()) => Vec::new(),
         Err(m) => m.reasons,

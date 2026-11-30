@@ -1,6 +1,7 @@
 //! `profile check`: the per-profile summary and its rendering.
 
 use lr_core::{preview_args, Profile, StepSpec};
+use lr_proto::{RunnerFit, RunnerLiveness};
 use serde::Serialize;
 use std::collections::BTreeSet;
 
@@ -362,4 +363,77 @@ pub fn summary_lines(list: &[ProfileSummary]) -> Vec<String> {
 /// Whether `profile check` passes: there is at least one profile and the secrets are fine.
 pub fn verdict(profiles: &[Profile], secrets_ok: bool) -> bool {
     !profiles.is_empty() && secrets_ok
+}
+
+/// The verdicts one broker gave on a profile.
+#[derive(Debug, Clone, Serialize)]
+pub struct BrokerFits {
+    /// The broker.
+    pub broker: String,
+    /// The verdict of each of its runners, as the Runners tab of a job card lists them.
+    pub fits: Vec<RunnerFit>,
+}
+
+/// What the runners of the hub say about one profile.
+#[derive(Debug, Clone, Serialize)]
+pub struct ProfileFits {
+    /// The profile.
+    pub profile: String,
+    /// Why no order could be made of the profile with the given options; nothing was asked.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+    /// The flags the profile leaves to the run and the check did not get, such as `--timeout`;
+    /// the profile was not checked.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub left_to_run: Vec<String>,
+    /// The brokers that answered; `None` when the profile was not checked.
+    pub brokers: Option<Vec<BrokerFits>>,
+    /// A line per broker that did not answer.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub problems: Vec<String>,
+}
+
+fn state_word(state: RunnerLiveness) -> &'static str {
+    match state {
+        RunnerLiveness::Online => "online",
+        RunnerLiveness::Stale => "stale",
+        RunnerLiveness::Offline => "offline",
+    }
+}
+
+/// The lines of `profile check` for the runners of the hub: per broker, each runner with its
+/// state, `fits` or `does not fit`, and the reasons one per line, as the Runners tab shows them.
+pub fn fit_lines(list: &[ProfileFits]) -> Vec<String> {
+    let mut out = Vec::new();
+    for p in list {
+        if let Some(e) = &p.error {
+            out.push(format!(
+                "profile {} on the runners of the hub: not checked: {e}",
+                p.profile
+            ));
+            continue;
+        }
+        out.push(format!(
+            "profile {} on the runners of the hub, as they are now:",
+            p.profile
+        ));
+        for b in p.brokers.iter().flatten() {
+            if b.fits.is_empty() {
+                out.push(format!("  broker {}: knows no runner", b.broker));
+                continue;
+            }
+            out.push(format!("  broker {}:", b.broker));
+            for f in &b.fits {
+                let verdict = if f.fits { "fits" } else { "does not fit" };
+                out.push(format!(
+                    "    {} ({}): {verdict}",
+                    f.runner,
+                    state_word(f.state)
+                ));
+                out.extend(f.reasons.iter().map(|r| format!("      {r}")));
+            }
+        }
+        out.extend(p.problems.iter().map(|x| format!("  {x}")));
+    }
+    out
 }

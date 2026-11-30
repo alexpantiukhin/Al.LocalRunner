@@ -30,7 +30,6 @@ fn summary(peaks: Option<(u64, u64)>) -> JobSummary {
         profile: Some("unit".into()),
         source: Some(WireSource::Session),
         note: None,
-        branch: None,
         cwd: None,
         timeout_s: None,
         github_run_url: None,
@@ -45,7 +44,6 @@ fn detail(s: JobSummary) -> JobDetail {
     JobDetail {
         summary: s,
         note: None,
-        branch: None,
         cwd: None,
         os_user: None,
         source: None,
@@ -54,6 +52,7 @@ fn detail(s: JobSummary) -> JobDetail {
         secrets: Vec::new(),
         cancelled_by: None,
         wait_reason: None,
+        needs: None,
     }
 }
 

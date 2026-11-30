@@ -266,6 +266,52 @@ async fn log_of_unknown_run_is_not_found() {
 }
 
 #[tokio::test]
+async fn a_runner_row_keeps_min_mem_mb_and_min_free_disk_mb() {
+    let store = broker();
+    store
+        .issue_code(code("h", MachineKind::Runner, 2))
+        .await
+        .unwrap();
+    store
+        .redeem(join("h", machine("box", MachineKind::Runner, "k"), at(1)))
+        .await
+        .unwrap();
+    let mut r = lr_abstractions::store_contract::fixtures::runner("light", "box");
+    r.accept_min_mem_mb = Some(8192);
+    r.accept_min_free_disk_mb = Some(40960);
+    store.upsert_runner(r.clone()).await.unwrap();
+    let store = store.reopen().unwrap();
+    let got = store.runners().await.unwrap();
+    assert_eq!(got[0].accept_min_mem_mb, Some(8192));
+    assert_eq!(got[0].accept_min_free_disk_mb, Some(40960));
+}
+
+#[tokio::test]
+async fn an_accept_json_with_only_min_mem_mb_reads_with_no_disk_floor() {
+    let store = broker();
+    store
+        .issue_code(code("h", MachineKind::Runner, 2))
+        .await
+        .unwrap();
+    store
+        .redeem(join("h", machine("box", MachineKind::Runner, "k"), at(1)))
+        .await
+        .unwrap();
+    let mut r = lr_abstractions::store_contract::fixtures::runner("light", "box");
+    r.accept_min_mem_mb = Some(512);
+    store.upsert_runner(r).await.unwrap();
+    side(&store)
+        .execute(
+            "UPDATE runner SET accept = '{\"min_mem_mb\":512}' WHERE name = 'light'",
+            [],
+        )
+        .unwrap();
+    let got = store.runners().await.unwrap();
+    assert_eq!(got[0].accept_min_mem_mb, Some(512));
+    assert_eq!(got[0].accept_min_free_disk_mb, None);
+}
+
+#[tokio::test]
 async fn registry_survives_reopen_with_revocation_and_runners() {
     let store = broker();
     store

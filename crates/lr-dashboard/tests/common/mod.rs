@@ -7,12 +7,12 @@ use lr_abstractions::fakes::FakeDataSource;
 use lr_core::{JobId, JobState, StepState, Timestamp, Zone};
 use lr_proto::{
     BrokerStatus, DashboardEvent, DashboardJob, DashboardList, DashboardSnapshot, JobDetail,
-    JobSummary, StatsView, StepView, WireSource,
+    JobSummary, RunnerFit, StatsView, StepView, WireSource,
 };
 
 pub const XSS: &str = "<script>alert(1)</script>\"'&";
 
-pub type Source = FakeDataSource<DashboardSnapshot, DashboardEvent>;
+pub type Source = FakeDataSource<DashboardSnapshot, DashboardEvent, RunnerFit>;
 
 fn job(
     id: &str,
@@ -46,7 +46,6 @@ fn job(
                 profile: Some("unit".into()),
                 source: None,
                 note: None,
-                branch: None,
                 cwd: None,
                 timeout_s: None,
                 github_run_url: None,
@@ -56,7 +55,6 @@ fn job(
                 cancelled_by: None,
             },
             note: Some(XSS.into()),
-            branch: Some("main".into()),
             cwd: Some("D:/work/alpha".into()),
             os_user: Some("alex".into()),
             source: Some(source),
@@ -73,6 +71,7 @@ fn job(
             secrets: vec![],
             cancelled_by: None,
             wait_reason: (state == JobState::Queued).then(|| "runner busy".into()),
+            needs: None,
         },
         last_lines: if state == JobState::Running {
             vec!["tail secret line".to_string()]
@@ -83,6 +82,7 @@ fn job(
         wait_code: None,
         priority: None,
         requested: None,
+        needs: Vec::new(),
     }
 }
 
@@ -126,6 +126,7 @@ pub fn snapshot() -> DashboardSnapshot {
             ),
         ],
         runners: vec![],
+        runner_cards: vec![],
         stats: StatsView {
             profiles: vec![],
             clients: vec![],

@@ -47,7 +47,6 @@ CREATE TABLE job (
     source          TEXT NOT NULL,
     label           TEXT NOT NULL,
     note            TEXT,
-    branch          TEXT,
     cwd             TEXT NOT NULL,
     profile         TEXT NOT NULL,
     platform        TEXT,

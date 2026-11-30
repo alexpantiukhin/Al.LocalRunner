@@ -103,7 +103,6 @@ pub fn identity(label: &str) -> Identity {
         sender_pid: 7,
         sender_start: Some(1),
         cwd: PathBuf::from("/work/repo"),
-        branch: Some("main".into()),
         worktree_root: None,
         repo_root: None,
         project: "owner/repo".into(),

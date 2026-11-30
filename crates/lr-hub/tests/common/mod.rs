@@ -189,7 +189,6 @@ pub fn identity(label: &str) -> Identity {
         sender_pid: SENDER_PID,
         sender_start: Some(SENDER_START),
         cwd: repo_root(),
-        branch: Some("main".into()),
         worktree_root: Some(repo_root()),
         repo_root: Some(repo_root()),
         project: "acme/app".into(),

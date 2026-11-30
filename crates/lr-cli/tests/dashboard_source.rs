@@ -4,7 +4,7 @@ use common::TempDir;
 use lr_abstractions::fakes::{channel_pair, ManualClock};
 use lr_abstractions::{DataError, Frame, Peer, PeerAccess, Transport};
 use lr_cli::commands::snapshot_cmd::{log_targets, readable_logs, SNAPSHOT_LOG_LINES};
-use lr_cli::dashboard::{build_snapshot, keep_last_known, log_copy};
+use lr_cli::dashboard::{build_snapshot, fits_of, keep_last_known, log_copy};
 use lr_cli::ipc_client::IpcClient;
 use lr_core::{Endpoint, JobId, JobState, Timestamp, Zone};
 use lr_obs::Redactor;
@@ -68,7 +68,6 @@ fn summary(job: &str, state: JobState) -> JobSummary {
         profile: Some("unit".into()),
         source: None,
         note: None,
-        branch: None,
         cwd: None,
         timeout_s: None,
         github_run_url: None,
@@ -98,6 +97,7 @@ fn status(name: &str) -> StatusView {
             last_lines: vec![format!("{name} api_token=hunter2hunter2")],
             last_output_ago_ms: None,
             requested: None,
+            needs: None,
         }],
         queue: vec![QueueItem {
             summary: summary(&format!("wait-{name}"), JobState::Queued),
@@ -107,6 +107,7 @@ fn status(name: &str) -> StatusView {
             priority: None,
             requested: None,
             detail: None,
+            needs: None,
         }],
         recent: Vec::new(),
         pool: PoolLoad {
@@ -205,7 +206,14 @@ fn hub(
                     total: None,
                 },
                 ReadRequest::Runners => ReadReply::Runners {
-                    runners: vec![],
+                    runners: vec![serde_json::from_value(serde_json::json!({
+                        "name": format!("r-{name}"), "online": true, "last_seen": null,
+                        "caps": {"platforms": ["linux"], "mem_mb": 2048, "cpu": 2, "disk_mb": 1024,
+                            "programs": [], "tags": [], "services": {}},
+                        "free_mem_mb": 1024, "free_cpu": 1, "held_tags": [], "services": [],
+                        "unmet": ["adb not found"]
+                    }))
+                    .unwrap()],
                     pools: vec![],
                 },
                 ReadRequest::Stats(_) => ReadReply::Stats(stats(&format!("unit-{name}"))),
@@ -300,6 +308,17 @@ async fn snapshot_collects_queue_runners_and_history_from_every_broker() {
         .map(|r| (r.broker.as_str(), r.pool.total_mem_mb))
         .collect();
     assert_eq!(pools, [("home", 4096), ("office", 4096)]);
+    let cards: Vec<(&str, &str)> = snap
+        .runner_cards
+        .iter()
+        .map(|c| (c.broker.as_str(), c.runner.as_str()))
+        .collect();
+    assert_eq!(cards, [("home", "r-home"), ("office", "r-office")]);
+    assert_eq!(
+        snap.runner_cards[0].rows,
+        lr_cli::runner_rows::runner_rows(&snap.runners[0].runners[0], &[]),
+        "the card of the dashboard is the card of the CLI"
+    );
     let profiles: Vec<&str> = snap
         .stats
         .profiles
@@ -645,6 +664,16 @@ async fn stopped_broker_marks_its_data_stale_and_keeps_outbox_orders_and_log_cop
         .map(|r| (r.broker.as_str(), r.stale))
         .collect();
     assert_eq!(runners, [("home", false), ("office", true)]);
+    let cards: Vec<&str> = snap
+        .runner_cards
+        .iter()
+        .map(|c| c.runner.as_str())
+        .collect();
+    assert_eq!(
+        cards,
+        ["r-home", "r-office"],
+        "the last known card of an unreachable broker is kept"
+    );
     let log = log_copy(&after, &JobId("run-office".into()), &redactor)
         .await
         .unwrap();
@@ -652,5 +681,82 @@ async fn stopped_broker_marks_its_data_stale_and_keeps_outbox_orders_and_log_cop
     assert_eq!(
         log_copy(&after, &JobId("late-office".into()), &redactor).await,
         Err(DataError::NotFound)
+    );
+}
+
+#[tokio::test]
+async fn the_verdict_of_a_job_comes_from_the_broker_that_has_it() {
+    use lr_proto::{RunnerFit, RunnerLiveness};
+    let fit = RunnerFit {
+        runner: "r-office".into(),
+        fits: false,
+        reasons: vec!["tag gradle is not declared".into()],
+        state: RunnerLiveness::Online,
+    };
+    let answer = fit.clone();
+    let (client, seen) = fake_hub(Box::new(move |req| match req {
+        CliRequest::Brokers => CliReply::Brokers {
+            brokers: vec![
+                broker("down", false),
+                broker("home", true),
+                broker("office", true),
+                broker("old", true),
+            ],
+        },
+        CliRequest::Read(r) => {
+            let name = r.broker.clone().unwrap();
+            let ReadRequest::Explain { job, .. } = &r.request else {
+                panic!("unexpected read {r:?}");
+            };
+            let reply = match (name.as_str(), job.0.as_str()) {
+                ("office", "j1") => ReadReply::Explain {
+                    job: job.clone(),
+                    text: "waits".into(),
+                    detail: None,
+                    fits: Some(vec![answer.clone()]),
+                },
+                ("old", "j2") => ReadReply::Explain {
+                    job: job.clone(),
+                    text: "waits".into(),
+                    detail: None,
+                    fits: None,
+                },
+                _ => ReadReply::NotFound {
+                    what: format!("job {}", job.0),
+                },
+            };
+            CliReply::Read {
+                broker: name,
+                reply,
+            }
+        }
+        other => panic!("unexpected request {other:?}"),
+    }))
+    .await;
+    assert_eq!(
+        fits_of(&client, &JobId("j1".into())).await,
+        Ok(Some(vec![fit]))
+    );
+    assert_eq!(
+        fits_of(&client, &JobId("j2".into())).await,
+        Ok(None),
+        "an older broker gives no verdict"
+    );
+    assert_eq!(
+        fits_of(&client, &JobId("j3".into())).await,
+        Err(DataError::NotFound)
+    );
+    let asked: Vec<String> = seen
+        .lock()
+        .unwrap()
+        .iter()
+        .filter_map(|r| match r {
+            CliRequest::Read(r) => r.broker.clone(),
+            _ => None,
+        })
+        .collect();
+    assert!(
+        !asked.contains(&"down".to_string()),
+        "an unreachable broker is not asked: {asked:?}"
     );
 }
