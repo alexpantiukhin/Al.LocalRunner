@@ -157,6 +157,7 @@ impl<D> Dashboard<D>
 where
     D: DataSource<Snapshot = DashboardSnapshot> + 'static,
     D::Event: Serialize + 'static,
+    D::Verdict: Serialize + 'static,
 {
     /// A dashboard with fresh random launch token, session and anti-forgery secrets.
     pub fn new(source: Arc<D>, options: DashboardOptions) -> Result<Self, DashboardError> {
@@ -199,6 +200,7 @@ where
             .route("/snapshot.html", get(snapshot_file::<D>))
             .route("/api/snapshot", get(snapshot_json::<D>))
             .route("/api/log/{job}", get(log::<D>))
+            .route("/api/explain/{job}", get(explain::<D>))
             .route("/api/events", get(sse::events::<D>))
             .route("/api/cancel", post(actions::cancel::<D>))
             .route("/api/cancel-many", post(actions::cancel_many::<D>))
@@ -382,6 +384,22 @@ where
             )
                 .into_response()
         }
+        Err(e) => data_error(&e),
+    }
+}
+
+#[derive(Serialize)]
+struct Fits<T> {
+    fits: Option<Vec<T>>,
+}
+
+async fn explain<D>(State(state): State<Arc<AppState<D>>>, Path(job): Path<String>) -> Response
+where
+    D: DataSource + 'static,
+    D::Verdict: Serialize,
+{
+    match state.source.explain(&JobId(job)).await {
+        Ok(fits) => Json(Fits { fits }).into_response(),
         Err(e) => data_error(&e),
     }
 }

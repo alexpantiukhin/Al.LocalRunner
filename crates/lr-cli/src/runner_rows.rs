@@ -1,10 +1,14 @@
 use crate::commands::read_cmd::{
     behind_text, kind_text, liveness_text, missing_programs_text, version_behind,
 };
+use crate::commands::history_cmd::shown_state;
 use crate::commands::timefmt::format_time;
-use lr_core::JobId;
-use lr_proto::{CardRow, CardTone, RunnerInfo, ServiceState, WireServiceStatus};
+use lr_core::{JobId, JobState};
+use lr_proto::{CardRow, CardTone, JobSummary, RunnerInfo, ServiceState, WireServiceStatus};
 use std::collections::BTreeSet;
+
+/// How many finished jobs the `jobs` row of a runner card names, newest first.
+pub const FINISHED_JOBS: usize = 5;
 
 /// A job on a runner, for the `jobs` row of its card.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -15,6 +19,34 @@ pub struct RunnerJob {
     pub state: String,
     /// Its profile.
     pub profile: String,
+}
+
+/// The jobs of the runner `runner` among `jobs` for the `jobs` row of its card: those running
+/// on it now, then the last [`FINISHED_JOBS`] finished ones, newest first. The caller passes
+/// the jobs of the runner's broker only.
+pub fn runner_jobs(runner: &str, jobs: &[JobSummary]) -> Vec<RunnerJob> {
+    let mine: Vec<&JobSummary> = jobs
+        .iter()
+        .filter(|s| s.runner.as_deref() == Some(runner))
+        .collect();
+    let mut finished: Vec<&JobSummary> = mine
+        .iter()
+        .copied()
+        .filter(|s| s.state.is_final())
+        .collect();
+    finished.sort_by(|a, b| b.finished_at.cmp(&a.finished_at));
+    let mut seen = BTreeSet::new();
+    mine.iter()
+        .copied()
+        .filter(|s| !s.state.is_final() && s.state != JobState::Queued)
+        .chain(finished.into_iter().take(FINISHED_JOBS))
+        .filter(|s| seen.insert(s.job.clone()))
+        .map(|s| RunnerJob {
+            job: s.job.clone(),
+            state: shown_state(s),
+            profile: s.profile.clone().unwrap_or_default(),
+        })
+        .collect()
 }
 
 fn listed(items: &BTreeSet<String>) -> String {
@@ -114,7 +146,10 @@ pub fn runner_rows(r: &RunnerInfo, jobs: &[RunnerJob]) -> Vec<CardRow> {
     add(
         "jobs",
         jobs.iter()
-            .map(|j| format!("{} {} ({})", j.job, j.state, j.profile))
+            .map(|j| match j.profile.as_str() {
+                "" => format!("{} {}", j.job, j.state),
+                p => format!("{} {} ({p})", j.job, j.state),
+            })
             .collect::<Vec<_>>()
             .join(", "),
         CardTone::Plain,

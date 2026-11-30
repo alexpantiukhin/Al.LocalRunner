@@ -7,12 +7,12 @@ use lr_abstractions::fakes::FakeDataSource;
 use lr_core::{JobId, JobState, StepState, Timestamp, Zone};
 use lr_proto::{
     BrokerStatus, DashboardEvent, DashboardJob, DashboardList, DashboardSnapshot, JobDetail,
-    JobSummary, StatsView, StepView, WireSource,
+    JobSummary, RunnerFit, StatsView, StepView, WireSource,
 };
 
 pub const XSS: &str = "<script>alert(1)</script>\"'&";
 
-pub type Source = FakeDataSource<DashboardSnapshot, DashboardEvent>;
+pub type Source = FakeDataSource<DashboardSnapshot, DashboardEvent, RunnerFit>;
 
 fn job(
     id: &str,

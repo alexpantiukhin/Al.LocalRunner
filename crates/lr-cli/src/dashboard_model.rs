@@ -4,7 +4,7 @@
 use crate::commands::view::{known_brokers, read};
 use crate::ipc_client::IpcClient;
 use crate::needs_rows::needs_rows;
-use crate::runner_rows::runner_rows;
+use crate::runner_rows::{runner_jobs, runner_rows};
 use lr_abstractions::HistoryWindow;
 use lr_core::{JobState, Timestamp};
 use lr_obs::Redactor;
@@ -220,11 +220,17 @@ pub async fn build_snapshot_page(
         if let Ok(ReadReply::Runners { runners, .. }) =
             read(client, name, ReadRequest::Runners).await
         {
+            let on_broker: Vec<JobSummary> = snap
+                .jobs
+                .iter()
+                .filter(|j| j.broker.as_deref() == Some(name))
+                .map(|j| j.detail.summary.clone())
+                .collect();
             snap.runner_cards
                 .extend(runners.iter().map(|r| RunnerCardRows {
                     broker: name.to_string(),
                     runner: r.name.clone(),
-                    rows: runner_rows(r, &[]),
+                    rows: runner_rows(r, &runner_jobs(&r.name, &on_broker)),
                 }));
             snap.runners.push(BrokerRunners {
                 broker: name.to_string(),

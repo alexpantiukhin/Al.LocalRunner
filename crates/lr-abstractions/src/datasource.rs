@@ -65,6 +65,8 @@ pub trait DataSource: Send + Sync {
     type Snapshot: Send;
     /// One live update.
     type Event: Send;
+    /// The verdict of one runner on a job: fits or does not fit, and why.
+    type Verdict: Send;
 
     /// A fresh snapshot.
     async fn snapshot(&self) -> Result<Self::Snapshot, DataError>;
@@ -81,6 +83,11 @@ pub trait DataSource: Send + Sync {
 
     /// The saved log of a job (from the broker, else the hub's copy).
     async fn log(&self, job: &JobId) -> Result<Vec<u8>, DataError>;
+
+    /// The verdict of every runner on `job`, from the broker that has it, as the runners are
+    /// now; `None` when that broker gives none (an older broker, or a reader who may not see
+    /// the fields of the order), [`DataError::NotFound`] when no reachable broker has the job.
+    async fn explain(&self, job: &JobId) -> Result<Option<Vec<Self::Verdict>>, DataError>;
 
     /// Cancels a job of this hub's key.
     async fn cancel(&self, job: &JobId, request: CancelRequest) -> Result<(), DataError>;

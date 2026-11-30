@@ -8,11 +8,11 @@ use super::{ExplainArgs, RunnersArgs, StatsArgs};
 use crate::ipc_client::IpcClient;
 use crate::paths::Layout;
 use crate::render::{Card, Cell, Out, Table, Tone};
-use crate::runner_rows::runner_rows;
+use crate::runner_rows::{runner_jobs, runner_rows, RunnerJob};
 use lr_core::JobId;
 use lr_proto::{
-    CardTone, PoolInfo, ReadReply, ReadRequest, RunnerInfo, RunnerKind, RunnerLiveness, SpreadView,
-    StatsFilter, StatsView, WaitDetail,
+    CardTone, HistoryFilter, JobSummary, PoolInfo, ReadReply, ReadRequest, RunnerInfo, RunnerKind,
+    RunnerLiveness, SpreadView, StatsFilter, StatsView, StatusFilter, WaitDetail,
 };
 use serde_json::json;
 
@@ -468,8 +468,13 @@ pub fn runner_table(runners: &[&RunnerInfo], wide: bool) -> Table {
 
 /// Everything known about one runner, a label and a value per line.
 pub fn runner_card(r: &RunnerInfo) -> Card {
+    runner_card_with(r, &[])
+}
+
+/// [`runner_card`] with the `jobs` row naming `jobs`, without links.
+pub fn runner_card_with(r: &RunnerInfo, jobs: &[RunnerJob]) -> Card {
     let mut card = Card::new();
-    for row in runner_rows(r, &[]) {
+    for row in runner_rows(r, jobs) {
         let tone = match row.tone {
             CardTone::Plain => Tone::Plain,
             CardTone::Ok => Tone::Ok,
@@ -586,15 +591,58 @@ pub fn runner_listing(per: &[RunnerView], out: &Out, wide: bool) -> Vec<String> 
 }
 
 /// The cards of the runners called `name`, per broker that has one.
-pub fn runner_cards(per: &[RunnerView], name: &str, out: &Out) -> Vec<String> {
+pub fn runner_cards(
+    per: &[RunnerView],
+    name: &str,
+    jobs: &[(String, Vec<JobSummary>)],
+    out: &Out,
+) -> Vec<String> {
     let mut lines = Vec::new();
     for (b, runners, _) in per {
+        let on_broker = jobs
+            .iter()
+            .find(|(j, _)| j == b)
+            .map_or(&[][..], |(_, s)| s.as_slice());
         for r in runners.iter().filter(|r| r.name == name) {
             lines.push(out.paint(&format!("broker {b}"), Tone::Head));
-            lines.extend(indented(runner_card(r).lines(out)));
+            let card = runner_card_with(r, &runner_jobs(name, on_broker));
+            lines.extend(indented(card.lines(out)));
         }
     }
     lines
+}
+
+/// The jobs of the runner `name` on each broker of `per` that has it: those running now and
+/// its latest finished runs, for the `jobs` row of its card.
+pub async fn jobs_on_runner(
+    client: &IpcClient,
+    per: &[RunnerView],
+    name: &str,
+) -> Vec<(String, Vec<JobSummary>)> {
+    let mut found = Vec::new();
+    for (b, runners, _) in per {
+        if !runners.iter().any(|r| r.name == name) {
+            continue;
+        }
+        let mut jobs = Vec::new();
+        if let Ok(ReadReply::Status(s)) =
+            read(client, b, ReadRequest::Status(StatusFilter::default())).await
+        {
+            jobs.extend(s.running.into_iter().map(|r| r.summary));
+        }
+        let finished = HistoryFilter {
+            runner: Some(name.to_string()),
+            limit: Some(crate::runner_rows::FINISHED_JOBS as u64 * 4),
+            ..HistoryFilter::default()
+        };
+        if let Ok(ReadReply::History { jobs: done, .. }) =
+            read(client, b, ReadRequest::History(finished)).await
+        {
+            jobs.extend(done);
+        }
+        found.push((b.clone(), jobs));
+    }
+    found
 }
 
 /// The document of `runners --json`.
@@ -662,6 +710,10 @@ pub fn hidden_long_offline_text(broker: &str, count: usize) -> String {
 pub async fn runners(layout: &Layout, a: RunnersArgs) -> Result<i32, String> {
     let client = hub(layout).await?;
     let fetched = fetch_runner_view(&client, a.broker.as_deref()).await;
+    let jobs = match (&fetched, a.name.as_deref()) {
+        (Ok((per, _)), Some(name)) if !a.json => jobs_on_runner(&client, per, name).await,
+        _ => Vec::new(),
+    };
     client.close().await;
     let (per, problems) = fetched?;
     let (per, hidden) = if a.all || a.name.is_some() {
@@ -688,7 +740,7 @@ pub async fn runners(layout: &Layout, a: RunnersArgs) -> Result<i32, String> {
         let out = Out::detect();
         let lines = match a.name.as_deref() {
             Some(name) => {
-                let cards = runner_cards(&per, name, &out);
+                let cards = runner_cards(&per, name, &jobs, &out);
                 if cards.is_empty() {
                     return Err(format!("no runner called {name} on the brokers asked"));
                 }

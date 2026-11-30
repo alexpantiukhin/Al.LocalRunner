@@ -108,7 +108,7 @@
       if (S.as && r.client_label === S.as) tr.classList.add("pinned");
       if (r.j.stale) tr.classList.add("stale");
       if (i === S.sel) tr.classList.add("sel");
-      tr.addEventListener("click", function () { S.sel = i; openCard(r.j); });
+      tr.addEventListener("click", function () { S.sel = i; openJob(r.j, false); });
       return tr;
     }));
   }
@@ -167,7 +167,15 @@
       el("span", { cls: "rn-cap", text: capacity(r) }),
       el("span", { cls: "rn-tags", text: r.tagsText })
     ]);
-    row.addEventListener("click", function (e) { e.stopPropagation(); openRunner(m.broker, r.name); });
+    row.setAttribute("tabindex", "0");
+    row.setAttribute("role", "button");
+    row.addEventListener("click", function (e) { e.stopPropagation(); openRunner(m.broker, r.name, false); });
+    row.addEventListener("keydown", function (e) {
+      if (e.key !== "Enter" && e.key !== " ") return;
+      e.stopPropagation();
+      if (e.preventDefault) e.preventDefault();
+      openRunner(m.broker, r.name, false);
+    });
     return row;
   }
   function nodeColumn(m, title, list) {
@@ -190,19 +198,126 @@
       el("div", { cls: "node-line", text: "queue " + m.queue + (m.queue === 1 ? " order" : " orders") })
     ].concat(cols.length ? [el("div", { cls: "cols" }, cols)] : []));
     card.style.left = box.x + "px"; card.style.top = box.y + "px"; card.style.width = box.w + "px";
-    card.addEventListener("click", function () { openNode(m); });
-    card.addEventListener("keydown", function (e) { if (e.key === "Enter") openNode(m); });
+    card.addEventListener("click", function () { openMachine(m, false); });
+    card.addEventListener("keydown", function (e) { if (e.key === "Enter") openMachine(m, false); });
     return card;
   }
-  function openNode(m) {
-    S.node = m.broker;
-    S.nodeRunner = null;
-    fillNode(m);
+  var NAV = [];
+  function link(text, open) {
+    var b = el("button", { type: "button", cls: "lnk", text: text });
+    b.addEventListener("click", function (e) { if (e && e.stopPropagation) e.stopPropagation(); open(); });
+    return b;
   }
-  function openRunner(broker, name) {
-    S.node = broker;
-    S.nodeRunner = name;
-    fillRunner(broker, name);
+  function navLabel(c) { return c.type === "job" ? "job " + c.id : c.type === "runner" ? "runner " + c.name : "machine " + c.broker; }
+  function go(entry, inside) {
+    if (inside && S.cur) { NAV.push(S.cur); } else { NAV = []; }
+    S.cur = entry;
+    showCur();
+  }
+  function back() {
+    if (!NAV.length) return;
+    S.cur = NAV.pop();
+    showCur();
+  }
+  function backButtons() {
+    var prev = NAV[NAV.length - 1];
+    ["card-back", "node-card-back"].forEach(function (id) {
+      var b = $(id);
+      b.hidden = !prev;
+      b.textContent = prev ? "← Back to " + navLabel(prev) : "";
+    });
+  }
+  function jobById(id) { return S.data.jobs.filter(function (j) { return j.detail.summary.job === id; })[0] || null; }
+  function machineOf(broker) {
+    return buildGraph(S.data, { showAll: true, query: "" }).machines.filter(function (m) { return m.broker === broker; })[0] || null;
+  }
+  function showCur() {
+    var c = S.cur;
+    if (c.type === "job") {
+      $("node-card").hidden = true;
+      S.node = null;
+      S.nodeRunner = null;
+      openCard(jobById(c.id) || c.job);
+      showTab();
+    } else {
+      $("card").hidden = true;
+      S.open = null;
+      S.logGen += 1;
+      if (c.type === "runner") {
+        S.node = c.broker;
+        S.nodeRunner = c.name;
+        fillRunner(c.broker, c.name);
+      } else {
+        S.node = c.broker;
+        S.nodeRunner = null;
+        fillNode(machineOf(c.broker) || c.m);
+      }
+    }
+    backButtons();
+  }
+  function openJob(j, inside) { go({ type: "job", id: j.detail.summary.job, job: j, broker: j.broker, tab: "details" }, inside); }
+  function openRunner(broker, name, inside) { go({ type: "runner", broker: broker, name: name }, inside); }
+  function openMachine(m, inside) { go({ type: "machine", broker: m.broker, m: m }, inside); }
+  var CARD_TABS = ["details", "runners", "log"];
+  function setTab(t) {
+    if (!S.cur || S.cur.type !== "job") return;
+    S.cur.tab = t;
+    showTab();
+  }
+  function showTab() {
+    var c = S.cur, can = !!config.live && c.fits !== null;
+    $("card-tab-runners").hidden = !can;
+    if (c.tab === "runners" && !can) c.tab = "details";
+    CARD_TABS.forEach(function (t) {
+      $("card-tab-" + t).setAttribute("aria-selected", String(c.tab === t));
+      $("card-" + t).hidden = c.tab !== t;
+    });
+    if (c.tab === "runners") {
+      if (!c.asked) askFits(c);
+      renderFits(c);
+    }
+  }
+  function askFits(c) {
+    c.asked = true;
+    fetch("/api/explain/" + encodeURIComponent(c.id), { credentials: "same-origin" }).then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (d) { c.fits = d && Array.isArray(d.fits) ? d.fits : null; }, function () { c.fits = null; })
+      .then(function () { if (S.cur === c) showTab(); });
+  }
+  function renderFits(c) {
+    var pane = $("card-runners"), note = el("p", { cls: "note", text: "The runners as they are now." });
+    if (c.fits === undefined) { pane.replaceChildren(note, el("p", { cls: "note", text: "Asking the broker…" })); return; }
+    var rows = c.fits.map(function (f) {
+      return el("tr", { "data-runner": f.runner }, [
+        el("td", {}, [link(f.runner, function () { openRunner(c.broker, f.runner, true); }), " ", el("span", { cls: "chip", text: f.state })]),
+        el("td", { cls: f.fits ? "state-passed" : "state-failed", text: f.fits ? "fits" : "does not fit" }),
+        el("td", {}, (f.reasons || []).map(function (x) { return el("div", { text: x }); }))
+      ]);
+    });
+    var table = el("table", { cls: "fits" }, [
+      el("thead", {}, [el("tr", {}, ["Runner", "Verdict", "Why not"].map(function (h) { return el("th", { text: h }); }))]),
+      el("tbody", { id: "card-fits" }, rows)
+    ]);
+    pane.replaceChildren(note, rows.length ? el("div", { cls: "scroll" }, [table]) : el("p", { cls: "note", text: "The broker knows no runner." }));
+  }
+  function jobsOf(broker, name) {
+    var mine = S.data.jobs.filter(function (j) { return j.broker === broker && j.detail.summary.runner === name; });
+    var live = mine.filter(function (j) { var st = j.detail.summary.state; return FINAL.indexOf(st) < 0 && st !== "queued"; });
+    var done = mine.filter(function (j) { return FINAL.indexOf(j.detail.summary.state) >= 0; })
+      .sort(function (a, b) { return (b.detail.summary.finished_at || 0) - (a.detail.summary.finished_at || 0); }).slice(0, 5);
+    return live.concat(done);
+  }
+  function jobsCell(broker, name) {
+    var kids = [];
+    jobsOf(broker, name).forEach(function (j) {
+      var s = j.detail.summary;
+      kids.push(el("div", {}, [link(s.job, function () { openJob(j, true); }), " " + shown(s) + (s.profile ? " (" + s.profile + ")" : "")]));
+    });
+    return kids.length ? el("dd", { cls: "jobs" }, kids) : null;
+  }
+  function heldCell(r) {
+    var m = /^(.*) by (\S+)(.*)$/.exec(r.value), j = m && jobById(m[2]);
+    if (!j) return el("dd", { text: r.value });
+    return el("dd", {}, [m[1] + " by ", link(m[2], function () { openJob(j, true); }), m[3]]);
   }
   function cardOf(broker, name) {
     return (S.data.runner_cards || []).filter(function (c) { return c.broker === broker && c.runner === name; })[0] || null;
@@ -215,9 +330,11 @@
       dl.appendChild(el("dt", { text: "" }));
       dl.appendChild(el("dd", { text: "This snapshot carries no card for this runner." }));
     } else {
-      card.rows.forEach(function (r) {
+      var jobs = jobsCell(broker, name), rows = card.rows.filter(function (r) { return r.label !== "jobs"; });
+      rows.forEach(function (r, i) {
         dl.appendChild(el("dt", { text: r.label }));
-        dl.appendChild(el("dd", { cls: r.tone && r.tone !== "plain" ? "tone-" + r.tone : "", text: r.value }));
+        dl.appendChild(r.label === "tag held" ? heldCell(r) : el("dd", { cls: r.tone && r.tone !== "plain" ? "tone-" + r.tone : "", text: r.value }));
+        if (i === 0 && jobs) { dl.appendChild(el("dt", { text: "jobs" })); dl.appendChild(jobs); }
       });
     }
     $("node-card").hidden = false;
@@ -231,11 +348,17 @@
     $("node-card-title").textContent = m.broker;
     var f = [["Zone", m.zone], ["State", m.state === "online" ? "online" : "no connection"], ["Roles", m.roles.join(", ")], ["OS", m.os], ["Disk free", m.diskFreeMb == null ? null : gb(m.diskFreeMb)], ["Pool", m.pool ? poolText(m.pool) : null], ["Queue", m.queue + (m.queue === 1 ? " order" : " orders")],
       ["Orders in outbox", m.outbox == null ? null : String(m.outbox)]];
-    m.host.forEach(function (r) { f.push(["Runner " + r.name, "on the machine · " + r.state + " · " + capacity(r)]); });
-    m.container.forEach(function (r) { f.push(["Runner " + r.name, "container · " + r.state + " · " + capacity(r)]); });
     var dl = $("node-card-fields");
     dl.replaceChildren();
     f.forEach(function (p) { if (p[1] != null && p[1] !== "") { dl.appendChild(el("dt", { text: p[0] })); dl.appendChild(el("dd", { text: String(p[1]) })); } });
+    var runnerField = function (where) {
+      return function (r) {
+        dl.appendChild(el("dt", { text: "Runner" }));
+        dl.appendChild(el("dd", {}, [link(r.name, function () { openRunner(m.broker, r.name, true); }), " · " + where + " · " + r.state + " · " + capacity(r)]));
+      };
+    };
+    m.host.forEach(runnerField("on the machine"));
+    m.container.forEach(runnerField("container"));
     $("node-card").hidden = false;
   }
   function nodeSearch() {
@@ -308,7 +431,7 @@
   }
 
   function render() {
-    document.querySelectorAll(".tabs button").forEach(function (b) { b.setAttribute("aria-selected", String(b.dataset.tab === S.tab)); });
+    document.querySelectorAll(".tabs button[data-tab]").forEach(function (b) { b.setAttribute("aria-selected", String(b.dataset.tab === S.tab)); });
     document.querySelectorAll(".tab").forEach(function (t) { t.hidden = t.id !== "tab-" + S.tab; });
     var shownSort = S.sort.col || S.tab !== "history" ? S.sort : { col: "finished", dir: -1 };
     document.querySelectorAll("th[data-sort]").forEach(function (th) {
@@ -323,6 +446,7 @@
       var fresh = S.data.jobs.filter(function (j) { return j.detail.summary.job === S.open.detail.summary.job; })[0];
       if (fresh) fillCard(fresh);
     }
+    if (S.cur && S.cur.type === "runner" && S.tab !== "nodes") fillRunner(S.cur.broker, S.cur.name);
   }
 
   function saveState() {
@@ -362,7 +486,15 @@
       ["Cancelled by", d.cancelled_by], ["Secrets", (d.secrets || []).join(", ")]];
     var dl = $("card-fields");
     dl.replaceChildren();
-    f.forEach(function (p) { if (p[1] != null && p[1] !== "") { dl.appendChild(el("dt", { text: p[0] })); dl.appendChild(el("dd", { text: String(p[1]) })); } });
+    f.forEach(function (p) {
+      if (p[1] == null || p[1] === "") return;
+      dl.appendChild(el("dt", { text: p[0] }));
+      if (p[0] === "Runner" && s.runner && j.broker) {
+        dl.appendChild(el("dd", {}, [link(String(p[1]), function () { openRunner(j.broker, s.runner, true); })]));
+      } else {
+        dl.appendChild(el("dd", { text: String(p[1]) }));
+      }
+    });
     if ((j.needs || []).length) {
       dl.appendChild(el("dt", { cls: "needs-head", text: "Needs from a runner" }));
       dl.appendChild(el("dd", { cls: "needs-head", text: "" }));
@@ -447,7 +579,7 @@
     fetch("/api/log/" + encodeURIComponent(id), { credentials: "same-origin" }).then(function (r) { return r.ok ? r.text() : ""; })
       .then(function (t) { if (gen === S.logGen && S.open && S.open.detail.summary.job === id && t) { S.log = t; showLog(); S.stick = false; } }).catch(function () { return; });
   }
-  function closeCard() { $("card").hidden = true; $("node-card").hidden = true; S.node = null; S.nodeRunner = null; S.open = null; S.logGen += 1; }
+  function closeCard() { $("card").hidden = true; $("node-card").hidden = true; S.node = null; S.nodeRunner = null; S.open = null; S.logGen += 1; NAV = []; S.cur = null; }
 
   function askCancel(jobs) {
     if (!jobs.length) return;
@@ -537,10 +669,10 @@
       if (tab) { S.tab = tab; S.sel = -1; saveState(); render(); }
       return;
     }
-    if (e.key === "/") { e.preventDefault(); $("f-text").focus(); } else if (e.key === "j") { move(1); } else if (e.key === "k") { move(-1); } else if (e.key === "g") { pendingG = true; } else if (e.key === "?") { $("help-dialog").showModal(); } else if (e.key === "Enter" && S.rows && S.rows[S.sel]) { openCard(S.rows[S.sel].j); }
+    if (e.key === "/") { e.preventDefault(); $("f-text").focus(); } else if (e.key === "j") { move(1); } else if (e.key === "k") { move(-1); } else if (e.key === "g") { pendingG = true; } else if (e.key === "?") { $("help-dialog").showModal(); } else if (e.key === "Enter" && S.rows && S.rows[S.sel]) { openJob(S.rows[S.sel].j, false); }
   });
 
-  document.querySelectorAll(".tabs button").forEach(function (b) { b.addEventListener("click", function () { S.tab = b.dataset.tab; S.sel = -1; saveState(); render(); }); });
+  document.querySelectorAll(".tabs button[data-tab]").forEach(function (b) { b.addEventListener("click", function () { S.tab = b.dataset.tab; S.sel = -1; saveState(); render(); }); });
   document.querySelectorAll("th[data-sort]").forEach(function (th) {
     th.addEventListener("click", function () { var c = th.dataset.sort; S.sort = { col: c, dir: S.sort.col === c ? -S.sort.dir : 1 }; saveState(); render(); });
   });
@@ -550,6 +682,9 @@
   $("hp-size").addEventListener("change", function (e) { pageTo(0, Number(e.target.value) || 100); });
   $("card-close").addEventListener("click", closeCard);
   $("node-card-close").addEventListener("click", closeCard);
+  $("card-back").addEventListener("click", back);
+  $("node-card-back").addEventListener("click", back);
+  CARD_TABS.forEach(function (t) { $("card-tab-" + t).addEventListener("click", function () { setTab(t); }); });
   $("card-cancel").addEventListener("click", function () { if (S.open) askCancel([S.open]); });
   $("cancel-filtered").addEventListener("click", function () {
     var lists = ["running", "queued", "outbox"];

@@ -20,7 +20,7 @@ use lr_dashboard::{Dashboard, DashboardOptions, LOG_TAIL_BYTES};
 use lr_obs::Redactor;
 use lr_proto::{
     CancelTarget, CliReply, CliRequest, DashboardEvent, DashboardSnapshot, QueueEvent, ReadReply,
-    ReadRequest, StatusFilter,
+    ReadRequest, RunnerFit, StatusFilter,
 };
 use std::sync::Arc;
 use std::time::Duration;
@@ -164,6 +164,26 @@ pub async fn log_copy(
     Ok(masked_tail(&bytes, redactor))
 }
 
+/// The verdict of every runner on `job` from the first reachable broker that has the job;
+/// `None` when that broker gives none (an older broker, or this hub may not see the fields of
+/// the order).
+pub async fn fits_of(
+    client: &IpcClient,
+    job: &JobId,
+) -> Result<Option<Vec<RunnerFit>>, DataError> {
+    let brokers = known_brokers(client).await.map_err(unavailable)?;
+    for b in brokers.iter().filter(|b| b.available) {
+        let req = ReadRequest::Explain {
+            job: job.clone(),
+            client: None,
+        };
+        if let Ok(ReadReply::Explain { fits, .. }) = read(client, &b.name, req).await {
+            return Ok(fits);
+        }
+    }
+    Err(DataError::NotFound)
+}
+
 fn clean_absolute(path: &std::path::Path) -> bool {
     path.is_absolute()
         && path.components().all(|c| {
@@ -178,6 +198,7 @@ fn clean_absolute(path: &std::path::Path) -> bool {
 impl DataSource for HubSource {
     type Snapshot = DashboardSnapshot;
     type Event = DashboardEvent;
+    type Verdict = RunnerFit;
 
     async fn snapshot(&self) -> Result<DashboardSnapshot, DataError> {
         self.snapshot_page(HistoryWindow::default()).await
@@ -205,6 +226,13 @@ impl DataSource for HubSource {
         let copy = log_copy(&client, job, &cli_redactor(&self.layout)).await;
         client.close().await;
         copy
+    }
+
+    async fn explain(&self, job: &JobId) -> Result<Option<Vec<RunnerFit>>, DataError> {
+        let client = hub(&self.layout).await.map_err(unavailable)?;
+        let fits = fits_of(&client, job).await;
+        client.close().await;
+        fits
     }
 
     async fn cancel(&self, job: &JobId, request: CancelRequest) -> Result<(), DataError> {

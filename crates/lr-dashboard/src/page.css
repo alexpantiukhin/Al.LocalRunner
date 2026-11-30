@@ -53,6 +53,10 @@ tr.stale, .stale { opacity: 0.6; font-style: italic; }
 .card dt { color: var(--muted); }
 .card dt.needs-head { color: var(--fg); font-weight: 600; }
 .card dd { margin: 0; overflow-wrap: anywhere; }
+.card .bar:has(> .back[hidden]) { display: none; }
+.card .tabs { margin-bottom: 8px; }
+.card table.fits td { white-space: normal; vertical-align: top; }
+.lnk { background: none; border: 0; padding: 0; color: var(--accent); text-decoration: underline; cursor: pointer; }
 .steps { padding: 8px 12px; display: grid; gap: 4px; }
 .step { display: grid; grid-template-columns: 10em 1fr 7em; gap: 8px; align-items: center; width: 100%; text-align: left; background: none; }
 .step.chosen { background: var(--sel); border-color: var(--accent); }
