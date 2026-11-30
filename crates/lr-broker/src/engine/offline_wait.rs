@@ -30,12 +30,16 @@ impl Engine {
     }
 
     /// Gives back the orders that waited [`OFFLINE_WAIT_S`] for offline runners: the hub looks for
-    /// another broker and refuses the order when there is none. True when an order went back.
+    /// another broker and refuses the order when there is none. An order whose hub is away stays
+    /// queued, for the orphan policy to decide, and goes back once the hub returns. True when an
+    /// order went back.
     pub(crate) async fn expire_offline(&mut self, now: Timestamp) -> bool {
         let due: Vec<JobKey> = self
             .offline_since
             .iter()
-            .filter(|(_, since)| now >= since.plus_secs(OFFLINE_WAIT_S))
+            .filter(|(key, since)| {
+                now >= since.plus_secs(OFFLINE_WAIT_S) && self.hubs.contains_key(&key.client)
+            })
             .map(|(key, _)| key.clone())
             .collect();
         let mut gave = false;
