@@ -2,13 +2,13 @@
 //! as text or `--json`.
 
 use super::jobs::hub;
-use super::timefmt::{format_ms, format_time, now};
+use super::timefmt::{format_ms, now};
 use super::view::{is_plain_missing, missing_job_error, print_json, problem, reachable, read};
 use super::{ExplainArgs, RunnersArgs, StatsArgs};
 use crate::ipc_client::IpcClient;
 use crate::paths::Layout;
-use crate::runner_rows::runner_rows;
 use crate::render::{Card, Cell, Out, Table, Tone};
+use crate::runner_rows::runner_rows;
 use lr_core::JobId;
 use lr_proto::{
     CardTone, PoolInfo, ReadReply, ReadRequest, RunnerInfo, RunnerKind, RunnerLiveness, SpreadView,

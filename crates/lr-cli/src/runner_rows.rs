@@ -18,7 +18,11 @@ pub struct RunnerJob {
 }
 
 fn listed(items: &BTreeSet<String>) -> String {
-    items.iter().map(String::as_str).collect::<Vec<_>>().join(", ")
+    items
+        .iter()
+        .map(String::as_str)
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 
 fn gb(mb: u64) -> u64 {
@@ -40,7 +44,10 @@ fn service_rows(r: &RunnerInfo) -> Vec<CardRow> {
         seen.insert(name.clone());
         let live = r.services.iter().find(|s| &s.name == name);
         let (word, tone) = match live {
-            Some(s) => (format!("{:?}", s.state).to_lowercase(), service_tone(s.state)),
+            Some(s) => (
+                format!("{:?}", s.state).to_lowercase(),
+                service_tone(s.state),
+            ),
             None => match status {
                 WireServiceStatus::Available => ("available".to_string(), CardTone::Ok),
                 WireServiceStatus::Unavailable => ("unavailable".to_string(), CardTone::Warn),
@@ -62,7 +69,11 @@ fn service_rows(r: &RunnerInfo) -> Vec<CardRow> {
         .into_iter()
         .enumerate()
         .map(|(i, (name, word, tone))| {
-            CardRow::new(if i == 0 { "services" } else { "" }, format!("{name}: {word}"), tone)
+            CardRow::new(
+                if i == 0 { "services" } else { "" },
+                format!("{name}: {word}"),
+                tone,
+            )
         })
         .collect()
 }
@@ -135,8 +146,16 @@ pub fn runner_rows(r: &RunnerInfo, jobs: &[RunnerJob]) -> Vec<CardRow> {
     add("os", c.os.clone().unwrap_or_default(), CardTone::Plain);
     match c.version.as_deref() {
         Some(v) if v == mine => add("version", v.to_string(), CardTone::Plain),
-        Some(v) => add("version", format!("{v} (this binary: {mine})"), CardTone::Warn),
-        None => add("version", format!("unknown (this binary: {mine})"), CardTone::Warn),
+        Some(v) => add(
+            "version",
+            format!("{v} (this binary: {mine})"),
+            CardTone::Warn,
+        ),
+        None => add(
+            "version",
+            format!("unknown (this binary: {mine})"),
+            CardTone::Warn,
+        ),
     }
     if version_behind(c.version.as_deref(), mine) {
         add("", behind_text(c.version.as_deref(), mine), CardTone::Warn);
@@ -175,7 +194,11 @@ pub fn runner_rows(r: &RunnerInfo, jobs: &[RunnerJob]) -> Vec<CardRow> {
             format!(" by {}", t.job)
         };
         let kind = if t.exclusive { " (exclusive)" } else { "" };
-        add("tag held", format!("{}{holder}{kind}", t.tag), CardTone::Plain);
+        add(
+            "tag held",
+            format!("{}{holder}{kind}", t.tag),
+            CardTone::Plain,
+        );
     }
     if !c.programs.is_empty() {
         add(
@@ -188,7 +211,11 @@ pub fn runner_rows(r: &RunnerInfo, jobs: &[RunnerJob]) -> Vec<CardRow> {
         );
     }
     if !c.programs_missing.is_empty() {
-        add("", missing_programs_text(&c.programs_missing), CardTone::Warn);
+        add(
+            "",
+            missing_programs_text(&c.programs_missing),
+            CardTone::Warn,
+        );
     }
     for row in service_rows(r) {
         add(&row.label, row.value, row.tone);

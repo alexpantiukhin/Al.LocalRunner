@@ -119,7 +119,10 @@ fn min_rows_appear_only_when_set() {
     let rows = runner_rows(&r, &[]);
     assert!(row(&rows, "min_mem_mb").value.starts_with("1024"));
     let disk = &row(&rows, "min_free_disk_mb").value;
-    assert!(disk.starts_with("2048") && disk.contains("180 GB free now"), "{disk}");
+    assert!(
+        disk.starts_with("2048") && disk.contains("180 GB free now"),
+        "{disk}"
+    );
 }
 
 #[test]
@@ -127,7 +130,10 @@ fn programs_row_says_only_declared_programs_are_listed() {
     let rows = runner_rows(&runner(), &[]);
     let programs = &row(&rows, "programs").value;
     assert!(programs.starts_with("cargo, git"), "{programs}");
-    assert!(programs.contains("only the programs declared"), "{programs}");
+    assert!(
+        programs.contains("only the programs declared"),
+        "{programs}"
+    );
 }
 
 #[test]
