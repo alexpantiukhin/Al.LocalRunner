@@ -101,10 +101,7 @@ async fn read_api_hides_others_orders_per_visibility() {
     assert_eq!(run.summary.label, None);
     assert_eq!(run.summary.profile, None);
     assert_eq!(run.summary.source, None);
-    assert_eq!(
-        (&run.summary.note, &run.summary.cwd),
-        (&None, &None)
-    );
+    assert_eq!((&run.summary.note, &run.summary.cwd), (&None, &None));
     assert!(run.steps.is_empty() && run.last_lines.is_empty());
     assert_eq!(s.queue[0].wait_reason, None);
     let hist = history(
@@ -118,10 +115,7 @@ async fn read_api_hides_others_orders_per_visibility() {
     let ReadReply::Job(d) = bob.read(show("j1")).await else {
         panic!("summary shows the run")
     };
-    assert_eq!(
-        (d.note.as_ref(), d.cwd.as_ref()),
-        (None, None)
-    );
+    assert_eq!((d.note.as_ref(), d.cwd.as_ref()), (None, None));
     assert_eq!(d.os_user, None);
     assert!(d.steps.is_empty());
     assert!(matches!(
