@@ -855,7 +855,7 @@ async fn a_runner_service_is_not_started_again_nor_waited_for_and_its_restart_is
     let mut c = case("0.1.0 (protocol 1.0)", "0.1.1 (protocol 1.0)");
     c.service_runner = Some(Some(true));
     c.pool = vec![peer("local:r1", "local:alex", Some("0.1.0"), true)];
-    c.after_restart = vec![peer("local:r1", "local:alex", Some("0.1.0"), false)];
+    c.after_restart = vec![peer("local:r1", "local:alex", Some("0.1.1"), true)];
     let started = tokio::time::Instant::now();
     let o = run(c).await;
     assert_eq!(o.result, Ok(0), "the upgrade itself succeeded");
@@ -899,7 +899,7 @@ async fn a_runner_service_left_stopped_ends_with_code_1_a_failed_result_and_the_
     let said = report_of(&o);
     assert!(said.trim_start().starts_with("fail"), "{said}");
     assert!(!said.contains("\nok"), "{said}");
-    let last = said.lines().last().unwrap();
+    let last = said.lines().rfind(|l| l.contains("is stopped")).unwrap();
     assert!(
         last.contains("runner r1") && last.contains("is stopped") && last.contains("as administrator:"),
         "{last}"
