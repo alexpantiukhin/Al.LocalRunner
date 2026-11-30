@@ -1,0 +1,251 @@
+use crate::commands::read_cmd::{
+    behind_text, kind_text, liveness_text, missing_programs_text, version_behind,
+};
+use crate::commands::timefmt::format_time;
+use lr_core::JobId;
+use lr_proto::{CardRow, CardTone, RunnerInfo, ServiceState, WireServiceStatus};
+use std::collections::BTreeSet;
+
+/// A job on a runner, for the `jobs` row of its card.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RunnerJob {
+    /// The job.
+    pub job: JobId,
+    /// Its state word.
+    pub state: String,
+    /// Its profile.
+    pub profile: String,
+}
+
+fn listed(items: &BTreeSet<String>) -> String {
+    items.iter().map(String::as_str).collect::<Vec<_>>().join(", ")
+}
+
+fn gb(mb: u64) -> u64 {
+    (mb + 512) / 1024
+}
+
+fn live_tone(r: &RunnerInfo) -> CardTone {
+    match (r.liveness, r.online) {
+        (Some(lr_proto::RunnerLiveness::Stale), _) => CardTone::Warn,
+        (Some(lr_proto::RunnerLiveness::Online), _) | (None, true) => CardTone::Ok,
+        _ => CardTone::Bad,
+    }
+}
+
+fn service_rows(r: &RunnerInfo) -> Vec<CardRow> {
+    let mut seen = BTreeSet::new();
+    let mut words: Vec<(String, String, CardTone)> = Vec::new();
+    for (name, status) in &r.caps.services {
+        seen.insert(name.clone());
+        let live = r.services.iter().find(|s| &s.name == name);
+        let (word, tone) = match live {
+            Some(s) => (format!("{:?}", s.state).to_lowercase(), service_tone(s.state)),
+            None => match status {
+                WireServiceStatus::Available => ("available".to_string(), CardTone::Ok),
+                WireServiceStatus::Unavailable => ("unavailable".to_string(), CardTone::Warn),
+                WireServiceStatus::Unknown => ("unknown".to_string(), CardTone::Warn),
+            },
+        };
+        words.push((name.clone(), word, tone));
+    }
+    for s in &r.services {
+        if !seen.contains(&s.name) {
+            words.push((
+                s.name.clone(),
+                format!("{:?}", s.state).to_lowercase(),
+                service_tone(s.state),
+            ));
+        }
+    }
+    words
+        .into_iter()
+        .enumerate()
+        .map(|(i, (name, word, tone))| {
+            CardRow::new(if i == 0 { "services" } else { "" }, format!("{name}: {word}"), tone)
+        })
+        .collect()
+}
+
+fn service_tone(state: ServiceState) -> CardTone {
+    match state {
+        ServiceState::Failed => CardTone::Warn,
+        _ => CardTone::Plain,
+    }
+}
+
+fn enforcement_text(r: &RunnerInfo) -> String {
+    let c = &r.caps;
+    let older = if c.enforce_limit {
+        ""
+    } else {
+        match c.enforcement.as_deref() {
+            Some("watcher") => " (limit mode not supported: runs as warn; no systemd here, so the memory of a job is not limited; in a container the total limit is set by Docker: mem_limit, cpus)",
+            _ => " (limit mode not supported: runs as warn; an earlier version, or the runner has not reported it yet)",
+        }
+    };
+    format!("{}{older}", c.enforcement.as_deref().unwrap_or("unknown"))
+}
+
+/// Everything known about one runner as rows, in the order of the card: the CLI prints them and
+/// the dashboard shows the same rows. A row with an empty value is left out; `jobs` are the
+/// jobs on the runner.
+pub fn runner_rows(r: &RunnerInfo, jobs: &[RunnerJob]) -> Vec<CardRow> {
+    let c = &r.caps;
+    let mine = env!("CARGO_PKG_VERSION");
+    let mut rows: Vec<CardRow> = Vec::new();
+    let mut add = |label: &str, value: String, tone: CardTone| {
+        if !value.is_empty() {
+            rows.push(CardRow::new(label, value, tone));
+        }
+    };
+    add("name", r.name.clone(), CardTone::Plain);
+    add(
+        "jobs",
+        jobs.iter()
+            .map(|j| format!("{} {} ({})", j.job, j.state, j.profile))
+            .collect::<Vec<_>>()
+            .join(", "),
+        CardTone::Plain,
+    );
+    add(
+        "machine",
+        c.machine.as_ref().map(|m| m.0.clone()).unwrap_or_default(),
+        CardTone::Plain,
+    );
+    let mut state = liveness_text(r);
+    if let (Some(busy), Some(can)) = (r.busy, r.can_start_now) {
+        state = format!(
+            "{state}, {}; can start a job now: {}",
+            if busy { "busy" } else { "idle" },
+            if can { "yes" } else { "no" }
+        );
+    }
+    add("state", state, live_tone(r));
+    add(
+        "kind",
+        kind_text(r).unwrap_or_default().to_string(),
+        CardTone::Plain,
+    );
+    add(
+        "zone",
+        r.zone.map(|z| z.as_str().to_string()).unwrap_or_default(),
+        CardTone::Plain,
+    );
+    add("os", c.os.clone().unwrap_or_default(), CardTone::Plain);
+    match c.version.as_deref() {
+        Some(v) if v == mine => add("version", v.to_string(), CardTone::Plain),
+        Some(v) => add("version", format!("{v} (this binary: {mine})"), CardTone::Warn),
+        None => add("version", format!("unknown (this binary: {mine})"), CardTone::Warn),
+    }
+    if version_behind(c.version.as_deref(), mine) {
+        add("", behind_text(c.version.as_deref(), mine), CardTone::Warn);
+    }
+    add(
+        "last seen",
+        r.last_seen.map_or("-".into(), format_time),
+        CardTone::Plain,
+    );
+    add("platforms", listed(&c.platforms), CardTone::Plain);
+    add(
+        "mem_mb",
+        format!(
+            "{} ({} GB), free in the pool {}",
+            c.mem_mb,
+            gb(c.mem_mb),
+            r.free_mem_mb
+        ),
+        CardTone::Plain,
+    );
+    add(
+        "cpu",
+        format!("{}, free in the pool {}", c.cpu, r.free_cpu),
+        CardTone::Plain,
+    );
+    add(
+        "disk",
+        format!("{} MB free ({} GB)", c.disk_mb, gb(c.disk_mb)),
+        CardTone::Plain,
+    );
+    add("tags", listed(&c.tags), CardTone::Plain);
+    for t in &r.held_tags {
+        let holder = if t.job.0.is_empty() {
+            String::new()
+        } else {
+            format!(" by {}", t.job)
+        };
+        let kind = if t.exclusive { " (exclusive)" } else { "" };
+        add("tag held", format!("{}{holder}{kind}", t.tag), CardTone::Plain);
+    }
+    if !c.programs.is_empty() {
+        add(
+            "programs",
+            format!(
+                "{} (only the programs declared in [programs] are listed)",
+                listed(&c.programs)
+            ),
+            CardTone::Plain,
+        );
+    }
+    if !c.programs_missing.is_empty() {
+        add("", missing_programs_text(&c.programs_missing), CardTone::Warn);
+    }
+    for row in service_rows(r) {
+        add(&row.label, row.value, row.tone);
+    }
+    add(
+        "max_job_timeout_s",
+        match c.max_job_timeout_s {
+            Some(s) => format!("{s} (orders above it are refused)"),
+            None => "no limit".into(),
+        },
+        CardTone::Plain,
+    );
+    add(
+        "min_mem_mb",
+        c.accept_min_mem_mb
+            .map(|m| format!("{m} (orders needing less are refused)"))
+            .unwrap_or_default(),
+        CardTone::Plain,
+    );
+    add(
+        "min_free_disk_mb",
+        c.accept_min_free_disk_mb
+            .map(|m| format!("{m} ({} GB free now)", gb(c.disk_mb)))
+            .unwrap_or_default(),
+        CardTone::Plain,
+    );
+    add("commands", listed(&c.commands), CardTone::Plain);
+    add(
+        "secrets",
+        c.secrets
+            .iter()
+            .map(|(n, s)| {
+                format!(
+                    "{n}: {}, {}",
+                    s.source,
+                    if s.set { "set" } else { "not set" }
+                )
+            })
+            .collect::<Vec<_>>()
+            .join("; "),
+        CardTone::Plain,
+    );
+    add(
+        "job_env",
+        if c.job_env.is_empty() {
+            String::new()
+        } else {
+            format!("{} (names only)", listed(&c.job_env))
+        },
+        CardTone::Plain,
+    );
+    add("enforcement", enforcement_text(r), CardTone::Plain);
+    if let (Some(used), Some(max)) = (c.cache_used_mb, c.cache_max_mb) {
+        add("cache", format!("{used}/{max} MB"), CardTone::Plain);
+    }
+    for u in &r.unmet {
+        add("unmet", u.clone(), CardTone::Bad);
+    }
+    rows
+}

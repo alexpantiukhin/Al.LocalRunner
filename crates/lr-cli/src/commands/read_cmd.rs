@@ -7,10 +7,11 @@ use super::view::{is_plain_missing, missing_job_error, print_json, problem, reac
 use super::{ExplainArgs, RunnersArgs, StatsArgs};
 use crate::ipc_client::IpcClient;
 use crate::paths::Layout;
+use crate::runner_rows::runner_rows;
 use crate::render::{Card, Cell, Out, Table, Tone};
 use lr_core::JobId;
 use lr_proto::{
-    PoolInfo, ReadReply, ReadRequest, RunnerInfo, RunnerKind, RunnerLiveness, SpreadView,
+    CardTone, PoolInfo, ReadReply, ReadRequest, RunnerInfo, RunnerKind, RunnerLiveness, SpreadView,
     StatsFilter, StatsView, WaitDetail,
 };
 use serde_json::json;
@@ -365,7 +366,7 @@ pub fn behind_text(runner: Option<&str>, current: &str) -> String {
     )
 }
 
-fn liveness_text(r: &RunnerInfo) -> String {
+pub(crate) fn liveness_text(r: &RunnerInfo) -> String {
     match (r.liveness, r.online) {
         (Some(RunnerLiveness::Stale), _) => match r.silent_for_s {
             Some(s) => format!("stale (silent {s} s)"),
@@ -376,7 +377,7 @@ fn liveness_text(r: &RunnerInfo) -> String {
     }
 }
 
-fn kind_text(r: &RunnerInfo) -> Option<&'static str> {
+pub(crate) fn kind_text(r: &RunnerInfo) -> Option<&'static str> {
     match r.kind {
         Some(RunnerKind::Local) => Some("local"),
         Some(RunnerKind::Joined) => Some("joined"),
@@ -467,76 +468,16 @@ pub fn runner_table(runners: &[&RunnerInfo], wide: bool) -> Table {
 
 /// Everything known about one runner, a label and a value per line.
 pub fn runner_card(r: &RunnerInfo) -> Card {
-    let c = &r.caps;
-    let mine = env!("CARGO_PKG_VERSION");
     let mut card = Card::new();
-    card.row("name", r.name.clone());
-    card.row("state", state_cell(r));
-    if let Some(kind) = kind_text(r) {
-        card.row("kind", kind);
-    }
-    card.row("last seen", r.last_seen.map_or("-".into(), format_time));
-    card.row("platforms", listed(c.platforms.iter()));
-    let version = match c.version.as_deref() {
-        Some(v) if v == mine => Cell::plain(v),
-        Some(v) => Cell::warn(format!("{v} (this binary: {mine})")),
-        None => Cell::warn(format!("unknown (this binary: {mine})")),
-    };
-    card.row("version", version);
-    if version_behind(c.version.as_deref(), mine) {
-        card.row("", Cell::warn(behind_text(c.version.as_deref(), mine)));
-    }
-    card.row(
-        "memory",
-        format!("{} MB, free in the pool {} MB", c.mem_mb, r.free_mem_mb),
-    );
-    card.row("cpu", format!("{}, free in the pool {}", c.cpu, r.free_cpu));
-    card.row("disk", format!("{} GB free", c.disk_mb / 1024));
-    card.row("tags", listed(c.tags.iter()));
-    card.row("programs", listed(c.programs.iter()));
-    if !c.programs_missing.is_empty() {
-        card.row("", Cell::warn(missing_programs_text(&c.programs_missing)));
-    }
-    if let (Some(busy), Some(can)) = (r.busy, r.can_start_now) {
-        card.row(
-            "ready",
-            format!(
-                "{}; can start a job now: {}",
-                if busy { "busy" } else { "idle" },
-                if can { "yes" } else { "no" }
-            ),
-        );
-    }
-    let older = if c.enforce_limit {
-        ""
-    } else {
-        match c.enforcement.as_deref() {
-            Some("watcher") => " (limit mode not supported: runs as warn; no systemd here, so the memory of a job is not limited; in a container the total limit is set by Docker: mem_limit, cpus)",
-            _ => " (limit mode not supported: runs as warn; an earlier version, or the runner has not reported it yet)",
-        }
-    };
-    card.row(
-        "enforcement",
-        format!("{}{older}", c.enforcement.as_deref().unwrap_or("unknown")),
-    );
-    for t in &r.held_tags {
-        let kind = if t.exclusive { ", exclusive" } else { "" };
-        let holder = if t.job.0.is_empty() {
-            String::new()
-        } else {
-            format!(" by {}", t.job)
+    for row in runner_rows(r, &[]) {
+        let tone = match row.tone {
+            CardTone::Plain => Tone::Plain,
+            CardTone::Ok => Tone::Ok,
+            CardTone::Warn => Tone::Warn,
+            CardTone::Bad => Tone::Bad,
+            CardTone::Dim => Tone::Dim,
         };
-        card.row("tag", format!("{} held{holder}{kind}", t.tag));
-    }
-    for s in &r.services {
-        let state = format!("{:?}", s.state).to_lowercase();
-        card.row("service", format!("{}: {state}", s.name));
-    }
-    if let (Some(used), Some(max)) = (c.cache_used_mb, c.cache_max_mb) {
-        card.row("cache", format!("{used}/{max} MB"));
-    }
-    for u in &r.unmet {
-        card.row("unmet", Cell::bad(u.clone()));
+        card.row(&row.label, Cell::new(row.value, tone));
     }
     card
 }

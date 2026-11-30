@@ -4,6 +4,7 @@
 mod api;
 mod auth;
 mod caps;
+mod card_rows;
 mod common;
 mod dashboard;
 mod frame;
@@ -18,6 +19,7 @@ mod version;
 
 pub use api::*;
 pub use auth::{AuthFromBroker, AuthToBroker};
+pub use card_rows::{CardRow, CardTone};
 pub use caps::{RunnerEnvironment, WireCapabilities, WireLoad, WireSecret, WireServiceStatus};
 pub use common::*;
 pub use dashboard::*;

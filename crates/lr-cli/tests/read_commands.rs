@@ -685,7 +685,7 @@ fn stats_and_runners_print_per_broker() {
     assert!(
         has_words(
             &text,
-            &["memory", "4096", "MB,", "free", "in", "the", "pool", "1024", "MB"]
+            &["mem_mb", "4096", "(4", "GB),", "free", "in", "the", "pool", "1024"]
         ),
         "{text}"
     );
@@ -1406,11 +1406,11 @@ fn a_held_tag_whose_job_is_hidden_names_no_holder() {
     ];
     let text = runner_card(&r).lines(&Out::plain()).join("\n");
     assert!(
-        has_words(&text, &["tag", "gradle", "held,", "exclusive"]),
+        has_words(&text, &["tag", "held", "gradle", "(exclusive)"]),
         "{text}"
     );
     assert!(
-        has_words(&text, &["tag", "db", "held", "by", "j7"]),
+        has_words(&text, &["tag", "held", "db", "by", "j7"]),
         "{text}"
     );
     assert!(!text.contains("held by ,"), "{text}");
