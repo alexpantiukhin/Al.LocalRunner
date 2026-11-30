@@ -1,5 +1,13 @@
-**Added:** the dashboard has a **Nodes** tab: a map of machines (a machine is a broker) with their runners and zones. The broker of zone `local` is in the centre, the further the zone the further from it; each machine card shows its state, OS, free disk and the free share of its pool, and its runners stand in two columns, "on the machine" and "in a container", with a state dot, `working` or `idle` and capacity. Tiles above the map count runners, machines, free cores, memory and disk, working runners and waiting orders. A click opens a side card, `g n` opens the tab.
+**Added:** the runner card shows everything the broker matches on, the same in `localrunner runners <name>` and in the Nodes graph of the dashboard: capacity and free resources, tags, programs found and not found (with a note that only declared programs are listed), services with their state, the timeout ceiling, `min_mem_mb` and `min_free_disk_mb`, commands, secrets (source and whether they give a value, never a value) and `job_env` names.
 
-**Added:** a runner reports where it runs (`environment`: `host` or `container`) and the OS it runs on (`os`) in its capabilities. Both fields are optional: runners of an earlier version do not send them, and the broker passes them through without changing how orders are routed.
+**Added:** the job card lists what the order needs from a runner (memory, CPU, disk, timeout, programs, tags and exclusive tags, services, caches, commands, allowed zones, arguments) and has a Runners tab: for every runner, fits or does not fit, and why. Cards link to each other and have a back arrow. `localrunner profile check` judges a profile against the runners of every broker the hub knows, with the same wording.
 
-**Changed:** the `status-runner` skill, both READMEs and the architecture documents describe the Nodes tab.
+**Added:** an order waits at most an hour for runners that are all offline; then the broker gives it back with `rejected_runner_offline`, and the hub moves it to another broker or refuses it. `localrunner wait` prints `moved:` or `returned:` instead of `finished: cancelled` for such an order.
+
+**Added:** a runner offline for more than 7 days is left out of `runners`, `status` and the dashboard and counted instead; `runners --all` and a checkbox on the dashboard show it. The Nodes graph shows tags and the queue.
+
+**Added:** `upgrade` starts the OS services of the runners again after the binary is replaced, and `runner remove` accepts the `local:` prefix.
+
+**Changed:** the Runners and Brokers tabs of the dashboard are gone, the Nodes graph replaces them. The `branch` field of an order is removed (`--arg ref=` replaces it); the broker database moves to schema 7. An error in one profile breaks only that profile. The plugin is at 0.18.0.
+
+**Fixed:** a stored runner keeps `min_free_disk_mb` across a restart of the broker.

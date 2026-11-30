@@ -16,7 +16,7 @@ services:
     # The broker runs the image al-localrunner:<version> with an explicit tag (never latest).
     # `build` makes it from the repository: its context is the repository root (`..` from
     # install/). With the published image and no repository, remove `build`; the image is pulled.
-    image: al-localrunner:0.16.0
+    image: al-localrunner:0.18.0
     build:
       context: ..
       dockerfile: install/Dockerfile
