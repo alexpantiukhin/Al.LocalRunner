@@ -31,6 +31,13 @@ function graphTags(tags, shown) {
   return cut.join(", ") + (more > 0 ? " +" + more : "");
 }
 
+function graphSecrets(map) {
+  return Object.keys(map || {}).sort().map(function (name) {
+    var s = map[name] || {};
+    return name + " (" + (s.source || "?") + ", " + (s.set ? "set" : "not set") + ")";
+  });
+}
+
 function graphRunner(r, reachable) {
   var caps = r.caps || {};
   var platforms = (caps.platforms || []).join("/");
@@ -42,6 +49,8 @@ function graphRunner(r, reachable) {
     version: caps.version || null,
     tags: (caps.tags || []).slice().sort(),
     tagsText: graphTags((caps.tags || []).slice().sort(), GRAPH_TAGS_SHOWN),
+    secrets: graphSecrets(caps.secrets),
+    jobEnv: (caps.job_env || []).slice().sort(),
     maxJobTimeoutS: typeof caps.max_job_timeout_s === "number" ? caps.max_job_timeout_s : null,
     lastSeen: r.last_seen || null,
     cpu: typeof caps.cpu === "number" ? caps.cpu : null,

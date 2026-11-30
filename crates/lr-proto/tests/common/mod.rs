@@ -75,6 +75,8 @@ pub fn caps() -> WireCapabilities {
     WireCapabilities {
         environment: None,
         os: None,
+        secrets: Default::default(),
+        job_env: Default::default(),
         platforms: ["linux".to_string(), "android".to_string()].into(),
         mem_mb: 16384,
         cpu: 8,

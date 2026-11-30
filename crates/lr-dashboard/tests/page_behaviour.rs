@@ -999,6 +999,11 @@ fn a_click_on_a_runner_opens_the_card_of_the_runner_not_of_the_machine() {
     let mut v: Value = serde_json::from_str(&nodes_snapshot()).unwrap();
     v["runners"][0]["runners"][1]["caps"]["version"] = "0.15.0".into();
     v["runners"][0]["runners"][1]["caps"]["tags"] = serde_json::json!(["gradle"]);
+    v["runners"][0]["runners"][1]["caps"]["secrets"] = serde_json::json!({
+        "registry": {"source": "env", "set": false},
+        "signing": {"source": "file", "set": true}
+    });
+    v["runners"][0]["runners"][1]["caps"]["job_env"] = serde_json::json!(["ANDROID_HOME", "JAVA_HOME"]);
     let scenario = format!(
         r##"{WALK}
   location.hash = "#tab=nodes";
@@ -1027,6 +1032,10 @@ fn a_click_on_a_runner_opens_the_card_of_the_runner_not_of_the_machine() {
         "0.15.0",
         "Tags",
         "gradle",
+        "Secrets",
+        "registry (env, not set), signing (file, set)",
+        "Job env",
+        "ANDROID_HOME, JAVA_HOME",
         "Capacity",
     ] {
         assert!(fields.contains(want), "{want} in {fields}");

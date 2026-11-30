@@ -1003,6 +1003,8 @@ fn the_runners_of_this_installation_are_not_part_of_the_pool() {
         let caps = lr_proto::WireCapabilities {
             environment: None,
             os: None,
+            secrets: Default::default(),
+            job_env: Default::default(),
             platforms: Default::default(),
             mem_mb: 0,
             cpu: 0,

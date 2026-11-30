@@ -15,6 +15,16 @@ pub enum WireServiceStatus {
     Unknown,
 }
 
+/// A secret a runner declares in `[secret.NAME]`, without its value.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WireSecret {
+    /// Where the value comes from: `env`, `file` or `keychain`.
+    pub source: String,
+    /// Whether the source gives a value now: the variable is set in the runner process, the file
+    /// exists. A `keychain` source is never set: this build does not read it.
+    pub set: bool,
+}
+
 /// Real load of the machine of a runner, sent with each heartbeat (issue 35, item 4). It covers
 /// the whole machine, jobs of localrunner included; the broker takes its own reservations out.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -122,6 +132,14 @@ pub struct WireCapabilities {
     /// from runners of an earlier minor version.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub os: Option<String>,
+    /// Secrets of `[secret.*]` by name, with their source and whether it gives a value; never
+    /// a value. Absent from runners of an earlier minor version.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub secrets: BTreeMap<String, WireSecret>,
+    /// Names of the variables of `[job_env]` and of its `inherit` list, never a value; absent
+    /// from runners of an earlier minor version.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub job_env: BTreeSet<String>,
 }
 
 impl From<&Capabilities> for WireCapabilities {
@@ -158,6 +176,8 @@ impl From<&Capabilities> for WireCapabilities {
             programs_missing: BTreeSet::new(),
             environment: None,
             os: None,
+            secrets: BTreeMap::new(),
+            job_env: BTreeSet::new(),
         }
     }
 }

@@ -363,6 +363,25 @@ fn a_runner_shows_its_tags_cut_after_four_with_the_rest_counted() {
 }
 
 #[test]
+fn a_runner_lists_its_secrets_by_name_with_their_source_and_state_and_its_job_env_names() {
+    let v = run(
+        "secrets",
+        r#"var r1 = runner("a");
+        r1.caps.secrets = { signing: { source: "file", set: true }, registry: { source: "env", set: false } };
+        r1.caps.job_env = ["JAVA_HOME", "ANDROID_HOME"];
+        var old = runner("b");
+        var g = buildGraph(data([{ name: "home", zone: "local", runners: [r1, old] }]));
+        var h = g.machines[0].host;
+        console.log(JSON.stringify({ secrets: h[0].secrets, env: h[0].jobEnv, oldSecrets: h[1].secrets, oldEnv: h[1].jobEnv }));"#,
+    );
+    assert_eq!(
+        v,
+        serde_json::json!({"secrets": ["registry (env, not set)", "signing (file, set)"], "env": ["ANDROID_HOME", "JAVA_HOME"], "oldSecrets": [], "oldEnv": []}),
+        "{v}"
+    );
+}
+
+#[test]
 fn a_broker_counts_the_orders_queued_on_it() {
     let v = run(
         "queue",

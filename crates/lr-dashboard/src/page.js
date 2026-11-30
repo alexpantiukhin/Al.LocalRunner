@@ -229,7 +229,7 @@
   function fillRunner(m, r, where) {
     $("node-card-title").textContent = r.name;
     var f = [["Machine", m.broker], ["Where", where], ["State", r.state], ["OS", r.os], ["Capacity", capacity(r)], ["Version", r.version], ["Last seen", r.lastSeen ? when(r.lastSeen) : null],
-      ["Tags", r.tags.join(", ")], ["Timeout ceiling", r.maxJobTimeoutS ? dur(r.maxJobTimeoutS * 1000) : null], ["Zone for clients", r.zone], ["Kind", r.kind]];
+      ["Tags", r.tags.join(", ")], ["Secrets", r.secrets.join(", ")], ["Job env", r.jobEnv.join(", ")], ["Timeout ceiling", r.maxJobTimeoutS ? dur(r.maxJobTimeoutS * 1000) : null], ["Zone for clients", r.zone], ["Kind", r.kind]];
     var dl = $("node-card-fields");
     dl.replaceChildren();
     f.forEach(function (p) { if (p[1] != null && p[1] !== "") { dl.appendChild(el("dt", { text: p[0] })); dl.appendChild(el("dd", { text: String(p[1]) })); } });

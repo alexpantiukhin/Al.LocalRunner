@@ -165,6 +165,7 @@ impl RunnerConfig {
                 "[job_env] inherit: {name} is a [secret.{name}] of this runner; secrets are never inherited from the process environment"
             )));
         }
+        settings.secrets = crate::secrets::ConfigSecrets::new(secrets.clone()).states();
         Ok(RunnerConfig {
             settings,
             allow_elevated: extra.allow_elevated,

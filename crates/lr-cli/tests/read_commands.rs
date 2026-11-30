@@ -638,6 +638,8 @@ fn stats_and_runners_print_per_broker() {
         caps: WireCapabilities {
             environment: None,
             os: None,
+            secrets: Default::default(),
+            job_env: Default::default(),
             platforms: BTreeSet::from(["linux".to_string()]),
             mem_mb: 4096,
             cpu: 4,
@@ -925,6 +927,8 @@ fn runner_info(name: &str, liveness: RunnerLiveness, silent: u64) -> RunnerInfo 
         caps: WireCapabilities {
             environment: None,
             os: None,
+            secrets: Default::default(),
+            job_env: Default::default(),
             platforms: BTreeSet::new(),
             mem_mb: 4096,
             cpu: 4,

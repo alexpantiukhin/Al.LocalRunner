@@ -3,7 +3,7 @@ use crate::hooks_config::{
 };
 use crate::service_config::{services, RawService, ServiceSpec};
 use lr_abstractions::Enforce;
-use lr_proto::{RunnerEnvironment, WireCapabilities, WireServiceStatus};
+use lr_proto::{RunnerEnvironment, WireCapabilities, WireSecret, WireServiceStatus};
 use serde::Deserialize;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
@@ -143,6 +143,8 @@ pub struct RunnerSettings {
     pub environment: Option<RunnerEnvironment>,
     /// The operating system the runner runs on, by name; set by the assembly.
     pub os: Option<String>,
+    /// `[secret.*]` by name with their source and whether it gives a value; set by the assembly.
+    pub secrets: BTreeMap<String, WireSecret>,
 }
 
 /// Why `runner.toml` was refused.
@@ -269,6 +271,7 @@ impl RunnerSettings {
             programs_missing: BTreeSet::new(),
             environment: None,
             os: None,
+            secrets: BTreeMap::new(),
         }
     }
 
@@ -417,6 +420,13 @@ impl RunnerSettings {
             version: self.version.clone(),
             enforce_limit: self.enforcement.as_deref() == Some("os"),
             programs_missing: self.programs_missing.clone(),
+            secrets: self.secrets.clone(),
+            job_env: self
+                .job_env
+                .keys()
+                .chain(self.job_env_inherit.iter())
+                .cloned()
+                .collect(),
         }
     }
 }
