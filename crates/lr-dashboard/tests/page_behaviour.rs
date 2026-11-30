@@ -1248,3 +1248,433 @@ fn the_card_has_a_needs_block_and_an_older_snapshot_has_none() {
         "{newer}"
     );
 }
+
+fn cards_snapshot() -> String {
+    let mut v: Value = serde_json::from_str(&nodes_snapshot()).unwrap();
+    let mut jobs = v["jobs"].as_array().unwrap().clone();
+    for i in 0..7u64 {
+        let mut d = v["jobs"][1].clone();
+        d["list"] = "history".into();
+        d["position"] = Value::Null;
+        d["detail"]["wait_reason"] = Value::Null;
+        let s = &mut d["detail"]["summary"];
+        s["job"] = format!("j-done-{i}").into();
+        s["state"] = "passed".into();
+        s["runner"] = "box-1".into();
+        s["started_at"] = 1_700_000_000_000u64.into();
+        s["finished_at"] = (1_700_000_001_000u64 + i * 1000).into();
+        jobs.push(d);
+    }
+    v["jobs"] = jobs.into();
+    v["runner_cards"] = serde_json::json!([
+        {"broker": "home", "runner": "box-1", "rows": [
+            {"label": "name", "value": "box-1", "tone": "plain"},
+            {"label": "jobs", "value": "the row of the model", "tone": "plain"},
+            {"label": "machine", "value": "home-pc", "tone": "plain"},
+            {"label": "tag held", "value": "gradle by j-run (exclusive)", "tone": "plain"}
+        ]}
+    ]);
+    v.to_string()
+}
+
+const NAV: &str = r##"
+  var find = function (root, pred, out) { out = out || []; if (pred(root)) out.push(root); (root.children || []).forEach(function (c) { find(c, pred, out); }); return out; };
+  var lnk = function (root, text) { return find(root, function (n) { return n.className === "lnk" && n.textContent === text; })[0]; };
+  routes["/api/explain/"] = { body: { fits: [
+    { runner: "box-1", fits: true, state: "online" },
+    { runner: "mac-1", fits: false, reasons: ["android-emulator not found", "needs a timeout of 1800 s, the runner ceiling is 900 s"], state: "offline" }
+  ] } };
+  var explains = function () { return fetches.filter(function (u) { return u.indexOf("/api/explain/") === 0; }); };
+  var tabOf = function () { return ["details", "runners", "log"].filter(function (t) { return !$("card-" + t).hidden; }).join(); };
+  var view = function () {
+    var job = !$("card").hidden, back = job ? $("card-back") : $("node-card-back");
+    return { job: job, runner: !$("node-card").hidden, title: job ? $("card-title").textContent : $("node-card-title").textContent,
+      back: back.hidden ? null : back.textContent, tab: job ? tabOf() : null };
+  };
+  var verdicts = function () {
+    return find($("card-runners"), function (n) { return n.tagName === "TR" && n.attrs["data-runner"]; }).map(function (tr) {
+      return [tr.children[0].children[0].textContent, tr.children[0].children[2].textContent, tr.children[1].textContent, tr.children[1].className,
+        tr.children[2].children.map(function (d) { return d.textContent; })];
+    });
+  };
+  var graphRow = function (name) { return find($("tab-nodes"), function (n) { return n.attrs && n.attrs["data-runner"] === name; })[0]; };
+  var toNodes = function () { location.hash = "#tab=nodes"; handlers.hashchange(); };
+  var toQueue = function () { location.hash = "#tab=queue"; handlers.hashchange(); };
+"##;
+
+fn nav(scenario: &str, test: &str) -> Value {
+    run_snapshot(
+        "{ live: true, logs: {} }",
+        &cards_snapshot(),
+        &format!("{NAV}\n  sources[0].onopen(); await tick();\n{scenario}"),
+        test,
+    )
+}
+
+#[test]
+fn the_runners_tab_lists_fits_and_does_not_fit_with_reasons_and_states() {
+    let out = nav(
+        r#"
+  $("queue-body").children[0].fire("click"); await tick();
+  out.before = view();
+  $("card-tab-runners").fire("click");
+  out.asking = $("card-runners").text();
+  await tick();
+  out.after = view();
+  out.note = $("card-runners").children[0].textContent;
+  out.rows = verdicts();
+  out.text = $("card-runners").text();
+  out.url = explains();
+"#,
+        "the_runners_tab_lists",
+    );
+    assert_eq!(out["before"]["tab"], "details", "{out}");
+    assert!(
+        out["asking"].as_str().unwrap().contains("Asking the broker"),
+        "{out}"
+    );
+    assert_eq!(out["after"]["tab"], "runners", "{out}");
+    assert_eq!(out["note"], "The runners as they are now.", "{out}");
+    assert_eq!(
+        out["rows"],
+        serde_json::json!([
+            ["box-1", "online", "fits", "state-passed", []],
+            [
+                "mac-1",
+                "offline",
+                "does not fit",
+                "state-failed",
+                [
+                    "android-emulator not found",
+                    "needs a timeout of 1800 s, the runner ceiling is 900 s"
+                ]
+            ]
+        ]),
+        "{out}"
+    );
+    let text = out["text"].as_str().unwrap();
+    for load in ["cores", "GB", "free", "busy", "queue"] {
+        assert!(!text.contains(load), "no load figure {load}: {text}");
+    }
+    assert_eq!(out["url"], serde_json::json!(["/api/explain/j-run"]));
+}
+
+#[test]
+fn the_tab_is_on_a_queued_a_running_and_a_finished_job() {
+    let out = nav(
+        r#"
+  var open = async function (key, row) {
+    row.fire("click"); await tick();
+    var shownTab = !$("card-tab-runners").hidden;
+    $("card-tab-runners").fire("click"); await tick();
+    out[key] = { tab: shownTab, title: $("card-title").textContent, url: explains()[explains().length - 1], rows: verdicts().length };
+  };
+  await open("running", $("queue-body").children[0]);
+  await open("queued", $("queue-body").children[1]);
+  location.hash = "#tab=history"; handlers.hashchange();
+  await open("finished", $("history-body").children[0]);
+"#,
+        "the_tab_is_on_every_job",
+    );
+    for (key, job, state) in [
+        ("running", "j-run", "running"),
+        ("queued", "j-queued", "queued"),
+        ("finished", "j-done-6", "passed"),
+    ] {
+        assert_eq!(
+            out[key],
+            serde_json::json!({"tab": true, "title": format!("{job} · {state}"),
+                "url": format!("/api/explain/{job}"), "rows": 2}),
+            "{out}"
+        );
+    }
+}
+
+#[test]
+fn opening_the_tab_asks_for_one_job_only() {
+    let out = nav(
+        r#"
+  $("queue-body").children[0].fire("click"); await tick();
+  out.opened = explains().length;
+  $("card-tab-runners").fire("click"); await tick();
+  out.tab = explains().length;
+  sources[0].onopen(); await tick();
+  sources[0].onopen(); await tick();
+  out.snapshots = explains().length;
+  $("card-tab-details").fire("click");
+  $("card-tab-runners").fire("click"); await tick();
+  out.again = explains().length;
+  $("queue-body").children[1].fire("click"); await tick();
+  $("card-tab-runners").fire("click"); await tick();
+  out.urls = explains();
+"#,
+        "opening_the_tab_asks_for_one_job_only",
+    );
+    assert_eq!(out["opened"], 0, "a card asks nothing until its tab opens: {out}");
+    assert_eq!(out["tab"], 1, "{out}");
+    assert_eq!(out["snapshots"], 1, "a snapshot asks for no verdict: {out}");
+    assert_eq!(out["again"], 1, "the open card keeps its answer: {out}");
+    assert_eq!(
+        out["urls"],
+        serde_json::json!(["/api/explain/j-run", "/api/explain/j-queued"]),
+        "{out}"
+    );
+}
+
+#[test]
+fn an_older_broker_with_no_fits_hides_the_tab() {
+    let scenario = r#"
+  $("queue-body").children[0].fire("click"); await tick();
+  $("card-tab-runners").fire("click"); await tick();
+  out.hidden = $("card-tab-runners").hidden;
+  out.view = view();
+"#;
+    for (answer, test) in [
+        ("routes[\"/api/explain/\"] = { body: { job: \"j-run\" } };", "no_fits_field"),
+        ("routes[\"/api/explain/\"] = { body: { fits: null } };", "null_fits"),
+        ("routes[\"/api/explain/\"] = { ok: false, body: null };", "not_found"),
+    ] {
+        let out = nav(&format!("{answer}\n{scenario}"), test);
+        assert_eq!(out["hidden"], true, "{test}: {out}");
+        assert_eq!(out["view"]["tab"], "details", "{test}: {out}");
+    }
+    let saved = run_snapshot(
+        "{ live: false, logs: {}, with_logs: false }",
+        &cards_snapshot(),
+        &format!(
+            "{NAV}\n  $(\"queue-body\").children[0].fire(\"click\"); await tick();\n  out.hidden = $(\"card-tab-runners\").hidden;\n  out.asked = explains().length;"
+        ),
+        "saved_snapshot",
+    );
+    assert_eq!(
+        saved,
+        serde_json::json!({"hidden": true, "asked": 0}),
+        "a saved page has nobody to ask"
+    );
+}
+
+#[test]
+fn back_returns_to_the_card_it_came_from_with_its_tab() {
+    let out = nav(
+        r#"
+  $("queue-body").children[0].fire("click"); await tick();
+  $("card-tab-runners").fire("click"); await tick();
+  lnk($("card-runners"), "box-1").fire("click");
+  out.runner = view();
+  $("node-card-back").fire("click");
+  out.back = view();
+  out.asked = explains().length;
+  out.rows = verdicts().length;
+"#,
+        "back_returns_to_the_card",
+    );
+    assert_eq!(
+        out["runner"],
+        serde_json::json!({"job": false, "runner": true, "title": "box-1",
+            "back": "← Back to job j-run", "tab": null}),
+        "{out}"
+    );
+    assert_eq!(
+        out["back"],
+        serde_json::json!({"job": true, "runner": false, "title": "j-run · running",
+            "back": null, "tab": "runners"}),
+        "{out}"
+    );
+    assert_eq!(out["asked"], 1, "{out}");
+    assert_eq!(out["rows"], 2, "{out}");
+}
+
+#[test]
+fn a_card_opened_from_the_page_has_no_back_arrow() {
+    let out = nav(
+        r#"
+  $("queue-body").children[0].fire("click"); await tick();
+  out.job = view();
+  toNodes();
+  graphRow("box-1").fire("click");
+  out.runner = view();
+  find($("tab-nodes"), function (n) { return n.attrs && n.attrs["data-node"] === "home"; })[0].fire("click");
+  out.machine = view();
+  toQueue();
+  $("queue-body").children[1].fire("click"); await tick();
+  out.queued = view();
+"#,
+        "a_card_opened_from_the_page",
+    );
+    for key in ["job", "runner", "machine", "queued"] {
+        assert_eq!(out[key]["back"], Value::Null, "{key}: {out}");
+    }
+    assert_eq!(out["runner"]["title"], "box-1", "{out}");
+    assert_eq!(out["machine"]["title"], "home", "{out}");
+}
+
+#[test]
+fn close_clears_the_history() {
+    let out = nav(
+        r#"
+  $("queue-body").children[0].fire("click"); await tick();
+  lnk($("card-fields"), "box-1").fire("click");
+  out.before = view();
+  $("node-card-close").fire("click");
+  out.closed = { job: $("card").hidden, runner: $("node-card").hidden };
+  toNodes();
+  graphRow("box-1").fire("click");
+  out.after = view();
+  lnk($("node-card-fields"), "j-done-6").fire("click"); await tick();
+  out.job = view();
+  $("card-back").fire("click");
+  out.home = view();
+"#,
+        "close_clears_the_history",
+    );
+    assert_eq!(out["before"]["back"], "← Back to job j-run", "{out}");
+    assert_eq!(
+        out["closed"],
+        serde_json::json!({"job": true, "runner": true}),
+        "{out}"
+    );
+    assert_eq!(out["after"]["back"], Value::Null, "{out}");
+    assert_eq!(out["job"]["back"], "← Back to runner box-1", "{out}");
+    assert_eq!(out["home"]["title"], "box-1", "{out}");
+    assert_eq!(
+        out["home"]["back"],
+        Value::Null,
+        "the job card of before Close is not in the history: {out}"
+    );
+}
+
+#[test]
+fn switching_a_tab_is_not_a_history_step() {
+    let out = nav(
+        r#"
+  $("queue-body").children[0].fire("click"); await tick();
+  $("card-tab-runners").fire("click"); await tick();
+  $("card-tab-details").fire("click");
+  $("card-tab-log").fire("click");
+  out.log = view();
+  lnk($("card-fields"), "box-1").fire("click");
+  out.runner = view();
+  $("node-card-back").fire("click");
+  out.back = view();
+"#,
+        "switching_a_tab",
+    );
+    assert_eq!(out["log"]["tab"], "log", "{out}");
+    assert_eq!(out["log"]["back"], Value::Null, "{out}");
+    assert_eq!(out["runner"]["back"], "← Back to job j-run", "{out}");
+    assert_eq!(out["back"]["tab"], "log", "{out}");
+    assert_eq!(
+        out["back"]["back"],
+        Value::Null,
+        "one step back reaches the card opened from the page: {out}"
+    );
+}
+
+#[test]
+fn the_job_card_runner_field_links_to_the_runner_card() {
+    let out = nav(
+        r#"
+  $("queue-body").children[1].fire("click"); await tick();
+  out.queued = find($("card-fields"), function (n) { return n.className === "lnk"; }).length;
+  $("queue-body").children[0].fire("click"); await tick();
+  out.field = find($("card-fields"), function (n) { return n.className === "lnk"; }).map(function (n) { return n.textContent; });
+  lnk($("card-fields"), "box-1").fire("click");
+  out.runner = view();
+"#,
+        "the_job_card_runner_field",
+    );
+    assert_eq!(out["queued"], 0, "a queued job has no runner: {out}");
+    assert_eq!(out["field"], serde_json::json!(["box-1"]), "{out}");
+    assert_eq!(
+        out["runner"],
+        serde_json::json!({"job": false, "runner": true, "title": "box-1",
+            "back": "← Back to job j-run", "tab": null}),
+        "{out}"
+    );
+}
+
+#[test]
+fn the_runner_card_links_its_jobs_and_the_holder_of_a_tag() {
+    let out = nav(
+        r#"
+  toNodes();
+  graphRow("box-1").fire("click");
+  var cells = $("node-card-fields").children;
+  out.labels = cells.filter(function (c) { return c.tagName === "DT"; }).map(function (c) { return c.textContent; });
+  var jobs = cells.filter(function (c) { return c.className === "jobs"; })[0];
+  out.jobs = jobs.children.map(function (d) { return d.text(); });
+  out.held = cells[cells.length - 1].text();
+  out.heldLink = lnk(cells[cells.length - 1], "j-run") != null;
+  out.model = $("node-card-fields").text().indexOf("the row of the model") >= 0;
+  lnk(jobs, "j-done-6").fire("click"); await tick();
+  out.job = view();
+  $("card-back").fire("click");
+  lnk($("node-card-fields"), "j-run").fire("click"); await tick();
+  out.holder = view();
+  toNodes();
+  find($("tab-nodes"), function (n) { return n.attrs && n.attrs["data-node"] === "home"; })[0].fire("click");
+  lnk($("node-card-fields"), "box-1").fire("click");
+  out.fromMachine = view();
+  $("node-card-back").fire("click");
+  out.machine = view();
+"#,
+        "the_runner_card_links",
+    );
+    assert_eq!(
+        out["labels"],
+        serde_json::json!(["name", "jobs", "machine", "tag held"]),
+        "{out}"
+    );
+    assert_eq!(
+        out["jobs"],
+        serde_json::json!([
+            "j-run running (unit)",
+            "j-done-6 passed (unit)",
+            "j-done-5 passed (unit)",
+            "j-done-4 passed (unit)",
+            "j-done-3 passed (unit)",
+            "j-done-2 passed (unit)"
+        ]),
+        "running first, then the last five finished: {out}"
+    );
+    assert_eq!(out["model"], false, "{out}");
+    assert_eq!(out["held"], "gradle by j-run (exclusive)", "{out}");
+    assert_eq!(out["heldLink"], true, "{out}");
+    assert_eq!(out["job"]["title"], "j-done-6 · passed", "{out}");
+    assert_eq!(out["job"]["back"], "← Back to runner box-1", "{out}");
+    assert_eq!(out["holder"]["title"], "j-run · running", "{out}");
+    assert_eq!(out["holder"]["back"], "← Back to runner box-1", "{out}");
+    assert_eq!(out["fromMachine"]["title"], "box-1", "{out}");
+    assert_eq!(out["fromMachine"]["back"], "← Back to machine home", "{out}");
+    assert_eq!(out["machine"]["title"], "home", "{out}");
+    assert_eq!(out["machine"]["back"], Value::Null, "{out}");
+}
+
+#[test]
+fn a_runner_of_the_graph_opens_its_card_from_the_keyboard() {
+    let out = nav(
+        r#"
+  toNodes();
+  var row = graphRow("box-1");
+  out.attrs = [row.attrs.tabindex, row.attrs.role];
+  var press = function (key) { var stopped = false; row.listeners.keydown.forEach(function (f) { f({ key: key, stopPropagation: function () { stopped = true; }, preventDefault: function () {} }); }); return stopped; };
+  out.other = { stopped: press("a"), open: !$("node-card").hidden };
+  out.enter = { stopped: press("Enter"), view: view() };
+  $("node-card-close").fire("click");
+  out.space = { stopped: press(" "), view: view() };
+"#,
+        "a_runner_of_the_graph_from_the_keyboard",
+    );
+    assert_eq!(out["attrs"], serde_json::json!(["0", "button"]), "{out}");
+    assert_eq!(
+        out["other"],
+        serde_json::json!({"stopped": false, "open": false}),
+        "{out}"
+    );
+    for key in ["enter", "space"] {
+        assert_eq!(out[key]["stopped"], true, "the machine card does not open too: {out}");
+        assert_eq!(out[key]["view"]["title"], "box-1", "{out}");
+        assert_eq!(out[key]["view"]["runner"], true, "{out}");
+        assert_eq!(out[key]["view"]["back"], Value::Null, "{out}");
+    }
+}

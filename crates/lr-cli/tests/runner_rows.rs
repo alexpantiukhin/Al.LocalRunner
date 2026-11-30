@@ -1,9 +1,9 @@
-use lr_cli::commands::read_cmd::runner_card;
+use lr_cli::commands::read_cmd::{runner_card, runner_card_with};
 use lr_cli::render::Out;
-use lr_cli::runner_rows::{runner_rows, RunnerJob};
-use lr_core::{JobId, MachineRef, Timestamp, Zone};
+use lr_cli::runner_rows::{runner_jobs, runner_rows, RunnerJob, FINISHED_JOBS};
+use lr_core::{JobId, JobState, MachineRef, Timestamp, Zone};
 use lr_proto::{
-    CardRow, CardTone, HeldTag, RunnerInfo, RunnerKind, RunnerLiveness, ServiceReport,
+    CardRow, CardTone, HeldTag, JobSummary, RunnerInfo, RunnerKind, RunnerLiveness, ServiceReport,
     ServiceState, WireCapabilities, WireSecret, WireServiceStatus,
 };
 use std::collections::{BTreeMap, BTreeSet};
@@ -216,4 +216,80 @@ fn cli_card_prints_the_same_labels_as_the_rows() {
             assert!(line.ends_with(&row.value), "{line}");
         }
     }
+}
+
+fn summary(job: &str, state: JobState, runner: &str, finished: Option<u64>) -> JobSummary {
+    JobSummary {
+        zone: None,
+        priority: None,
+        rule: None,
+        job: JobId(job.into()),
+        client_label: "laptop".into(),
+        state,
+        platform: Some("windows".into()),
+        runner: Some(runner.into()),
+        queued_at: Timestamp(1_700_000_000_000),
+        started_at: Some(Timestamp(1_700_000_000_000)),
+        finished_at: finished.map(Timestamp),
+        exit_code: None,
+        reason: None,
+        project: None,
+        label: None,
+        profile: Some("unit".into()),
+        source: None,
+        note: None,
+        cwd: None,
+        timeout_s: None,
+        github_run_url: None,
+        peak_mem_mb: None,
+        peak_disk_mb: None,
+        labels: Vec::new(),
+        cancelled_by: None,
+    }
+}
+
+#[test]
+fn the_jobs_row_has_running_first_then_at_most_five_finished() {
+    let mut all = Vec::new();
+    for i in 0..7u64 {
+        let state = if i == 3 {
+            JobState::Failed
+        } else {
+            JobState::Passed
+        };
+        all.push(summary(
+            &format!("done-{i}"),
+            state,
+            "dev-win",
+            Some(1_700_000_001_000 + i * 1000),
+        ));
+    }
+    all.push(summary("run-1", JobState::Running, "dev-win", None));
+    all.push(summary("other", JobState::Running, "box-2", None));
+    all.push(summary("late", JobState::Passed, "box-2", Some(1_800_000_000_000)));
+    let mut waiting = summary("wait", JobState::Queued, "dev-win", None);
+    waiting.started_at = None;
+    all.push(waiting);
+    let jobs = runner_jobs("dev-win", &all);
+    let ids: Vec<&str> = jobs.iter().map(|j| j.job.0.as_str()).collect();
+    assert_eq!(
+        ids,
+        ["run-1", "done-6", "done-5", "done-4", "done-3", "done-2"],
+        "running first, then the newest finished"
+    );
+    assert_eq!(FINISHED_JOBS, 5);
+    let rows = runner_rows(&runner(), &jobs);
+    assert_eq!(
+        row(&rows, "jobs").value,
+        "run-1 running (unit), done-6 passed (unit), done-5 passed (unit), \
+         done-4 passed (unit), done-3 failed (unit), done-2 passed (unit)"
+    );
+    assert_eq!(labels(&rows)[..2], ["name", "jobs"]);
+    let card = runner_card_with(&runner(), &jobs).lines(&Out::plain());
+    let line = card
+        .iter()
+        .find(|l| l.starts_with("jobs"))
+        .unwrap_or_else(|| panic!("{card:?}"));
+    assert!(line.ends_with(&row(&rows, "jobs").value), "{line}");
+    assert!(!line.contains("<a"), "the CLI prints no links: {line}");
 }

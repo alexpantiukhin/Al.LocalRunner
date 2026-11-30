@@ -47,7 +47,14 @@ globalThis.localStorage = { getItem: function () { return null; }, setItem: func
 var intervals = [];
 globalThis.setInterval = function (f, ms) { intervals.push({ f: f, ms: ms }); return intervals.length; };
 globalThis.EventSource = function () { this.addEventListener = function () {}; sources.push(this); };
+var fetches = [], routes = {};
 globalThis.fetch = function (url) {
+  fetches.push(url);
+  var route = Object.keys(routes).filter(function (k) { return url.indexOf(k) === 0; })[0];
+  if (route) {
+    var r = routes[route];
+    return Promise.resolve({ ok: r.ok !== false, status: r.ok === false ? 404 : 200, json: function () { return Promise.resolve(r.body); }, text: function () { return Promise.resolve(JSON.stringify(r.body)); } });
+  }
   return Promise.resolve({
     ok: true,
     json: function () { return Promise.resolve(nextData); },

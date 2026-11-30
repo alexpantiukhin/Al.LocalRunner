@@ -4,7 +4,7 @@ use common::TempDir;
 use lr_abstractions::fakes::{channel_pair, ManualClock};
 use lr_abstractions::{DataError, Frame, Peer, PeerAccess, Transport};
 use lr_cli::commands::snapshot_cmd::{log_targets, readable_logs, SNAPSHOT_LOG_LINES};
-use lr_cli::dashboard::{build_snapshot, keep_last_known, log_copy};
+use lr_cli::dashboard::{build_snapshot, fits_of, keep_last_known, log_copy};
 use lr_cli::ipc_client::IpcClient;
 use lr_core::{Endpoint, JobId, JobState, Timestamp, Zone};
 use lr_obs::Redactor;
@@ -681,5 +681,82 @@ async fn stopped_broker_marks_its_data_stale_and_keeps_outbox_orders_and_log_cop
     assert_eq!(
         log_copy(&after, &JobId("late-office".into()), &redactor).await,
         Err(DataError::NotFound)
+    );
+}
+
+#[tokio::test]
+async fn the_verdict_of_a_job_comes_from_the_broker_that_has_it() {
+    use lr_proto::{RunnerFit, RunnerLiveness};
+    let fit = RunnerFit {
+        runner: "r-office".into(),
+        fits: false,
+        reasons: vec!["tag gradle is not declared".into()],
+        state: RunnerLiveness::Online,
+    };
+    let answer = fit.clone();
+    let (client, seen) = fake_hub(Box::new(move |req| match req {
+        CliRequest::Brokers => CliReply::Brokers {
+            brokers: vec![
+                broker("down", false),
+                broker("home", true),
+                broker("office", true),
+                broker("old", true),
+            ],
+        },
+        CliRequest::Read(r) => {
+            let name = r.broker.clone().unwrap();
+            let ReadRequest::Explain { job, .. } = &r.request else {
+                panic!("unexpected read {r:?}");
+            };
+            let reply = match (name.as_str(), job.0.as_str()) {
+                ("office", "j1") => ReadReply::Explain {
+                    job: job.clone(),
+                    text: "waits".into(),
+                    detail: None,
+                    fits: Some(vec![answer.clone()]),
+                },
+                ("old", "j2") => ReadReply::Explain {
+                    job: job.clone(),
+                    text: "waits".into(),
+                    detail: None,
+                    fits: None,
+                },
+                _ => ReadReply::NotFound {
+                    what: format!("job {}", job.0),
+                },
+            };
+            CliReply::Read {
+                broker: name,
+                reply,
+            }
+        }
+        other => panic!("unexpected request {other:?}"),
+    }))
+    .await;
+    assert_eq!(
+        fits_of(&client, &JobId("j1".into())).await,
+        Ok(Some(vec![fit]))
+    );
+    assert_eq!(
+        fits_of(&client, &JobId("j2".into())).await,
+        Ok(None),
+        "an older broker gives no verdict"
+    );
+    assert_eq!(
+        fits_of(&client, &JobId("j3".into())).await,
+        Err(DataError::NotFound)
+    );
+    let asked: Vec<String> = seen
+        .lock()
+        .unwrap()
+        .iter()
+        .filter_map(|r| match r {
+            CliRequest::Read(r) => r.broker.clone(),
+            _ => None,
+        })
+        .collect();
+    assert!(
+        !asked.contains(&"down".to_string()),
+        "an unreachable broker is not asked: {asked:?}"
     );
 }

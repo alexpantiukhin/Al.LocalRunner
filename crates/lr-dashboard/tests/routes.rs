@@ -25,6 +25,7 @@ const READ: &[&str] = &[
     "/snapshot.html",
     "/api/snapshot",
     "/api/log/{job}",
+    "/api/explain/{job}",
     "/api/events",
 ];
 const CANCEL: &[&str] = &["/api/cancel", "/api/cancel-many"];
@@ -249,4 +250,76 @@ async fn queue_row_shows_place_wait_reason_and_where_the_job_runs() {
     assert_eq!(card["cwd"], "D:/work/alpha");
     assert_eq!(card["note"], common::XSS);
     assert_eq!(card["summary"]["queued_at"], 1_700_000_000_000u64);
+}
+
+#[tokio::test]
+async fn explain_returns_the_fits_of_a_job_and_404_for_an_unknown_job() {
+    use lr_core::JobId;
+    use lr_proto::{RunnerFit, RunnerLiveness};
+    let source = common::source();
+    source.set_fits(
+        JobId("j-queued".into()),
+        Some(vec![
+            RunnerFit {
+                runner: "box-1".into(),
+                fits: true,
+                reasons: Vec::new(),
+                state: RunnerLiveness::Online,
+            },
+            RunnerFit {
+                runner: "mac-1".into(),
+                fits: false,
+                reasons: vec!["tag gradle is not declared".into()],
+                state: RunnerLiveness::Offline,
+            },
+        ]),
+    );
+    source.set_fits(JobId("j-run".into()), None);
+    let dash = dashboard(source.clone());
+    let token = dash.launch_token().to_string();
+    let router = dash.router(PORT);
+    let (cookie, _) = login(&router, &token).await;
+    let ask = |uri: &str| {
+        Request::get(uri)
+            .header(header::HOST, host())
+            .header(header::COOKIE, &cookie)
+            .body(Body::empty())
+            .unwrap()
+    };
+    let (status, headers, body) = send(&router, ask("/api/explain/j-queued")).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert!(
+        headers[header::CONTENT_TYPE]
+            .to_str()
+            .unwrap()
+            .starts_with("application/json"),
+        "{headers:?}"
+    );
+    let json: serde_json::Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(
+        json,
+        serde_json::json!({"fits": [
+            {"runner": "box-1", "fits": true, "state": "online"},
+            {"runner": "mac-1", "fits": false, "reasons": ["tag gradle is not declared"], "state": "offline"}
+        ]})
+    );
+    let (status, _, body) = send(&router, ask("/api/explain/j-run")).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(
+        serde_json::from_str::<serde_json::Value>(&body).unwrap(),
+        serde_json::json!({"fits": null}),
+        "an older broker gives no verdict"
+    );
+    let (status, _, _) = send(&router, ask("/api/explain/nope")).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let (status, _, _) = send(&router, get("/api/explain/j-queued", &host())).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED, "the route is guarded");
+    assert_eq!(
+        source.explained(),
+        [
+            JobId("j-queued".into()),
+            JobId("j-run".into()),
+            JobId("nope".into())
+        ]
+    );
 }
