@@ -242,7 +242,7 @@
     if (S.nodeSearch) return S.nodeSearch;
     var box = el("input", { type: "search", id: "node-search", placeholder: "runner or machine", "aria-label": "Find a runner or a machine" });
     box.value = S.nodeQuery;
-    box.addEventListener("input", function () { S.nodeQuery = box.value; renderNodes(); box.focus(); });
+    box.addEventListener("input", function () { S.nodeQuery = box.value; renderNodes(); });
     S.nodeSearch = box;
     return box;
   }
@@ -269,13 +269,20 @@
       }
     });
     model.machines.forEach(function (m) { stage.appendChild(nodeMachine(m, lay.boxes[m.broker])); });
-    var parts = [el("div", { cls: "tiles" }, tiles), el("div", { cls: "bar node-search" }, [nodeSearch()])];
-    if (!model.machines.length) parts.push(el("p", { cls: "note", text: "No runner or machine matches." }));
+    var box = nodeSearch(), typing = document.activeElement === box, from = box.selectionStart, to = box.selectionEnd;
+    var q = S.nodeQuery.toLowerCase();
+    var found = model.machines.some(function (m) { return m.broker !== model.centre || m.host.length + m.container.length > 0 || m.broker.toLowerCase().indexOf(q) >= 0; });
+    var parts = [el("div", { cls: "tiles" }, tiles), el("div", { cls: "bar node-search" }, [box])];
+    if (!found) parts.push(el("p", { cls: "note", text: "No runner or machine matches." }));
     var toggle = oldToggle(t.hiddenOffline);
     if (toggle) parts.push(toggle);
     if (model.centre === null) parts.push(el("p", { cls: "note", text: "No local broker: machines are placed by their zone." }));
     parts.push(el("div", { cls: "scroll" }, [stage]));
     root.replaceChildren.apply(root, parts);
+    if (typing) {
+      box.focus();
+      if (from != null && box.setSelectionRange) box.setSelectionRange(from, to);
+    }
     var open = model.machines.filter(function (m) { return m.broker === S.node; })[0];
     if (open) fillNode(open); else $("node-card").hidden = true;
   }
