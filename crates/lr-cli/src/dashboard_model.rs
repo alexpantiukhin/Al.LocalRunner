@@ -21,11 +21,10 @@ pub const ORDERS_WAIT: Duration = Duration::from_secs(5);
 pub const HISTORY_LIMIT: u64 = 100;
 
 /// A card from a list summary: the order fields the summary carries (source, directory, note,
-/// branch, run link) are copied, so a summary its broker masked leaves them empty.
+/// run link) are copied, so a summary its broker masked leaves them empty.
 pub fn detail_of(summary: JobSummary, steps: Vec<StepView>, wait: Option<String>) -> JobDetail {
     JobDetail {
         note: summary.note.clone(),
-        branch: summary.branch.clone(),
         cwd: summary.cwd.clone(),
         os_user: None,
         source: summary.source,

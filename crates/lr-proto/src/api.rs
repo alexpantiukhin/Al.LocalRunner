@@ -266,9 +266,6 @@ pub struct JobSummary {
     /// Note `--note`; hidden at `summary`. Absent from older peers.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub note: Option<String>,
-    /// Branch of the submitter; hidden at `summary`. Absent from older peers.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub branch: Option<String>,
     /// Working directory of the submitter; hidden at `summary`. Absent from older peers.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cwd: Option<String>,
@@ -333,8 +330,6 @@ pub struct JobDetail {
     pub summary: JobSummary,
     /// Note of the submitter.
     pub note: Option<String>,
-    /// Branch.
-    pub branch: Option<String>,
     /// Working directory on the client.
     pub cwd: Option<String>,
     /// OS user of the submitter.

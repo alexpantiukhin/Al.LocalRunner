@@ -74,7 +74,7 @@ pub fn check(file: &PolicyFile, host: &HostResources) -> Vec<PolicyWarning> {
             "visibility",
             Some("others_orders"),
             None,
-            "others_orders = \"full\": every client sees projects, branches, directories and \
+            "others_orders = \"full\": every client sees projects, directories and \
              commands of the others"
                 .into(),
         ));

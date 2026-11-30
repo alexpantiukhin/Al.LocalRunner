@@ -4,7 +4,6 @@ use std::path::{Component, Path, PathBuf};
 use std::process::Command;
 
 pub(crate) struct GitFacts {
-    pub branch: Option<String>,
     pub worktree_root: PathBuf,
     pub repo_root: PathBuf,
     pub origin: Option<String>,
@@ -38,7 +37,6 @@ fn main_root(common_dir: &Path, fallback: &Path) -> PathBuf {
 
 pub(crate) fn git_facts(cwd: &Path) -> Option<GitFacts> {
     let worktree_root = native_path(&run_git(cwd, &["rev-parse", "--show-toplevel"])?);
-    let branch = run_git(cwd, &["rev-parse", "--abbrev-ref", "HEAD"]).filter(|b| b != "HEAD");
     let origin = run_git(cwd, &["remote", "get-url", "origin"])
         .map(|o| crate::git_repo::without_credentials(&o));
     let repo_root = run_git(
@@ -48,7 +46,6 @@ pub(crate) fn git_facts(cwd: &Path) -> Option<GitFacts> {
     .map(|dir| main_root(&native_path(&dir), &worktree_root))
     .unwrap_or_else(|| worktree_root.clone());
     Some(GitFacts {
-        branch,
         worktree_root,
         repo_root,
         origin,
@@ -149,7 +146,6 @@ pub fn collect_facts(cwd: &Path) -> SenderFacts {
         sender_pid,
         sender_start,
         cwd: cwd.to_path_buf(),
-        branch: git.as_ref().and_then(|g| g.branch.clone()),
         worktree_root: git.as_ref().map(|g| g.worktree_root.clone()),
         repo_root: git.as_ref().map(|g| g.repo_root.clone()),
         origin: git.and_then(|g| g.origin),

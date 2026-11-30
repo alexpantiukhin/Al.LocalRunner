@@ -59,7 +59,7 @@
     if (!has(r.project, f.project) || !has(r.client_label, f.label) || !has(r.runner, f.runner)) return false;
     if (!has(r.profile, f.profile) || !has(r.state, f.state)) return false;
     if (f.text) {
-      var all = [r.job, r.project, r.client_label, r.labels, r.profile, r.cwd, r.runner, r.broker, r.wait, r.j.detail.note || "", r.j.detail.branch || ""].join(" ");
+      var all = [r.job, r.project, r.client_label, r.labels, r.profile, r.cwd, r.runner, r.broker, r.wait, r.j.detail.note || ""].join(" ");
       if (!has(all, f.text)) return false;
     }
     return true;
@@ -373,7 +373,7 @@
     }
     $("card-title").textContent = s.job + " · " + shown(s) + (j.stale ? " (stale)" : "");
     var f = [["Project", s.project], ["Source", d.source], ["Run", d.github_run_url], ["Client label (--as)", s.label], ["Profile labels", (s.labels || []).join(", ")], ["Priority", j.priority], ["Client", s.client_label], ["Note", d.note],
-      ["Branch", d.branch], ["Directory", d.cwd], ["Profile", s.profile], ["Platform", s.platform], ["Runner", runnerOf(j.broker, s.runner)], ["Zone", s.zone], ["Rule", s.rule],
+      ["Directory", d.cwd], ["Profile", s.profile], ["Platform", s.platform], ["Runner", runnerOf(j.broker, s.runner)], ["Zone", s.zone], ["Rule", s.rule],
       ["Requests", j.requested ? j.requested.mem_mb + " MB, " + j.requested.cpu + " CPU" + (j.requested.tags && j.requested.tags.length ? ", tags " + j.requested.tags.join(", ") : "") : null],
       ["Timeout", s.timeout_s ? dur(s.timeout_s * 1000) : null],
       ["Broker", j.broker], [isRejected(s) ? "Rejected because" : "Waiting because", d.wait_reason], ["Queued", when(s.queued_at)], ["Exit code", s.exit_code], ["Reason", s.reason],

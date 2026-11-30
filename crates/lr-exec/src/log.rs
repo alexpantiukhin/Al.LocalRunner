@@ -8,7 +8,7 @@ pub const MAX_LINE: usize = 64 * 1024;
 
 /// The header line that starts the output of a step in a job log (spec 6, 7.1):
 /// `=== step <name> | <field>=<value> | ... ===`, with the job fields (project, source, label,
-/// note, branch, cwd, cancel reason) in the given order. Line breaks in the name and the
+/// note, cwd, cancel reason) in the given order. Line breaks in the name and the
 /// fields are replaced by spaces, so neither can forge a second header line.
 pub fn header_line(step: &str, fields: &[(String, String)]) -> String {
     let mut line = format!("=== step {}", one_line(step));

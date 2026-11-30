@@ -8,7 +8,6 @@ fn detail() -> JobDetail {
     JobDetail {
         summary: summary(),
         note: Some("check".into()),
-        branch: Some("main".into()),
         cwd: Some("/work/repo".into()),
         os_user: Some("alex".into()),
         source: Some(WireSource::Session),

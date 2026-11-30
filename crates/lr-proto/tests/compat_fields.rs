@@ -34,6 +34,15 @@ fn a_summary_of_an_older_peer_parses_and_empty_new_fields_are_not_sent() {
 }
 
 #[test]
+fn a_summary_with_a_branch_from_an_older_peer_still_parses() {
+    let mut v = serde_json::to_value(summary()).unwrap();
+    v["branch"] = json!("x");
+    let parsed: JobSummary = serde_json::from_value(v).unwrap();
+    let out = serde_json::to_value(&parsed).unwrap();
+    assert!(!keys(&out).contains(&"branch".to_string()), "{out}");
+}
+
+#[test]
 fn a_queue_item_and_a_dashboard_job_of_an_older_peer_parse_without_the_wait_code() {
     let item = json!({"summary": serde_json::to_value(summary()).unwrap(), "position": 1, "wait_reason": "busy"});
     let parsed: QueueItem = serde_json::from_value(item).unwrap();

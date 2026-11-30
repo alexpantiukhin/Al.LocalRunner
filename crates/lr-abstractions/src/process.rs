@@ -119,7 +119,7 @@ pub struct JobSpec {
     /// Grace between the soft signal and the kill on [`Stop::Cancel`].
     pub cancel_grace: Duration,
     /// Name and value pairs written in the log header of each step (project, source, label,
-    /// note, branch, cwd, cancel reason).
+    /// note, cwd, cancel reason).
     pub header: Vec<(String, String)>,
     /// Resource ceilings; the default sets none.
     pub limits: ResourceLimits,

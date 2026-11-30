@@ -31,7 +31,7 @@ pub struct DashboardJob {
     /// Position in the queue from 1.
     #[serde(default)]
     pub position: Option<u32>,
-    /// The card: summary, project, source, label, note, branch, directory, steps.
+    /// The card: summary, project, source, label, note, directory, steps.
     pub detail: JobDetail,
     /// Last lines of the current step of a running job.
     #[serde(default)]

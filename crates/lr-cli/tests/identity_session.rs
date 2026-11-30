@@ -8,7 +8,6 @@ fn non_git_dir_uses_dir_name() {
     let tmp = TempDir::new("just-a-dir");
     let id = session("alex", None, tmp.path()).unwrap();
     assert_eq!(id.project, "just-a-dir");
-    assert_eq!(id.branch, None);
     assert_eq!(id.worktree_root, None);
     assert_eq!(id.repo_root, None);
 }

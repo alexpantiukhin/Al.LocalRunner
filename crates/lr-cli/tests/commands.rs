@@ -171,7 +171,6 @@ fn summary(job: &str, state: JobState) -> JobSummary {
         profile: Some("unit".into()),
         source: Some(WireSource::Session),
         note: None,
-        branch: None,
         cwd: None,
         timeout_s: None,
         github_run_url: None,
@@ -298,11 +297,10 @@ fn an_older_broker_sends_no_priority_and_status_prints_none() {
 }
 
 #[test]
-fn status_shows_note_branch_directory_and_age_of_each_job() {
+fn status_shows_note_directory_and_age_of_each_job() {
     let mut queued = summary("j2", JobState::Queued);
     queued.queued_at = Timestamp(10_000);
     queued.note = Some("fix flaky test".into());
-    queued.branch = Some("feat/x".into());
     queued.cwd = Some("/work/repo".into());
     queued.labels = vec!["release".into(), "work".into()];
     let view = StatusView {
@@ -334,7 +332,7 @@ fn status_shows_note_branch_directory_and_age_of_each_job() {
         "{text}"
     );
     assert!(
-        text.contains("branch feat/x  dir /work/repo  note: fix flaky test  labels: release, work"),
+        text.contains("dir /work/repo  note: fix flaky test  labels: release, work"),
         "{text}"
     );
     let mut json = status_json(&views);
@@ -342,7 +340,6 @@ fn status_shows_note_branch_directory_and_age_of_each_job() {
     let item = &json["brokers"][0]["queue"][0];
     assert_eq!(item["age_s"], 185);
     assert_eq!(item["note"], "fix flaky test");
-    assert_eq!(item["branch"], "feat/x");
     assert_eq!(item["cwd"], "/work/repo");
     assert_eq!(item["labels"], serde_json::json!(["release", "work"]));
     let bare = serde_json::to_value(summary("j3", JobState::Queued)).unwrap();
@@ -801,7 +798,6 @@ fn detail_with_label(label: Option<&str>) -> JobDetail {
     JobDetail {
         summary: s,
         note: None,
-        branch: None,
         cwd: None,
         os_user: None,
         source: None,

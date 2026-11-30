@@ -145,7 +145,6 @@ fn job_card_shows_secret_names_without_values() {
     assert_eq!(
         keys,
         [
-            "branch",
             "cancelled_by",
             "cwd",
             "github_run_url",

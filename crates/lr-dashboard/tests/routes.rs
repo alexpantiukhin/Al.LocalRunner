@@ -245,7 +245,7 @@ async fn queue_row_shows_place_wait_reason_and_where_the_job_runs() {
     let json: serde_json::Value = serde_json::from_str(&send(&router, api).await.2).unwrap();
     let card = &json["jobs"][1]["detail"];
     assert_eq!(card["summary"]["job"], "j-queued");
-    assert_eq!(card["branch"], "main");
+    assert!(card.get("branch").is_none(), "{card}");
     assert_eq!(card["cwd"], "D:/work/alpha");
     assert_eq!(card["note"], common::XSS);
     assert_eq!(card["summary"]["queued_at"], 1_700_000_000_000u64);

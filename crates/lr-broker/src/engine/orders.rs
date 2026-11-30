@@ -120,7 +120,7 @@ fn intake(key: &JobKey, client: &Client, spec: &OrderSpec, entry: &QueueEntry) -
             source,
             label: id.label.clone(),
             note: id.note.clone(),
-            branch: id.branch.clone(),
+            branch: None,
             cwd: id.cwd.display().to_string(),
             profile: spec.profile.clone(),
             platform: req.platform.clone(),

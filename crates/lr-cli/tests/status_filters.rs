@@ -248,7 +248,7 @@ async fn status_jobs_and_brokers_filter_and_print_json_through_the_hub() {
     assert_eq!(first["profile"], "slow");
     assert_eq!(first["note"], "first");
     assert_eq!(first["cwd"], agent.cwd.display().to_string().as_str());
-    assert_eq!(first["branch"], agent.branch.as_deref().unwrap());
+    assert!(first.get("branch").is_none(), "{first}");
     assert!(first["age_s"].as_u64().is_some_and(|a| a < 600), "{first}");
 
     let jobs = cli(

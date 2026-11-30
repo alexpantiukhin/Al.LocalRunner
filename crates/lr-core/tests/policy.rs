@@ -392,7 +392,6 @@ fn declared_attributes_come_from_identity() {
         sender_pid: 1,
         sender_start: None,
         cwd: "/w".into(),
-        branch: None,
         worktree_root: None,
         repo_root: None,
         project: "owner/repo".into(),

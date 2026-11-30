@@ -119,9 +119,6 @@ fn job_row(s: &JobSummary, detail: String, now: Timestamp) -> (Vec<Cell>, Option
         Cell::plain(detail.trim().to_string()),
     ];
     let mut details = Vec::new();
-    if let Some(b) = &s.branch {
-        details.push(format!("branch {b}"));
-    }
     if let Some(d) = &s.cwd {
         details.push(format!("dir {d}"));
     }
@@ -140,7 +137,7 @@ pub fn status_text(views: &[(String, StatusView)], now: Timestamp) -> String {
 }
 
 /// The lines of `status` at `now`: per broker the pool load, then a table of the running and
-/// queued jobs with their age and step or wait reason; where known, the branch, directory and
+/// queued jobs with their age and step or wait reason; where known, the directory and
 /// note of a job follow on a dimmed line under it.
 pub fn status_lines(views: &[(String, StatusView)], now: Timestamp, out: &Out) -> Vec<String> {
     let mut lines = Vec::new();

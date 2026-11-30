@@ -15,7 +15,6 @@ fn id(label: &str, user: &str) -> Identity {
         sender_pid: 1,
         sender_start: None,
         cwd: PathBuf::from("."),
-        branch: None,
         worktree_root: None,
         repo_root: None,
     }
@@ -28,7 +27,6 @@ fn facts(cwd: &str, repo_root: Option<&str>, origin: Option<&str>) -> SenderFact
         sender_pid: 7,
         sender_start: Some(5),
         cwd: PathBuf::from(cwd),
-        branch: Some("b".into()),
         worktree_root: repo_root.map(PathBuf::from),
         repo_root: repo_root.map(PathBuf::from),
         origin: origin.map(String::from),
@@ -220,7 +218,6 @@ fn session_identity_keeps_collected_facts() {
         ("u", "h", 7, Some(5))
     );
     assert_eq!(id.source, Source::Session);
-    assert_eq!(id.branch.as_deref(), Some("b"));
 }
 
 #[test]

@@ -29,7 +29,6 @@ fn queued(job: &str) -> QueueEvent {
             profile: None,
             source: None,
             note: None,
-            branch: None,
             cwd: None,
             timeout_s: None,
             github_run_url: None,

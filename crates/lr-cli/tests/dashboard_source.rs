@@ -68,7 +68,6 @@ fn summary(job: &str, state: JobState) -> JobSummary {
         profile: Some("unit".into()),
         source: None,
         note: None,
-        branch: None,
         cwd: None,
         timeout_s: None,
         github_run_url: None,

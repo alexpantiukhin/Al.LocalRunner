@@ -363,7 +363,6 @@ impl Engine {
             _ => lr_proto::ReadReply::Job(Box::new(lr_proto::JobDetail {
                 summary: f.summary.clone(),
                 note: None,
-                branch: f.summary.branch.clone(),
                 cwd: f.summary.cwd.clone(),
                 os_user: None,
                 source: f.summary.source,

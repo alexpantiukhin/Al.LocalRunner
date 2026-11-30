@@ -43,7 +43,6 @@ fn summary(job: &str, queued: u64) -> JobSummary {
         profile: Some("unit".into()),
         source: Some(WireSource::Session),
         note: None,
-        branch: None,
         cwd: None,
         timeout_s: None,
         github_run_url: None,
@@ -314,7 +313,6 @@ fn the_card_names_the_client_label_and_lists_the_profile_labels() {
     let detail = JobDetail {
         summary: run,
         note: None,
-        branch: None,
         cwd: None,
         os_user: None,
         source: None,
@@ -486,7 +484,6 @@ fn history_show_prints_the_card_with_steps_and_no_secret_values() {
     let detail = JobDetail {
         summary: summary("j1", H),
         note: Some("why".into()),
-        branch: Some("main".into()),
         cwd: Some("/work/repo".into()),
         os_user: Some("alex".into()),
         source: Some(WireSource::Session),
@@ -982,7 +979,6 @@ fn status_with_a_job_id_parses_and_prints_its_state_and_reason() {
     let mut detail = JobDetail {
         summary: summary("j2", H),
         note: None,
-        branch: None,
         cwd: None,
         os_user: None,
         source: Some(WireSource::Session),

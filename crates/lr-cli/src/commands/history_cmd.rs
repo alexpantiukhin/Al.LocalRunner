@@ -258,7 +258,6 @@ pub fn show_lines_for(broker: &str, d: &JobDetail, out: &Out) -> Vec<String> {
     card.row("labels", labels_text(&s.labels));
     card.row("source", source);
     card.row("note", dash(&d.note));
-    card.row("branch", dash(&d.branch));
     card.row("directory", dash(&d.cwd));
     card.row("os user", dash(&d.os_user));
     card.row("platform", dash(&s.platform));

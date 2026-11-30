@@ -33,9 +33,6 @@ pub(crate) fn header(job: &JobId, spec: &OrderSpec) -> String {
     if let Some(note) = &id.note {
         text.push_str(&format!("=== note: {note} ===\n"));
     }
-    if let Some(branch) = &id.branch {
-        text.push_str(&format!("=== branch {branch} · {} ===\n", id.cwd.display()));
-    }
     text
 }
 

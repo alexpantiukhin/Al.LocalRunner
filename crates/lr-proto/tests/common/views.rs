@@ -107,7 +107,6 @@ pub fn read_replies() -> Vec<ReadReply> {
         ReadReply::Job(Box::new(JobDetail {
             summary: summary(),
             note: Some("n".into()),
-            branch: Some("main".into()),
             cwd: Some("/w".into()),
             os_user: Some("alex".into()),
             source: Some(WireSource::Github),

@@ -128,7 +128,6 @@ impl Track {
                 sender_pid: self.order.submitter_pid,
                 sender_start: self.order.submitter_start,
                 cwd: PathBuf::new(),
-                branch: None,
                 worktree_root: None,
                 repo_root: None,
                 project: String::new(),
@@ -168,7 +167,6 @@ impl Track {
                 lr_core::Source::Github(_) => lr_proto::WireSource::Github,
             }),
             note: spec.and_then(|s| s.identity.note.clone()),
-            branch: spec.and_then(|s| s.identity.branch.clone()),
             cwd: spec.map(|s| s.identity.cwd.display().to_string()),
             timeout_s: spec.map(|s| s.requirements.timeout_s),
             github_run_url: spec.and_then(|s| match &s.identity.source {
