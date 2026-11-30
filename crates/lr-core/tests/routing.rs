@@ -2,8 +2,9 @@ mod common;
 
 use common::{entry, entry_with, ipc_runner, policy, req, runner, runner_at, running, set, site};
 use lr_core::{
-    check_runners, pick_next, suitable, suitable_for, Endpoint, MachineRef, MismatchReason, Plan, QueueEntry,
-    QueueState, Reject, RulePolicy, RunnerView, RunningJob, ServeLog, Timestamp, Wait, Zone,
+    check_runners, pick_next, suitable, suitable_for, Endpoint, MachineRef, MismatchReason, Plan,
+    QueueEntry, QueueState, Reject, RulePolicy, RunnerView, RunningJob, ServeLog, Timestamp, Wait,
+    Zone,
 };
 
 fn plan(p: &RulePolicy, queue: &[QueueEntry], runners: &[RunnerView], run: &[RunningJob]) -> Plan {
@@ -277,7 +278,13 @@ fn suitable_for_equals_suitable_for_the_same_client_and_requirements() {
         for r in &runners {
             let direct = suitable_for(&e.client, &e.order.requirements, r, &site());
             fits += usize::from(direct.is_ok());
-            assert_eq!(direct, suitable(e, r, &site()), "{} on {}", e.order.job.0, r.name);
+            assert_eq!(
+                direct,
+                suitable(e, r, &site()),
+                "{} on {}",
+                e.order.job.0,
+                r.name
+            );
         }
     }
     assert!(fits > 0 && fits < entries.len() * runners.len());

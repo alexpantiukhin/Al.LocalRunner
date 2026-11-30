@@ -22,7 +22,12 @@ pub fn suitable_for(
     runner: &RunnerView,
     site: &Site,
 ) -> Result<Zone, Mismatch> {
-    let zone = site.zone_between(&client.endpoint, &client.label, &runner.endpoint, &runner.name);
+    let zone = site.zone_between(
+        &client.endpoint,
+        &client.label,
+        &runner.endpoint,
+        &runner.name,
+    );
     let mut caps = runner.caps.clone();
     caps.zone = zone;
     let reasons = match satisfies(&caps, req) {

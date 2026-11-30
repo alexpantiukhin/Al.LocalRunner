@@ -1272,7 +1272,11 @@ fn fit(runner: &str, reasons: &[&str], state: RunnerLiveness) -> RunnerFit {
 
 async fn one_fits_of_three(h: &Harness) -> (Vec<Conn>, Conn) {
     let mut r1 = h
-        .member_runner("r1", "10.0.0.7", with_programs(linux(), &["android-emulator"]))
+        .member_runner(
+            "r1",
+            "10.0.0.7",
+            with_programs(linux(), &["android-emulator"]),
+        )
         .await;
     let r2 = h.member_runner("r2", "10.0.0.8", linux()).await;
     let small = with_programs(caps(&["linux"], 256, 2), &["android-emulator"]);
@@ -1313,7 +1317,11 @@ async fn explain_lists_fitting_and_not_fitting_runners_with_reasons() {
         fits,
         vec![
             fit("r1", &[], RunnerLiveness::Online),
-            fit("r2", &["android-emulator not found"], RunnerLiveness::Online),
+            fit(
+                "r2",
+                &["android-emulator not found"],
+                RunnerLiveness::Online
+            ),
             fit(
                 "r3",
                 &["needs 512 MB, the runner has 256"],
