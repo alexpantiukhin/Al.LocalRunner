@@ -187,9 +187,14 @@ pub fn check(
     let default = Path::new(".localrunner").join("profiles.toml");
     let path = file.unwrap_or(&default);
     let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
-    let mut profiles = lr_core::parse_profiles(&text).map_err(|e| e.to_string())?;
+    let parsed = lr_core::parse_profile_file(&text).map_err(|e| e.to_string())?;
+    let (mut profiles, mut broken) = (parsed.profiles, parsed.broken);
     let ignored = lr_core::ignored_sections(&text).map_err(|e| e.to_string())?;
     if let Some(name) = profile {
+        if let Some(b) = broken.iter().find(|b| b.name == name) {
+            return Err(b.error.to_string());
+        }
+        broken.clear();
         profiles.retain(|p| p.name == name);
         if profiles.is_empty() {
             return Err(format!("no profile {name} in {}", path.display()));
@@ -212,7 +217,7 @@ pub fn check(
         .iter()
         .flat_map(|p| super::variant_check::variant_warnings(p, &facts))
         .collect();
-    let ok = verdict(&profiles, secrets_ok);
+    let ok = verdict(&profiles, secrets_ok) && broken.is_empty();
     let summaries: Vec<ProfileSummary> = profiles.iter().map(summarize).collect();
     let variant_lines: Vec<String> = variant_lines
         .into_iter()
@@ -224,6 +229,10 @@ pub fn check(
             "ok": ok,
             "profiles": summaries,
             "ignored_sections": ignored,
+            "broken": broken
+                .iter()
+                .map(|b| serde_json::json!({ "profile": b.name, "error": b.error.to_string() }))
+                .collect::<Vec<_>>(),
             "variant_warnings": variant_lines,
             "secrets": { "ok": secrets_ok, "lines": secret_lines },
         });
@@ -235,7 +244,10 @@ pub fn check(
             "warning: ignored top-level section [{name}]: only [profile.<name>] and [needs.<name>] are read"
         );
     }
-    if profiles.is_empty() {
+    for b in &broken {
+        println!("error: profile {} cannot be used: {}", b.name, b.error);
+    }
+    if profiles.is_empty() && broken.is_empty() {
         println!("no profiles in {}", path.display());
     }
     for l in summary_lines(&summaries)

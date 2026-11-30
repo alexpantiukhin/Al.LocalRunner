@@ -1,8 +1,8 @@
 use crate::handles::checked_dir;
 use lr_abstractions::{Files, Frame, MAX_FRAME_BYTES};
 use lr_core::{
-    bind_args, parse_profiles, resolve_for_platform, validate_label, JobId, Profile, Requirements,
-    Timestamp,
+    bind_args, parse_profile_file, resolve_for_platform, validate_label, BrokenProfile, JobId,
+    Profile, ProfileFile, Requirements, Timestamp,
 };
 use lr_proto::{HubToBroker, Order, OrderSpec, ResourceOverride, SubmitRequest, WireCode};
 use std::path::PathBuf;
@@ -20,17 +20,24 @@ pub(crate) struct Built {
     pub(crate) spec: OrderSpec,
 }
 
-fn pick(profiles: Vec<Profile>, wanted: Option<&str>, origin: &str) -> Result<Profile, Refusal> {
+fn pick(file: ProfileFile, wanted: Option<&str>, origin: &str) -> Result<Profile, Refusal> {
+    let broken = |b: &BrokenProfile| invalid(format!("{origin}: {}", b.error));
     if let Some(name) = wanted {
-        return profiles
+        if let Some(b) = file.broken.iter().find(|b| b.name == name) {
+            return Err(broken(b));
+        }
+        return file
+            .profiles
             .into_iter()
             .find(|p| p.name == name)
             .ok_or_else(|| invalid(format!("profile `{name}` is not in {origin}")));
     }
-    let names: Vec<String> = profiles.iter().map(|p| p.name.clone()).collect();
-    let mut all = profiles.into_iter();
-    match (all.next(), all.next()) {
-        (Some(only), None) => Ok(only),
+    let mut names: Vec<String> = file.profiles.iter().map(|p| p.name.clone()).collect();
+    names.extend(file.broken.iter().map(|b| b.name.clone()));
+    names.sort();
+    match (file.profiles.into_iter().next(), file.broken.first()) {
+        (Some(only), None) if names.len() == 1 => Ok(only),
+        (None, Some(b)) if names.len() == 1 => Err(broken(b)),
         _ => Err(invalid(format!(
             "{origin} has {} profiles; name one: {}",
             names.len(),
@@ -39,9 +46,9 @@ fn pick(profiles: Vec<Profile>, wanted: Option<&str>, origin: &str) -> Result<Pr
     }
 }
 
-fn parse(bytes: &[u8], origin: &str) -> Result<Vec<Profile>, Refusal> {
+fn parse(bytes: &[u8], origin: &str) -> Result<ProfileFile, Refusal> {
     let text = std::str::from_utf8(bytes).map_err(|_| invalid(format!("{origin} is not UTF-8")))?;
-    parse_profiles(text).map_err(|e| invalid(format!("{origin}: {e}")))
+    parse_profile_file(text).map_err(|e| invalid(format!("{origin}: {e}")))
 }
 
 fn platform_of(profile: &Profile, flag: Option<&str>) -> Result<Option<String>, Refusal> {
@@ -301,5 +308,35 @@ impl JobIds {
             }
         }
         JobId(format!("j{:x}-{:x}", self.last_ms, self.counter))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const FILE: &str = "[profile.good]\ntimeout_s = 5\ncommand = \"a\"\n[profile.new]\ntimeout_s = 5\ncommand = \"b\"\nbrand_new_key = 1\n";
+
+    fn parsed() -> ProfileFile {
+        parse(FILE.as_bytes(), "profiles.toml").unwrap()
+    }
+
+    #[test]
+    fn the_good_profile_of_a_file_with_a_broken_one_is_picked() {
+        let p = pick(parsed(), Some("good"), "profiles.toml").unwrap();
+        assert_eq!(p.name, "good");
+    }
+
+    #[test]
+    fn the_broken_profile_is_refused_with_its_error() {
+        let Refusal::Invalid(text) = pick(parsed(), Some("new"), "profiles.toml").unwrap_err();
+        assert!(text.starts_with("profiles.toml: "), "{text}");
+        assert!(text.contains("brand_new_key"), "{text}");
+    }
+
+    #[test]
+    fn without_a_name_both_kinds_are_counted_and_listed() {
+        let Refusal::Invalid(text) = pick(parsed(), None, "profiles.toml").unwrap_err();
+        assert!(text.contains("has 2 profiles; name one: good, new"), "{text}");
     }
 }
