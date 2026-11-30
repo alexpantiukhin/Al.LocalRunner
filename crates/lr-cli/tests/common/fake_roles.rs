@@ -36,6 +36,8 @@ pub struct FakeRoles {
     pub service_runner: Option<Option<bool>>,
     pub service_unreachable: bool,
     pub pool_hangs: bool,
+    pub service_rights: bool,
+    pub service_starts: Mutex<Vec<Vec<String>>>,
 }
 
 impl FakeRoles {
@@ -58,6 +60,8 @@ impl FakeRoles {
             service_runner: None,
             service_unreachable: false,
             pool_hangs: false,
+            service_rights: true,
+            service_starts: Mutex::new(Vec::new()),
         }
     }
 
@@ -101,6 +105,14 @@ impl Roles for FakeRoles {
 
     async fn runner_service(&self, _name: &str) -> Option<Option<bool>> {
         self.service_runner
+    }
+
+    async fn start_runner_services(&self, names: &[String]) -> Vec<String> {
+        self.service_starts.lock().unwrap().push(names.to_vec());
+        match self.service_rights {
+            true => names.to_vec(),
+            false => Vec::new(),
+        }
     }
 
     async fn running_jobs(&self) -> Option<Vec<String>> {

@@ -178,12 +178,17 @@ pub struct ProfileFile {
     pub profiles: Vec<Profile>,
     /// Profiles with an error, ordered by name.
     pub broken: Vec<BrokenProfile>,
+    /// Errors of `[needs.<name>]` sets; a profile that uses a broken set is in `broken` too.
+    pub broken_needs: Vec<ProfileError>,
 }
 
 /// Parses `.localrunner/profiles.toml` into validated profiles ordered by name; the first
 /// broken profile fails the whole file.
 pub fn parse_profiles(text: &str) -> Result<Vec<Profile>, ProfileError> {
     let file = parse_profile_file(text)?;
+    if let Some(e) = file.broken_needs.into_iter().next() {
+        return Err(e);
+    }
     match file.broken.into_iter().next() {
         Some(b) => Err(b.error),
         None => Ok(file.profiles),
@@ -216,7 +221,12 @@ pub fn parse_profile_file(text: &str) -> Result<ProfileFile, ProfileError> {
         broken.push(BrokenProfile { name, error });
     }
     broken.sort_by(|a, b| a.name.cmp(&b.name));
-    Ok(ProfileFile { profiles, broken })
+    let broken_needs = sets.into_values().filter_map(Result::err).collect();
+    Ok(ProfileFile {
+        profiles,
+        broken,
+        broken_needs,
+    })
 }
 
 fn build_one(

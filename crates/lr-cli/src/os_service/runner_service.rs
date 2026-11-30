@@ -932,12 +932,12 @@ pub fn unreachable_line(os: Os, name: &str, running: Option<bool>, what: &str) -
 
 /// What `upgrade` says of runner `name` installed as an OS service: the service keeps running
 /// the old binary (Windows) or stays stopped after the drain (Linux, macOS), and `up` does not
-/// start a copy of it, so an administrator restarts it.
+/// start a copy of it, so `upgrade` asks for administrator rights and starts the service again.
 pub fn upgrade_line(os: Os, name: &str) -> String {
     let service = service_name(os, name);
     format!(
-        "runner {name} runs as the OS service {service}: upgrade replaces the binary but does \
-         not restart the service; afterwards restart it as administrator: {}",
+        "runner {name} runs as the OS service {service}: upgrade starts it again after the binary \
+         is replaced and asks for administrator rights for that; by hand: {}",
         super::state::named_restart_command(os, &service)
     )
 }

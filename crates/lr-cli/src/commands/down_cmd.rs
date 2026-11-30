@@ -370,6 +370,11 @@ pub trait Roles: Send + Sync {
     async fn runner_service(&self, _name: &str) -> Option<Option<bool>> {
         None
     }
+    /// Starts the OS services of runners `names` again, asking for administrator rights once;
+    /// the names that were started. The default starts none.
+    async fn start_runner_services(&self, _names: &[String]) -> Vec<String> {
+        Vec::new()
+    }
 }
 
 /// The broker service as seen without administrator rights.
@@ -423,6 +428,10 @@ pub struct IpcRoles<'a> {
     pub layout: &'a Layout,
     /// The OS principal the runner and hub channels are named after.
     pub principal: String,
+    /// `--no-elevate`: never ask for administrator rights.
+    pub no_elevate: bool,
+    /// This process is the elevated re-run of a command.
+    pub elevated_child: bool,
 }
 
 #[async_trait]
@@ -488,6 +497,54 @@ impl Roles for IpcRoles<'_> {
         .await
     }
 
+    async fn start_runner_services(&self, names: &[String]) -> Vec<String> {
+        let session = super::rights::session(false, self.no_elevate, self.elevated_child);
+        let mut args = super::rights::layout_args(self.layout);
+        args.extend(["runner".into(), "restart-service".into()]);
+        args.extend(names.iter().cloned());
+        let need = super::rights::Need {
+            what: "runner restart-service",
+            why: "start the OS services of the runners again after the binary was replaced",
+        };
+        let names = names.to_vec();
+        tokio::task::spawn_blocking(move || {
+            let Ok(exe) = std::env::current_exe() else {
+                return Vec::new();
+            };
+            let mut stdio = Stdio::new();
+            let mut console = stdio.console();
+            let mut err = std::io::stderr();
+            let outcome = super::rights::ask_for_rights(
+                &need,
+                &session,
+                &args,
+                &mut console,
+                &crate::config_edit::OsElevator,
+                Os::current(),
+                &exe,
+                &mut err,
+            );
+            let done = match outcome {
+                Ok(super::rights::Outcome::Here) => {
+                    super::service_cmd::restart_runner_services_on(
+                        &crate::os_service::OsSystem,
+                        Os::current(),
+                        &names,
+                    ) == 0
+                }
+                Ok(super::rights::Outcome::Elevated(code)) => code == 0,
+                _ => false,
+            };
+            if done {
+                names
+            } else {
+                Vec::new()
+            }
+        })
+        .await
+        .unwrap_or_default()
+    }
+
     async fn broker_service_state(&self) -> ServiceState {
         if !self.layout.broker_is_service() {
             return ServiceState::NotInstalled;
@@ -506,7 +563,12 @@ impl Roles for IpcRoles<'_> {
 /// role refused to stop or the wait for draining runners was interrupted.
 pub async fn down(layout: &Layout, names: Vec<String>, cancel: bool) -> Result<i32, String> {
     let principal = lr_net::current_os_principal().map_err(|e| e.to_string())?;
-    let roles = IpcRoles { layout, principal };
+    let roles = IpcRoles {
+        layout,
+        principal,
+        no_elevate: false,
+        elevated_child: false,
+    };
     down_with(layout, names, cancel, &roles, ctrl_c()).await
 }
 
@@ -520,7 +582,12 @@ pub async fn down_cli(
 ) -> Result<i32, String> {
     let wait = wait.map(exit_limit);
     let principal = lr_net::current_os_principal().map_err(|e| e.to_string())?;
-    let roles = IpcRoles { layout, principal };
+    let roles = IpcRoles {
+        layout,
+        principal,
+        no_elevate: false,
+        elevated_child: false,
+    };
     let mut stdio = Stdio::new();
     let mut console = stdio.console();
     if !cancel_confirmed(cancel, yes, &mut console)? {
@@ -745,7 +812,12 @@ pub async fn down_for(
 /// is 1 when the role does not run, refused to stop or did not exit in time.
 pub async fn stop_one(layout: &Layout, target: Target, within: Duration) -> Result<i32, String> {
     let principal = lr_net::current_os_principal().map_err(|e| e.to_string())?;
-    let roles = IpcRoles { layout, principal };
+    let roles = IpcRoles {
+        layout,
+        principal,
+        no_elevate: false,
+        elevated_child: false,
+    };
     stop_one_with(target, within, &roles).await
 }
 

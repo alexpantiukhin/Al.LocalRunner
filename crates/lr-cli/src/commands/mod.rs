@@ -970,6 +970,9 @@ pub async fn run(cli: Cli) -> i32 {
                         dry_run,
                     },
             } => runner_cache_cmd::clean(&layout, name, older_than, dry_run).await,
+            RunnerAction::RestartService { names } => {
+                service_cmd::restart_runner_services(&names, crate::host::is_elevated())
+            }
             RunnerAction::List => {
                 let result = admin_cmd::simple(&layout, lr_proto::AdminRequest::RunnerList).await;
                 let tail: Vec<String> = vec!["runner".into(), "list".into()];
@@ -1044,7 +1047,7 @@ pub async fn run(cli: Cli) -> i32 {
             let (dry_run, relay, yes) = (a.dry_run, upgrade_cmd::is_relay(&a), a.yes);
             let bin_dir = a.dir.clone();
             let compose = a.compose.clone();
-            let code = upgrade_cmd::upgrade(&layout, a).await;
+            let code = upgrade_cmd::upgrade(&layout, a, no_elevate, elevated_child).await;
             if code.is_ok() && !relay {
                 let mut stdio = confirm::Stdio::new();
                 let mut console = stdio.console();
