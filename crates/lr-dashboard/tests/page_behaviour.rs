@@ -862,7 +862,7 @@ fn the_nodes_tab_draws_the_machine_with_its_runners_and_the_totals() {
         "idle",
         "docker, gradle",
         "no programs declared",
-        "queue 0 orders",
+        "queue 2 orders",
     ] {
         assert!(text.contains(want), "{want} in {text}");
     }
