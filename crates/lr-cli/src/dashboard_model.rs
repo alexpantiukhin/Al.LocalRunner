@@ -3,13 +3,15 @@
 
 use crate::commands::view::{known_brokers, read};
 use crate::ipc_client::IpcClient;
+use crate::runner_rows::runner_rows;
 use lr_abstractions::HistoryWindow;
 use lr_core::{JobState, Timestamp};
 use lr_obs::Redactor;
 use lr_proto::{
     effective_limit, BrokerRunners, CliReply, CliRequest, DashboardJob, DashboardList,
     DashboardSnapshot, GridCount, HistoryFilter, HistoryPage, HubOrder, JobDetail, JobSummary,
-    ReadReply, ReadRequest, StatsFilter, StatsView, StatusFilter, StepView, HISTORY_LIMIT_MAX,
+    ReadReply, ReadRequest, RunnerCardRows, StatsFilter, StatsView, StatusFilter, StepView,
+    HISTORY_LIMIT_MAX,
 };
 use std::time::Duration;
 
@@ -138,6 +140,7 @@ pub async fn build_snapshot_page(
         brokers: brokers.clone(),
         jobs: Vec::new(),
         runners: Vec::new(),
+        runner_cards: Vec::new(),
         stats: StatsView {
             profiles: Vec::new(),
             clients: Vec::new(),
@@ -211,6 +214,12 @@ pub async fn build_snapshot_page(
         if let Ok(ReadReply::Runners { runners, .. }) =
             read(client, name, ReadRequest::Runners).await
         {
+            snap.runner_cards
+                .extend(runners.iter().map(|r| RunnerCardRows {
+                    broker: name.to_string(),
+                    runner: r.name.clone(),
+                    rows: runner_rows(r, &[]),
+                }));
             snap.runners.push(BrokerRunners {
                 broker: name.to_string(),
                 pool: status.pool,
@@ -297,7 +306,7 @@ pub fn add_hub_orders(snap: &mut DashboardSnapshot, orders: Vec<HubOrder>, filte
 }
 
 /// Keeps the last known rows of every broker `snap` found unreachable, marked stale: its jobs
-/// (in place of the hub's thinner rows of the same jobs) and its runners (spec 9.3).
+/// (in place of the hub's thinner rows of the same jobs), its runners and their cards (spec 9.3).
 pub fn keep_last_known(snap: &mut DashboardSnapshot, last: Option<&DashboardSnapshot>) {
     let Some(last) = last else {
         return;
@@ -331,6 +340,12 @@ pub fn keep_last_known(snap: &mut DashboardSnapshot, last: Option<&DashboardSnap
                 stale: true,
                 ..old.clone()
             });
+            snap.runner_cards.extend(
+                last.runner_cards
+                    .iter()
+                    .filter(|c| c.broker == old.broker)
+                    .cloned(),
+            );
         }
     }
 }

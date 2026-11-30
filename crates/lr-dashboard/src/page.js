@@ -6,10 +6,11 @@
   var params = new URLSearchParams(location.search);
   var S = {
     data: JSON.parse($("lr-data").textContent), tab: "queue", sort: { col: "", dir: 1 },
-    sel: -1, hp: { offset: 0, limit: 100 }, open: null, paused: false, missed: 0, log: "", logGen: 0, stick: false, step: "", stepAuto: true, as: params.get("as") || "", showOld: false
+    sel: -1, hp: { offset: 0, limit: 100 }, open: null, nodeQuery: "", paused: false, missed: 0, log: "", logGen: 0, stick: false, step: "", stepAuto: true, as: params.get("as") || "", showOld: false
   };
   var FILTERS = ["text", "project", "source", "label", "runner", "profile", "state", "period"];
   var FINAL = ["passed", "failed", "timeout", "cancelled", "lost"];
+  var TABS = ["queue", "history", "stats", "nodes"];
   function isRejected(s) { return s.state === "cancelled" && typeof s.reason === "string" && s.reason.indexOf("rejected_") === 0; }
   function shown(s) { return isRejected(s) ? "rejected" : s.state; }
 
@@ -114,7 +115,7 @@
   var QCOLS = ["position", "job", "state", "priority", "project", "source", "client_label", "labels", "profile", "cwd", "runner", "zone", "broker", "wait"];
   var HCOLS = ["job", "state", "project", "source", "client_label", "profile", "cwd", "runner", "zone", "priority", "broker", "queued", "finished", "duration"];
 
-  var bars = LRCharts.bars, meter = LRCharts.meter;
+  var bars = LRCharts.bars;
   function renderStats() {
     var root = $("tab-stats"), st = S.data.stats || { profiles: [], clients: [] };
     var want = (S.filters.profile || "").toLowerCase();
@@ -142,52 +143,12 @@
     kids.push(el("div", { cls: "group scroll" }, [LRCharts.lanes(S.data.jobs, now(), 86400000)]));
     root.replaceChildren.apply(root, kids);
   }
-  function runnerState(r) {
-    if (r.liveness === "stale") return "stale (silent " + (r.silent_for_s || 0) + " s)";
-    if (r.liveness === "offline") return "offline";
-    if (r.liveness === "online") return "online";
-    return r.online ? "online" : "offline";
-  }
   function oldToggle(count) {
     if (!count && !S.showOld) return null;
     var box = el("input", { type: "checkbox", id: "show-old" });
     box.checked = S.showOld;
     box.addEventListener("change", function () { S.showOld = box.checked; render(); });
     return el("label", { cls: "note old-toggle" }, [box, " Show runners offline for more than 7 days" + (count ? " (" + count + " hidden)" : "")]);
-  }
-  function renderRunners() {
-    var root = $("tab-runners"), hiddenOld = 0;
-    var kids = (S.data.runners || []).map(function (b) {
-      var p = b.pool;
-      var queued = S.data.jobs.filter(function (j) { return j.list === "queued" && j.broker === b.broker; });
-      var t = el("table", {}, [el("tr", {}, ["Runner", "State", "Platforms", "Queue", "Free mem", "Free CPU", "Tags held", "Services", "Enforcement", "Version", "Unmet"].map(function (h) { return el("th", { text: h }); }))]);
-      b.runners.filter(function (r) {
-        if (!S.showOld && !b.stale && graphLongOffline(r)) { hiddenOld += 1; return false; }
-        return !S.filters.runner || r.name.indexOf(S.filters.runner) >= 0;
-      }).forEach(function (r) {
-        t.appendChild(el("tr", { cls: b.stale ? "stale" : "" }, [
-          el("td", { text: r.name }),
-          el("td", { text: runnerState(r) + (r.last_seen ? " · " + when(r.last_seen) : "") }),
-          el("td", { text: (r.caps.platforms || []).join(", ") }),
-          el("td", { text: String(queued.filter(function (j) { var p = j.detail.summary.platform; return !p || (r.caps.platforms || []).indexOf(p) >= 0; }).length) }),
-          el("td", {}, [meter(r.free_mem_mb, r.caps.mem_mb, "MB")]),
-          el("td", {}, [meter(r.free_cpu, r.caps.cpu, "")]),
-          el("td", { text: r.held_tags.map(function (h) { return h.tag + (h.exclusive ? "!" : "") + (h.job ? "←" + h.job : ""); }).join(", ") }),
-          el("td", { text: r.services.map(function (s) { return s.name + ":" + s.state; }).join(", ") }),
-          el("td", { text: (r.caps.enforcement || "unknown") + (r.caps.enforce_limit ? "" : " (limit runs as warn)") }),
-          el("td", { text: r.caps.version || "" }),
-          el("td", { text: r.unmet.join(", ") })
-        ]));
-      });
-      return el("div", { cls: "group" + (b.stale ? " stale" : "") }, [
-        el("h2", { text: b.broker + " · queue " + queued.length + (b.stale ? " (stale)" : "") }),
-        el("p", {}, ["Pool memory ", meter(p.used_mem_mb, p.total_mem_mb, "MB"), " CPU ", meter(p.used_cpu, p.total_cpu, "")]),
-        el("div", { cls: "scroll" }, [t])
-      ]);
-    });
-    var toggle = oldToggle(hiddenOld);
-    if (toggle) kids.unshift(toggle);
-    root.replaceChildren.apply(root, kids.length ? kids : [el("p", { text: "No runners known." })]);
   }
   function svgEl(tag, attrs) {
     var n = document.createElementNS("http://www.w3.org/2000/svg", tag);
@@ -201,12 +162,12 @@
     var idle = r.state === "online" ? "idle" : r.state;
     var row = el("div", { cls: "rn " + r.state, title: r.name + " · " + capacity(r) + (r.tags.length ? " · " + r.tags.join(", ") : ""), "data-runner": r.name }, [
       el("span", { cls: "dot " + r.state }),
-      el("span", { cls: "rn-name", text: r.name }),
+      el("span", { cls: "rn-name" }, [r.name, r.warn ? el("span", { cls: "rn-warn", title: "programs not found or unmet", text: " ⚠" }) : null]),
       el("span", { cls: "rn-state", text: r.working ? "working" : idle }),
       el("span", { cls: "rn-cap", text: capacity(r) }),
-      el("span", { cls: "rn-tags", text: r.tags.length ? r.tagsText : "no programs declared" })
+      el("span", { cls: "rn-tags", text: r.tagsText })
     ]);
-    row.addEventListener("click", function (e) { e.stopPropagation(); openNode(m, r.name); });
+    row.addEventListener("click", function (e) { e.stopPropagation(); openRunner(m.broker, r.name); });
     return row;
   }
   function nodeColumn(m, title, list) {
@@ -233,29 +194,43 @@
     card.addEventListener("keydown", function (e) { if (e.key === "Enter") openNode(m); });
     return card;
   }
-  function openNode(m, runner) {
+  function openNode(m) {
     S.node = m.broker;
-    S.nodeRunner = runner || null;
+    S.nodeRunner = null;
     fillNode(m);
   }
-  function fillRunner(m, r, where) {
-    $("node-card-title").textContent = r.name;
-    var f = [["Machine", m.broker], ["Where", where], ["State", r.state], ["OS", r.os], ["Capacity", capacity(r)], ["Version", r.version], ["Last seen", r.lastSeen ? when(r.lastSeen) : null],
-      ["Tags", r.tags.join(", ")], ["Secrets", r.secrets.join(", ")], ["Job env", r.jobEnv.join(", ")], ["Timeout ceiling", r.maxJobTimeoutS ? dur(r.maxJobTimeoutS * 1000) : null], ["Zone for clients", r.zone], ["Kind", r.kind]];
-    var dl = $("node-card-fields");
+  function openRunner(broker, name) {
+    S.node = broker;
+    S.nodeRunner = name;
+    fillRunner(broker, name);
+  }
+  function cardOf(broker, name) {
+    return (S.data.runner_cards || []).filter(function (c) { return c.broker === broker && c.runner === name; })[0] || null;
+  }
+  function fillRunner(broker, name) {
+    var card = cardOf(broker, name), dl = $("node-card-fields");
+    $("node-card-title").textContent = name;
     dl.replaceChildren();
-    f.forEach(function (p) { if (p[1] != null && p[1] !== "") { dl.appendChild(el("dt", { text: p[0] })); dl.appendChild(el("dd", { text: String(p[1]) })); } });
+    if (!card) {
+      dl.appendChild(el("dt", { text: "" }));
+      dl.appendChild(el("dd", { text: "This snapshot carries no card for this runner." }));
+    } else {
+      card.rows.forEach(function (r) {
+        dl.appendChild(el("dt", { text: r.label }));
+        dl.appendChild(el("dd", { cls: r.tone && r.tone !== "plain" ? "tone-" + r.tone : "", text: r.value }));
+      });
+    }
     $("node-card").hidden = false;
   }
   function fillNode(m) {
     if (S.nodeRunner) {
-      var inBox = m.container.filter(function (r) { return r.name === S.nodeRunner; })[0];
-      var found = inBox || m.host.filter(function (r) { return r.name === S.nodeRunner; })[0];
-      if (found) { fillRunner(m, found, inBox ? "in a container" : "on the machine"); return; }
+      var known = m.host.concat(m.container).some(function (r) { return r.name === S.nodeRunner; });
+      if (known || cardOf(m.broker, S.nodeRunner)) { fillRunner(m.broker, S.nodeRunner); return; }
       S.nodeRunner = null;
     }
     $("node-card-title").textContent = m.broker;
-    var f = [["Zone", m.zone], ["State", m.state === "online" ? "online" : "no connection"], ["Roles", m.roles.join(", ")], ["OS", m.os], ["Disk free", m.diskFreeMb == null ? null : gb(m.diskFreeMb)], ["Pool", m.pool ? poolText(m.pool) : null], ["Queue", m.queue + (m.queue === 1 ? " order" : " orders")]];
+    var f = [["Zone", m.zone], ["State", m.state === "online" ? "online" : "no connection"], ["Roles", m.roles.join(", ")], ["OS", m.os], ["Disk free", m.diskFreeMb == null ? null : gb(m.diskFreeMb)], ["Pool", m.pool ? poolText(m.pool) : null], ["Queue", m.queue + (m.queue === 1 ? " order" : " orders")],
+      ["Orders in outbox", m.outbox == null ? null : String(m.outbox)]];
     m.host.forEach(function (r) { f.push(["Runner " + r.name, "on the machine · " + r.state + " · " + capacity(r)]); });
     m.container.forEach(function (r) { f.push(["Runner " + r.name, "container · " + r.state + " · " + capacity(r)]); });
     var dl = $("node-card-fields");
@@ -263,9 +238,17 @@
     f.forEach(function (p) { if (p[1] != null && p[1] !== "") { dl.appendChild(el("dt", { text: p[0] })); dl.appendChild(el("dd", { text: String(p[1]) })); } });
     $("node-card").hidden = false;
   }
+  function nodeSearch() {
+    if (S.nodeSearch) return S.nodeSearch;
+    var box = el("input", { type: "search", id: "node-search", placeholder: "runner or machine", "aria-label": "Find a runner or a machine" });
+    box.value = S.nodeQuery;
+    box.addEventListener("input", function () { S.nodeQuery = box.value; renderNodes(); box.focus(); });
+    S.nodeSearch = box;
+    return box;
+  }
   function renderNodes() {
-    var root = $("tab-nodes"), model = buildGraph(S.data, { showAll: S.showOld });
-    if (!model.machines.length) { root.replaceChildren(el("p", { text: "No machines known." })); $("node-card").hidden = true; return; }
+    var root = $("tab-nodes"), model = buildGraph(S.data, { showAll: S.showOld, query: S.nodeQuery });
+    if (!model.machines.length && !S.nodeQuery) { root.replaceChildren(el("p", { text: "No machines known." })); $("node-card").hidden = true; return; }
     var lay = layoutGraph(model), t = model.totals;
     var tiles = [
       ["Runners online", t.runnersOnline + " of " + t.runnersAll + (t.hiddenOffline ? " (+" + t.hiddenOffline + " long offline)" : "")], ["Machines online", t.machinesOnline + " of " + t.machinesAll],
@@ -286,7 +269,8 @@
       }
     });
     model.machines.forEach(function (m) { stage.appendChild(nodeMachine(m, lay.boxes[m.broker])); });
-    var parts = [el("div", { cls: "tiles" }, tiles)];
+    var parts = [el("div", { cls: "tiles" }, tiles), el("div", { cls: "bar node-search" }, [nodeSearch()])];
+    if (!model.machines.length) parts.push(el("p", { cls: "note", text: "No runner or machine matches." }));
     var toggle = oldToggle(t.hiddenOffline);
     if (toggle) parts.push(toggle);
     if (model.centre === null) parts.push(el("p", { cls: "note", text: "No local broker: machines are placed by their zone." }));
@@ -295,15 +279,6 @@
     var open = model.machines.filter(function (m) { return m.broker === S.node; })[0];
     if (open) fillNode(open); else $("node-card").hidden = true;
   }
-  function renderBrokers() {
-    var root = $("tab-brokers");
-    var t = el("table", {}, [el("tr", {}, ["Broker", "Zone", "Reachable", "Orders in outbox"].map(function (h) { return el("th", { text: h }); }))]);
-    (S.data.brokers || []).forEach(function (b) {
-      t.appendChild(el("tr", { cls: b.available ? "" : "stale" }, [b.name, b.zone || "", b.available ? "yes" : "no (data stale)", String(b.outbox)].map(function (v) { return el("td", { text: v }); })));
-    });
-    root.replaceChildren(el("div", { cls: "scroll" }, [t]));
-  }
-
   function renderPager() {
     var hp = S.data.history_page, text = $("hp-text");
     var shown = S.data.jobs.filter(function (j) { return j.list === "history"; }).length;
@@ -336,8 +311,6 @@
     if (S.tab === "queue") { renderTable($("queue-body"), QCOLS); renderQueueNote(); }
     if (S.tab === "history") { renderTable($("history-body"), HCOLS); renderPager(); }
     if (S.tab === "stats") renderStats();
-    if (S.tab === "runners") renderRunners();
-    if (S.tab === "brokers") renderBrokers();
     if (S.tab === "nodes") renderNodes();
     if (S.open) {
       var fresh = S.data.jobs.filter(function (j) { return j.detail.summary.job === S.open.detail.summary.job; })[0];
@@ -359,7 +332,8 @@
     var fromHash = FILTERS.some(function (k) { return h.has(k); });
     S.filters = {};
     FILTERS.forEach(function (k) { S.filters[k] = (fromHash ? h.get(k) : saved[k]) || ""; $("f-" + k).value = S.filters[k]; });
-    S.tab = h.get("tab") || "queue";
+    var tab = h.get("tab") || "queue";
+    S.tab = tab === "runners" || tab === "brokers" ? "nodes" : TABS.indexOf(tab) >= 0 ? tab : "queue";
     var sort = (h.get("sort") || "").replace(/^(-?)label$/, "$1client_label");
     S.sort = { col: sort.replace(/^-/, ""), dir: sort.charAt(0) === "-" ? -1 : 1 };
   }
@@ -482,7 +456,7 @@
   }
 
   function exportRows(kind) {
-    var rows = S.tab === "queue" || S.tab === "history" ? visible().map(function (r) { return r.j; }) : S.tab === "stats" ? [S.data.stats] : S.tab === "runners" || S.tab === "nodes" ? S.data.runners : S.data.brokers;
+    var rows = S.tab === "queue" || S.tab === "history" ? visible().map(function (r) { return r.j; }) : S.tab === "stats" ? [S.data.stats] : S.data.runners;
     var text, type;
     if (kind === "json") { text = JSON.stringify(rows, null, 2); type = "application/json"; } else {
       var cols = S.tab === "history" ? HCOLS : QCOLS;
@@ -544,7 +518,7 @@
     if (typing || e.ctrlKey || e.metaKey || e.altKey) return;
     if (pendingG) {
       pendingG = false;
-      var tab = { q: "queue", h: "history", s: "stats", r: "runners", b: "brokers", n: "nodes" }[e.key];
+      var tab = { q: "queue", h: "history", s: "stats", n: "nodes" }[e.key];
       if (tab) { S.tab = tab; S.sel = -1; saveState(); render(); }
       return;
     }

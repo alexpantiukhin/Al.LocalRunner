@@ -838,6 +838,7 @@ fn a_snapshot_asks_logs_of_running_and_finished_jobs_on_their_broker() {
             row("done", Some("b2"), DashboardList::History),
         ],
         runners: Vec::new(),
+        runner_cards: Vec::new(),
         stats: StatsView {
             profiles: Vec::new(),
             clients: Vec::new(),

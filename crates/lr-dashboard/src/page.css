@@ -100,6 +100,12 @@ dialog::backdrop { background: rgba(0,0,0,.4); }
 .rn { display: grid; grid-template-columns: auto 1fr auto; gap: 0 6px; align-items: center; padding: 3px 6px; background: var(--panel); border-radius: 4px; font-size: 12px; }
 .rn-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rn-state { color: var(--muted); }
+.rn-warn { color: var(--warn); }
+.card dd.tone-ok { color: var(--ok); }
+.card dd.tone-warn { color: var(--warn); }
+.card dd.tone-bad { color: var(--bad); }
+.card dd.tone-dim { color: var(--muted); }
+.node-search { padding: 0 0 8px; }
 .rn-cap { grid-column: 2 / 4; color: var(--muted); font-size: 11px; }
 .rn-tags { grid-column: 1 / 4; color: var(--muted); font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--skip); display: inline-block; }

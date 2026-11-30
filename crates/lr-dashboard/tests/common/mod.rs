@@ -124,6 +124,7 @@ pub fn snapshot() -> DashboardSnapshot {
             ),
         ],
         runners: vec![],
+        runner_cards: vec![],
         stats: StatsView {
             profiles: vec![],
             clients: vec![],
