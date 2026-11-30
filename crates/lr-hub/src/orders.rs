@@ -180,7 +180,8 @@ fn shape(
 ) -> Result<Shaped, Refusal> {
     let platform = platform_of(&profile, platform)?;
     if let Some(asked) = zones {
-        let names = |z: &BTreeSet<Zone>| z.iter().map(|z| z.as_str()).collect::<Vec<_>>().join(", ");
+        let names =
+            |z: &BTreeSet<Zone>| z.iter().map(|z| z.as_str()).collect::<Vec<_>>().join(", ");
         let mut allowed: BTreeSet<Zone> = profile.zone_steps_effective().keys().copied().collect();
         if let Some(own) = &profile.zones {
             allowed.retain(|z| own.contains(z));

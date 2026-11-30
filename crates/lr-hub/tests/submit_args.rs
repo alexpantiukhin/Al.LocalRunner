@@ -190,7 +190,6 @@ async fn non_empty_arg_gives_no_empty_warning() {
     until(&local, "order sent", || local.orders().len() == 1).await;
 }
 
-
 #[test]
 fn order_needs_narrows_the_zones_and_binds_the_args_into_the_step_commands() {
     let zoned = || {
@@ -202,12 +201,20 @@ fn order_needs_narrows_the_zones_and_binds_the_args_into_the_step_commands() {
     };
     let alpha = [("target".to_string(), "alpha".to_string())];
     let all = lr_hub::order_needs(zoned(), None, None, &alpha).unwrap();
-    assert!(all.commands.contains("cargo test alpha"), "{:?}", all.commands);
-    assert!(all.commands.contains("git fetch origin alpha && cargo test alpha"));
+    assert!(
+        all.commands.contains("cargo test alpha"),
+        "{:?}",
+        all.commands
+    );
+    assert!(all
+        .commands
+        .contains("git fetch origin alpha && cargo test alpha"));
     let local: std::collections::BTreeSet<Zone> = [Zone::Local].into();
     let near = lr_hub::order_needs(zoned(), None, Some(&local), &alpha).unwrap();
     assert_eq!(near.zones, Some(local));
-    assert!(!near.commands.contains("git fetch origin alpha && cargo test alpha"));
+    assert!(!near
+        .commands
+        .contains("git fetch origin alpha && cargo test alpha"));
     let beta = [("target".to_string(), "beta".to_string())];
     assert!(lr_hub::order_needs(zoned(), None, None, &beta)
         .unwrap()

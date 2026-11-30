@@ -148,7 +148,6 @@ fn checking_the_good_profile_by_name_ignores_the_broken_one() {
     assert!(err(&o).contains("brand_new_key"), "{}", err(&o));
 }
 
-
 #[test]
 fn profile_check_without_a_hub_falls_back_to_the_local_runners_and_says_so_in_one_line() {
     let dir = common::TempDir::new("no-hub");
@@ -177,7 +176,15 @@ fn profile_check_takes_the_options_of_submit_that_change_requirements() {
     let o = check(
         dir.path(),
         GOOD,
-        &["unit", "--platform", "linux", "--zones", "local,shared", "--arg", "a=b"],
+        &[
+            "unit",
+            "--platform",
+            "linux",
+            "--zones",
+            "local,shared",
+            "--arg",
+            "a=b",
+        ],
     );
     assert_eq!(o.status.code(), Some(0), "{}", err(&o));
 }

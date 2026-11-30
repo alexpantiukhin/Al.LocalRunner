@@ -1,10 +1,10 @@
-use lr_cli::commands::profile_summary::{run_warnings, summarize, summary_lines, verdict};
-use lr_core::parse_profiles;
 use lr_abstractions::fakes::{channel_pair, ManualClock};
 use lr_abstractions::{Frame, Peer, PeerAccess, Transport};
 use lr_cli::commands::profile_cmd::{hub_fits, Shape};
 use lr_cli::commands::profile_summary::fit_lines;
+use lr_cli::commands::profile_summary::{run_warnings, summarize, summary_lines, verdict};
 use lr_cli::ipc_client::IpcClient;
+use lr_core::parse_profiles;
 use lr_core::{Endpoint, Timestamp, Zone};
 use lr_proto::{
     BrokerStatus, CliRead, CliReply, CliRequest, IpcChannel, IpcOpenReply, ReadReply, ReadRequest,
@@ -85,7 +85,10 @@ fn two_brokers() -> Judge {
             fit("r1", &[], RunnerLiveness::Online),
             fit(
                 "r2",
-                &["android-emulator not found", "needs 512 MB, the runner has 256"],
+                &[
+                    "android-emulator not found",
+                    "needs 512 MB, the runner has 256",
+                ],
                 RunnerLiveness::Stale,
             ),
         ],
@@ -410,7 +413,9 @@ async fn profile_check_an_arg_that_selects_a_variant_changes_the_verdict() {
     });
     let (client, seen) = fake_hub(&["home"], judge).await;
     let profiles = parse_profiles(SHIP).unwrap();
-    let plain = hub_fits(&client, &profiles, &Shape::default()).await.unwrap();
+    let plain = hub_fits(&client, &profiles, &Shape::default())
+        .await
+        .unwrap();
     let deploy = Shape {
         args: vec![("what".into(), "deploy".into())],
         ..Shape::default()
@@ -432,7 +437,10 @@ async fn profile_check_an_arg_that_selects_a_variant_changes_the_verdict() {
         .collect();
     assert_eq!(
         commands,
-        vec![vec!["make build".to_string()], vec!["make deploy".to_string()]]
+        vec![
+            vec!["make build".to_string()],
+            vec!["make deploy".to_string()]
+        ]
     );
 }
 
@@ -459,7 +467,8 @@ async fn profile_check_zones_narrow_the_requirements_sent_to_the_hub() {
 #[tokio::test]
 async fn profile_check_a_profile_that_cannot_make_an_order_says_why_and_asks_nothing() {
     let (client, seen) = fake_hub(&["home"], two_brokers()).await;
-    let text = "[profile.multi]\ncommand = \"true\"\ntimeout_s = 5\nplatforms = [\"linux\", \"macos\"]\n";
+    let text =
+        "[profile.multi]\ncommand = \"true\"\ntimeout_s = 5\nplatforms = [\"linux\", \"macos\"]\n";
     let list = hub_fits(&client, &parse_profiles(text).unwrap(), &Shape::default())
         .await
         .unwrap();

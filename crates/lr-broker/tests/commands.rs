@@ -295,7 +295,6 @@ async fn the_restart_remark_ends_once_the_grace_period_after_a_restart_is_over()
     );
 }
 
-
 fn explained(reply: ReadReply) -> Vec<RunnerFit> {
     match reply {
         ReadReply::Explain { fits, .. } => fits.expect("the owner gets fits"),
