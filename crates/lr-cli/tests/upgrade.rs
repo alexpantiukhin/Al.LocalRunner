@@ -211,6 +211,7 @@ async fn run(case: Case) -> Outcome {
         roles.broker_stops(),
     );
     let out = String::from_utf8_lossy(&out).into_owned();
+    let service_starts = roles.service_starts.lock().unwrap().clone();
     Outcome {
         result,
         copies,
@@ -223,7 +224,7 @@ async fn run(case: Case) -> Outcome {
         broker_stops,
         out,
         said: roles.said(),
-        service_starts: roles.service_starts.lock().unwrap().clone(),
+        service_starts,
     }
 }
 
