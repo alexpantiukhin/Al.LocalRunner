@@ -1148,3 +1148,46 @@ fn a_machine_card_gives_the_os_and_the_free_disk_their_own_lines() {
         "{lines:?}"
     );
 }
+
+#[test]
+fn a_live_refresh_keeps_the_focus_and_the_caret_in_the_search_box_of_nodes() {
+    let mut v: Value = serde_json::from_str(&nodes_snapshot()).unwrap();
+    with_cards(&mut v);
+    let scenario = format!(
+        r##"{WALK}
+  location.hash = "#tab=nodes";
+  handlers.hashchange();
+  var box = find($("tab-nodes"), function (n) {{ return n.attrs && n.attrs.id === "node-search"; }})[0];
+  box.focus();
+  box.value = "dock";
+  box.setSelectionRange(2, 3);
+  box.fire("input");
+  out.typed = {{ focused: document.activeElement === box, caret: [box.selectionStart, box.selectionEnd] }};
+  sources[0].onopen(); await tick();
+  out.refreshed = {{ focused: document.activeElement === box, caret: [box.selectionStart, box.selectionEnd] }};
+  handlers["doc:keydown"]({{ key: "g", target: document.activeElement, preventDefault: function () {{}} }});
+  handlers["doc:keydown"]({{ key: "q", target: document.activeElement, preventDefault: function () {{}} }});
+  out.nodes = $("tab-nodes").hidden;
+  box.value = "nothing";
+  box.fire("input");
+  out.none = $("tab-nodes").text();
+"##
+    );
+    let out = run_snapshot(
+        "{ live: true, logs: {} }",
+        &v.to_string(),
+        &scenario,
+        "a_live_refresh_keeps_the_focus",
+    );
+    let kept = serde_json::json!({"focused": true, "caret": [2, 3]});
+    assert_eq!(out["typed"], kept, "{out}");
+    assert_eq!(out["refreshed"], kept, "{out}");
+    assert_eq!(out["nodes"], false, "keys typed in the box are not shortcuts: {out}");
+    assert!(
+        out["none"]
+            .as_str()
+            .unwrap()
+            .contains("No runner or machine matches."),
+        "{out}"
+    );
+}
