@@ -419,6 +419,8 @@ pub struct RunnerRow {
     pub services: BTreeMap<String, bool>,
     /// `[accept] min_mem_mb`.
     pub accept_min_mem_mb: Option<u64>,
+    /// `[accept] min_free_disk_mb`.
+    pub accept_min_free_disk_mb: Option<u64>,
     /// How the runner enforces declared resources (`os` or `watcher`); `None` when unknown.
     pub enforcement: Option<String>,
     /// The `localrunner` version the runner registered with; `None` when unknown.

@@ -67,6 +67,7 @@ fn runner_row(r: &Row<'_>) -> rusqlite::Result<RunnerRow> {
         free_disk_mb: col_u64(r, 8)?,
         services: col_json(r, 9)?,
         accept_min_mem_mb: accept_min_mem(r, 10)?,
+        accept_min_free_disk_mb: None,
         last_seen: col_opt_time(r, 11)?,
         state: col_enum(r, 12)?,
         enforcement: r.get(13)?,

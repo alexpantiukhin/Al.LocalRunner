@@ -21,6 +21,7 @@ async fn stored_runner(h: &Harness, name: &str) {
             free_disk_mb: 0,
             services: BTreeMap::new(),
             accept_min_mem_mb: None,
+            accept_min_free_disk_mb: None,
             enforcement: None,
             version: None,
             last_seen: Some(Timestamp(START)),

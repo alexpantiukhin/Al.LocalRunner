@@ -126,6 +126,7 @@ pub fn runner(name: &str, machine_name: &str) -> RunnerRow {
         free_disk_mb: 100_000,
         services: BTreeMap::new(),
         accept_min_mem_mb: None,
+        accept_min_free_disk_mb: None,
         enforcement: None,
         version: Some("0.2.0".to_string()),
         last_seen: None,

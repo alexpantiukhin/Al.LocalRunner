@@ -77,6 +77,30 @@ async fn a_draining_row_ends_when_the_runner_connects_again() {
 }
 
 #[tokio::test]
+async fn a_restored_runner_still_has_its_min_free_disk_mb() {
+    let h = Harness::start("");
+    let r = h
+        .member_runner(
+            "r1",
+            "10.0.0.7",
+            WireCapabilities {
+                accept_min_free_disk_mb: Some(40_960),
+                ..linux()
+            },
+        )
+        .await;
+    until_row_state(&h, "r1", RunnerState::Online).await;
+    r.close().await;
+    let h2 = h.restart().await;
+    let mut root = h2.local_hub("root").await;
+    let ReadReply::Runners { runners, .. } = root.read(ReadRequest::Runners).await else {
+        panic!("runners")
+    };
+    let r1 = runners.iter().find(|x| x.name == "r1").expect("restored");
+    assert_eq!(r1.caps.accept_min_free_disk_mb, Some(40_960));
+}
+
+#[tokio::test]
 async fn after_a_restart_runners_are_offline_with_the_pool_as_capacity_and_remote() {
     let h = Harness::start("[networks]\nhome = [\"10.0.0.0/24\"]\n");
     let r = h
