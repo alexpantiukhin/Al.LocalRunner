@@ -263,7 +263,7 @@ pub fn live_steps(
     steps
 }
 
-fn stored_needs(rec: &JobRecord) -> Option<JobNeeds> {
+pub(crate) fn stored_needs(rec: &JobRecord) -> Option<JobNeeds> {
     let spec: OrderSpec = serde_json::from_str(&rec.spec.resolved_json).ok()?;
     Some(JobNeeds {
         requirements: spec.requirements,

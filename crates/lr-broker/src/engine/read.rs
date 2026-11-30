@@ -135,8 +135,8 @@ impl Engine {
             ReadRequest::Explain { job, client: run } => {
                 self.explain(&viewer, client, job, run.as_deref()).await
             }
-            ReadRequest::Fits { .. } => ReadReply::Fits {
-                fits: Vec::new(),
+            ReadRequest::Fits { needs } => ReadReply::Fits {
+                fits: self.fit_list(&super::fits::client_view(client), &needs.requirements),
             },
             ReadRequest::Log {
                 job,
@@ -472,11 +472,18 @@ impl Engine {
             Some(j) if j.runner.is_none() && a.sees_fields() => self.wait_detail(viewer, key),
             _ => None,
         };
+        let fits = match (a.sees_fields(), self.find(key)) {
+            (false, _) => None,
+            (true, Some(j)) => Some(self.fit_list(&j.entry.client, &j.entry.order.requirements)),
+            (true, None) => crate::api::stored_needs(&rec).map(|needs| {
+                self.fit_list(&super::fits::client_view(asker), &needs.requirements)
+            }),
+        };
         ReadReply::Explain {
             job,
             text,
             detail,
-            fits: None,
+            fits,
         }
     }
 
