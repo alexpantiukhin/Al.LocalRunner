@@ -303,10 +303,7 @@ fn order_needs_applies_the_flags_of_the_run() {
         cpu: Some(3),
     };
     let needs = lr_hub::order_needs(unit.clone(), None, None, &[], flags).unwrap();
-    assert_eq!(
-        (needs.timeout_s, needs.mem_mb, needs.cpu),
-        (120, 4096, 3)
-    );
+    assert_eq!((needs.timeout_s, needs.mem_mb, needs.cpu), (120, 4096, 3));
     let above = lr_hub::RunResources {
         timeout_s: Some(601),
         ..run()

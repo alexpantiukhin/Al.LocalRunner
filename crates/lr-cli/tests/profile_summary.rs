@@ -487,7 +487,7 @@ async fn profile_check_a_profile_that_cannot_make_an_order_says_why_and_asks_not
         .all(|r| !matches!(r, CliRequest::Read(_))));
 }
 
-const NARROW: &str = "[profile.all]\ncommand = \"cargo test\"\ntimeout_s = 900\nmem_mb = 4096\ncpu = 4\n[profile.one]\ncommand = \"cargo test {t}\"\nfull = \"all\"\n[profile.one.args.t]\n";
+const NARROW: &str = "[profile.all]\ncommand = \"cargo test\"\ntimeout_s = 900\nmem_mb = 4096\ncpu = 4\n[profile.one]\ncommand = \"cargo test {t}\"\nfull = \"all\"\n[profile.one.args.t]\ndefault = \"x\"\n";
 
 fn one() -> Vec<lr_core::Profile> {
     parse_profiles(NARROW)
@@ -596,7 +596,11 @@ async fn profile_check_flags_of_the_run_on_a_profile_that_declares_them_change_t
         .await
         .unwrap();
     assert!(
-        above[0].error.as_deref().unwrap().contains("it only lowers"),
+        above[0]
+            .error
+            .as_deref()
+            .unwrap()
+            .contains("it only lowers"),
         "{above:?}"
     );
 }
