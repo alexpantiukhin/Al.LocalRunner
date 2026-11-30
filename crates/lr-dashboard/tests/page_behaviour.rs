@@ -165,9 +165,9 @@ fn the_chosen_step_follows_the_run_and_a_missing_section_is_said() {
 #[test]
 fn a_changed_hash_restores_the_view_with_its_tab_and_filters() {
     let scenario = r##"
-  location.hash = "#tab=runners";
+  location.hash = "#tab=nodes";
   handlers.hashchange();
-  out.runners = { queue: $("tab-queue").hidden, runners: $("tab-runners").hidden, text: $("tab-runners").text() };
+  out.nodes = { queue: $("tab-queue").hidden, nodes: $("tab-nodes").hidden, text: $("tab-nodes").text() };
   location.hash = "#tab=stats";
   handlers.hashchange();
   out.stats = $("tab-stats").text();
@@ -176,11 +176,10 @@ fn a_changed_hash_restores_the_view_with_its_tab_and_filters() {
   out.queue = { project: $("f-project").value, rows: $("queue-body").children.map(function (r) { return r.attrs["data-job"]; }) };
 "##;
     let out = run(scenario, "a_changed_hash_restores_the_view");
-    assert_eq!(out["runners"]["queue"], true, "{out}");
-    assert_eq!(out["runners"]["runners"], false);
-    let runners = out["runners"]["text"].as_str().unwrap();
-    assert!(runners.contains("home · queue 2"), "{runners}");
-    assert!(runners.contains("Queue"), "{runners}");
+    assert_eq!(out["nodes"]["queue"], true, "{out}");
+    assert_eq!(out["nodes"]["nodes"], false);
+    let nodes = out["nodes"]["text"].as_str().unwrap();
+    assert!(nodes.contains("queue 2 orders"), "{nodes}");
     let stats = out["stats"].as_str().unwrap();
     assert!(
         stats.contains("key-7"),
@@ -189,51 +188,6 @@ fn a_changed_hash_restores_the_view_with_its_tab_and_filters() {
     assert!(stats.contains("Saturation of the queue now"), "{stats}");
     assert_eq!(out["queue"]["project"], "alpha");
     assert_eq!(out["queue"]["rows"], serde_json::json!(["j-queued"]));
-}
-
-#[test]
-fn a_runner_is_shown_online_stale_or_offline_by_how_recently_it_was_heard() {
-    let mut v: Value = serde_json::from_str(&running(
-        StepState::Running,
-        StepState::Queued,
-        JobState::Running,
-    ))
-    .unwrap();
-    let base = v["runners"][0]["runners"][0].clone();
-    let named = |name: &str, online: bool, liveness: Option<&str>, silent: Option<u64>| {
-        let mut r = base.clone();
-        r["name"] = name.into();
-        r["online"] = online.into();
-        if let Some(l) = liveness {
-            r["liveness"] = l.into();
-        }
-        if let Some(s) = silent {
-            r["silent_for_s"] = s.into();
-        }
-        r
-    };
-    v["runners"][0]["runners"] = serde_json::json!([
-        named("fresh", true, Some("online"), Some(0)),
-        named("quiet", true, Some("stale"), Some(40)),
-        named("gone", false, Some("offline"), Some(90)),
-        named("legacy-up", true, None, None),
-        named("legacy-down", false, None, None),
-    ]);
-    let scenario = r##"
-  location.hash = "#tab=runners";
-  handlers.hashchange();
-  out.rows = $("tab-runners").text();
-"##;
-    let out = run_snapshot(
-        "{ live: true, logs: {} }",
-        &v.to_string(),
-        scenario,
-        "a_runner_is_shown_online_stale_or_offline",
-    );
-    let text = out["rows"].as_str().unwrap();
-    assert_eq!(text.matches("stale (silent 40 s)").count(), 1, "{text}");
-    assert_eq!(text.matches("offline").count(), 2, "{text}");
-    assert_eq!(text.matches("online").count(), 2, "{text}");
 }
 
 #[test]
@@ -612,77 +566,6 @@ fn the_own_runs_pin_does_not_override_the_history_order_and_a_zero_finish_is_kep
     );
 }
 
-#[test]
-fn a_runner_without_limit_support_is_marked_with_or_without_the_enforcement_field() {
-    let mut v: Value = serde_json::from_str(&running(
-        StepState::Running,
-        StepState::Queued,
-        JobState::Running,
-    ))
-    .unwrap();
-    let base = v["runners"][0]["runners"][0].clone();
-    let named = |name: &str, enforcement: Option<&str>, limit: bool| {
-        let mut r = base.clone();
-        r["name"] = name.into();
-        r["caps"]["enforce_limit"] = limit.into();
-        match enforcement {
-            Some(e) => r["caps"]["enforcement"] = e.into(),
-            None => {
-                r["caps"].as_object_mut().unwrap().remove("enforcement");
-            }
-        }
-        r
-    };
-    v["runners"][0]["runners"] = serde_json::json!([
-        named("current", Some("os"), true),
-        named("watching", Some("watcher"), false),
-        named("legacy", None, false),
-    ]);
-    let scenario = r##"
-      location.hash = "#tab=runners";
-      handlers.hashchange();
-      out.rows = $("tab-runners").text();
-    "##;
-    let out = run_snapshot(
-        "{ live: true, logs: {} }",
-        &v.to_string(),
-        scenario,
-        "legacy_enforcement",
-    );
-    let text = out["rows"].as_str().unwrap();
-    assert_eq!(text.matches("(limit runs as warn)").count(), 2, "{text}");
-    assert!(text.contains("unknown (limit runs as warn)"), "{text}");
-    assert!(text.contains("watcher (limit runs as warn)"), "{text}");
-}
-
-#[test]
-fn a_held_tag_without_a_visible_job_has_no_arrow() {
-    let mut v: Value = serde_json::from_str(&running(
-        StepState::Running,
-        StepState::Queued,
-        JobState::Running,
-    ))
-    .unwrap();
-    v["runners"][0]["runners"][0]["held_tags"] = serde_json::json!([
-        {"tag": "gpu", "job": "", "exclusive": true},
-        {"tag": "db", "job": "j7", "exclusive": false}
-    ]);
-    let scenario = r##"
-      location.hash = "#tab=runners";
-      handlers.hashchange();
-      out.rows = $("tab-runners").text();
-    "##;
-    let out = run_snapshot(
-        "{ live: true, logs: {} }",
-        &v.to_string(),
-        scenario,
-        "masked_held_tag",
-    );
-    let text = out["rows"].as_str().unwrap();
-    assert!(text.contains("gpu!, db←j7"), "{text}");
-    assert!(!text.contains("gpu!←"), "{text}");
-}
-
 const DEFERRED: &str = r#"
   var pending = [];
   var plainFetch = globalThis.fetch;
@@ -861,7 +744,7 @@ fn the_nodes_tab_draws_the_machine_with_its_runners_and_the_totals() {
         "working",
         "idle",
         "docker, gradle",
-        "no programs declared",
+        "no tags",
         "queue 2 orders",
     ] {
         assert!(text.contains(want), "{want} in {text}");
@@ -891,7 +774,7 @@ fn a_click_on_a_machine_opens_its_card_and_escape_closes_it() {
     assert_eq!(out["open"]["hidden"], false, "{out}");
     assert_eq!(out["open"]["title"], "home", "{out}");
     let fields = out["open"]["fields"].as_str().unwrap();
-    for want in ["Zone", "local", "docker-1", "container"] {
+    for want in ["Zone", "local", "docker-1", "container", "Orders in outbox"] {
         assert!(fields.contains(want), "{want} in {fields}");
     }
     assert_eq!(out["closed"], true, "{out}");
@@ -994,17 +877,26 @@ fn a_broker_without_runners_is_drawn_and_a_missing_local_broker_is_said() {
     assert!(text.contains("No local broker"), "{text}");
 }
 
+fn with_cards(v: &mut Value) {
+    v["runner_cards"] = serde_json::json!([
+        {"broker": "home", "runner": "box-1", "rows": [
+            {"label": "name", "value": "box-1", "tone": "plain"},
+            {"label": "machine", "value": "home-pc", "tone": "plain"}
+        ]},
+        {"broker": "home", "runner": "docker-1", "rows": [
+            {"label": "name", "value": "docker-1", "tone": "plain"},
+            {"label": "state", "value": "online, busy; can start a job now: no", "tone": "ok"},
+            {"label": "programs", "value": "git (only the programs declared in [programs] are listed)", "tone": "plain"},
+            {"label": "", "value": "programs not found: adb", "tone": "warn"},
+            {"label": "unmet", "value": "adb not found", "tone": "bad"}
+        ]}
+    ]);
+}
+
 #[test]
-fn a_click_on_a_runner_opens_the_card_of_the_runner_not_of_the_machine() {
+fn the_runner_card_lists_the_rows_of_the_model_and_has_no_field_list_of_its_own() {
     let mut v: Value = serde_json::from_str(&nodes_snapshot()).unwrap();
-    v["runners"][0]["runners"][1]["caps"]["version"] = "0.15.0".into();
-    v["runners"][0]["runners"][1]["caps"]["tags"] = serde_json::json!(["gradle"]);
-    v["runners"][0]["runners"][1]["caps"]["secrets"] = serde_json::json!({
-        "registry": {"source": "env", "set": false},
-        "signing": {"source": "file", "set": true}
-    });
-    v["runners"][0]["runners"][1]["caps"]["job_env"] =
-        serde_json::json!(["ANDROID_HOME", "JAVA_HOME"]);
+    with_cards(&mut v);
     let scenario = format!(
         r##"{WALK}
   location.hash = "#tab=nodes";
@@ -1012,35 +904,150 @@ fn a_click_on_a_runner_opens_the_card_of_the_runner_not_of_the_machine() {
   var rows = find($("tab-nodes"), function (n) {{ return n.attrs && n.attrs["data-runner"] === "docker-1"; }});
   out.rows = rows.length;
   rows[0].fire("click");
+  out.hidden = $("node-card").hidden;
   out.title = $("node-card-title").textContent;
-  out.fields = $("node-card-fields").text();
+  out.cells = $("node-card-fields").children.map(function (c) {{ return [c.tagName, c.textContent, c.className]; }});
 "##
     );
     let out = run_snapshot(
         "{ live: true, logs: {} }",
         &v.to_string(),
         &scenario,
-        "a_click_on_a_runner",
+        "the_runner_card_lists_the_rows",
     );
     assert_eq!(out["rows"], 1, "{out}");
+    assert_eq!(out["hidden"], false, "{out}");
     assert_eq!(out["title"], "docker-1", "{out}");
-    let fields = out["fields"].as_str().unwrap();
-    for want in [
-        "Machine",
-        "home",
-        "container",
-        "Version",
-        "0.15.0",
-        "Tags",
-        "gradle",
-        "Secrets",
-        "registry (env, not set), signing (file, set)",
-        "Job env",
-        "ANDROID_HOME, JAVA_HOME",
-        "Capacity",
+    assert_eq!(
+        out["cells"],
+        serde_json::json!([
+            ["DT", "name", ""], ["DD", "docker-1", ""],
+            ["DT", "state", ""], ["DD", "online, busy; can start a job now: no", "tone-ok"],
+            ["DT", "programs", ""], ["DD", "git (only the programs declared in [programs] are listed)", ""],
+            ["DT", "", ""], ["DD", "programs not found: adb", "tone-warn"],
+            ["DT", "unmet", ""], ["DD", "adb not found", "tone-bad"]
+        ]),
+        "{out}"
+    );
+}
+
+#[test]
+fn a_snapshot_without_runner_cards_shows_the_graph_and_no_card_error() {
+    let scenario = format!(
+        r##"{WALK}
+  location.hash = "#tab=nodes";
+  handlers.hashchange();
+  out.text = $("tab-nodes").text();
+  var rows = find($("tab-nodes"), function (n) {{ return n.attrs && n.attrs["data-runner"] === "box-1"; }});
+  rows[0].fire("click");
+  out.hidden = $("node-card").hidden;
+  out.title = $("node-card-title").textContent;
+  out.fields = $("node-card-fields").text();
+"##
+    );
+    let out = run_snapshot(
+        "{ live: true, logs: {} }",
+        &nodes_snapshot(),
+        &scenario,
+        "a_snapshot_without_runner_cards",
+    );
+    let text = out["text"].as_str().unwrap();
+    assert!(text.contains("box-1") && text.contains("docker-1"), "{text}");
+    assert_eq!(out["hidden"], false, "{out}");
+    assert_eq!(out["title"], "box-1", "{out}");
+    assert_eq!(
+        out["fields"], "This snapshot carries no card for this runner.",
+        "{out}"
+    );
+}
+
+#[test]
+fn there_are_no_runners_or_brokers_tabs_and_g_r_does_nothing() {
+    let html = include_str!("../src/page.html");
+    for gone in [
+        "data-tab=\"runners\"",
+        "data-tab=\"brokers\"",
+        "id=\"tab-runners\"",
+        "id=\"tab-brokers\"",
+        "runners, brokers",
     ] {
-        assert!(fields.contains(want), "{want} in {fields}");
+        assert!(!html.contains(gone), "{gone} in page.html");
     }
+    assert!(html.contains("<dt>g q | h | s | n</dt><dd>queue, history, stats, nodes</dd>"));
+    assert!(!PAGE.contains("function renderRunners(") && !PAGE.contains("function renderBrokers("));
+    let scenario = r##"
+  var press = function (k) { handlers["doc:keydown"]({ key: k, target: { tagName: "BODY" }, preventDefault: function () {} }); };
+  press("g"); press("r");
+  out.r = { queue: $("tab-queue").hidden, hash: location.hash };
+  press("g"); press("b");
+  out.b = { queue: $("tab-queue").hidden, hash: location.hash };
+  location.hash = "#tab=runners";
+  handlers.hashchange();
+  out.old = { nodes: $("tab-nodes").hidden, queue: $("tab-queue").hidden };
+"##;
+    let out = run_snapshot(
+        "{ live: true, logs: {} }",
+        &nodes_snapshot(),
+        scenario,
+        "no_runners_tab",
+    );
+    assert_eq!(out["r"], serde_json::json!({"queue": false, "hash": ""}), "{out}");
+    assert_eq!(out["b"], serde_json::json!({"queue": false, "hash": ""}), "{out}");
+    assert_eq!(
+        out["old"],
+        serde_json::json!({"nodes": false, "queue": true}),
+        "an old link to the Runners tab opens Nodes: {out}"
+    );
+}
+
+#[test]
+fn the_search_box_of_nodes_hides_the_runners_that_do_not_match() {
+    let mut v: Value = serde_json::from_str(&nodes_snapshot()).unwrap();
+    with_cards(&mut v);
+    let scenario = format!(
+        r##"{WALK}
+  location.hash = "#tab=nodes";
+  handlers.hashchange();
+  var box = find($("tab-nodes"), function (n) {{ return n.attrs && n.attrs.id === "node-search"; }})[0];
+  out.box = !!box;
+  box.value = "docker";
+  box.fire("input");
+  out.runners = find($("tab-nodes"), function (n) {{ return n.attrs && n.attrs["data-runner"]; }}).map(function (n) {{ return n.attrs["data-runner"]; }});
+  out.kept = find($("tab-nodes"), function (n) {{ return n.attrs && n.attrs.id === "node-search"; }})[0] === box;
+"##
+    );
+    let out = run_snapshot(
+        "{ live: true, logs: {} }",
+        &v.to_string(),
+        &scenario,
+        "the_search_box_of_nodes",
+    );
+    assert_eq!(out["box"], true, "{out}");
+    assert_eq!(out["runners"], serde_json::json!(["docker-1"]), "{out}");
+    assert_eq!(out["kept"], true, "the box survives the redraw: {out}");
+}
+
+#[test]
+fn a_runner_with_programs_not_found_is_marked_in_the_graph() {
+    let mut v: Value = serde_json::from_str(&nodes_snapshot()).unwrap();
+    v["runners"][0]["runners"][1]["caps"]["programs_missing"] = serde_json::json!(["adb"]);
+    let scenario = format!(
+        r##"{WALK}
+  location.hash = "#tab=nodes";
+  handlers.hashchange();
+  out.marks = find($("tab-nodes"), function (n) {{ return n.className === "rn-warn"; }}).length;
+  var row = find($("tab-nodes"), function (n) {{ return n.attrs && n.attrs["data-runner"] === "docker-1"; }})[0];
+  out.marked = find(row, function (n) {{ return n.className === "rn-warn"; }}).length;
+"##
+    );
+    let out = run_snapshot(
+        "{ live: true, logs: {} }",
+        &v.to_string(),
+        &scenario,
+        "a_runner_with_programs_not_found_is_marked",
+    );
+    assert_eq!(out["marks"], 1, "{out}");
+    assert_eq!(out["marked"], 1, "{out}");
 }
 
 #[test]

@@ -62,6 +62,14 @@ fn snapshot() -> DashboardSnapshot {
             runners: vec![runner_info()],
             stale: true,
         }],
+        runner_cards: vec![RunnerCardRows {
+            broker: "home".into(),
+            runner: "r-1".into(),
+            rows: vec![
+                CardRow::new("name", "r-1", CardTone::Plain),
+                CardRow::new("unmet", "adb not found", CardTone::Bad),
+            ],
+        }],
         stats: stats(),
         history_page: Some(HistoryPage {
             offset: 100,
@@ -116,4 +124,29 @@ fn a_job_row_of_an_older_hub_and_a_list_of_a_newer_one_still_read() {
     runners.as_object_mut().unwrap().remove("stale");
     let runners: BrokerRunners = serde_json::from_value(runners).unwrap();
     assert!(!runners.stale);
+}
+
+#[test]
+fn a_snapshot_has_runner_cards_and_an_older_snapshot_without_them_parses() {
+    let snap = snapshot();
+    let mut json = serde_json::to_value(&snap).unwrap();
+    assert_eq!(
+        json["runner_cards"],
+        serde_json::json!([{
+            "broker": "home",
+            "runner": "r-1",
+            "rows": [
+                {"label": "name", "value": "r-1", "tone": "plain"},
+                {"label": "unmet", "value": "adb not found", "tone": "bad"}
+            ]
+        }])
+    );
+    assert_eq!(
+        serde_json::from_value::<DashboardSnapshot>(json.clone()).unwrap(),
+        snap
+    );
+    json.as_object_mut().unwrap().remove("runner_cards");
+    let old: DashboardSnapshot = serde_json::from_value(json).unwrap();
+    assert!(old.runner_cards.is_empty());
+    assert_eq!(old.runners, snap.runners);
 }

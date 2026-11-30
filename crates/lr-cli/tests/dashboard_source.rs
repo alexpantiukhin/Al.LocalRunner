@@ -204,7 +204,13 @@ fn hub(
                     total: None,
                 },
                 ReadRequest::Runners => ReadReply::Runners {
-                    runners: vec![],
+                    runners: vec![serde_json::from_value(serde_json::json!({
+                        "name": format!("r-{name}"), "online": true, "last_seen": null,
+                        "caps": {"platforms": ["linux"], "mem_mb": 2048, "cpu": 2, "disk_mb": 1024},
+                        "free_mem_mb": 1024, "free_cpu": 1, "held_tags": [], "services": [],
+                        "unmet": ["adb not found"]
+                    }))
+                    .unwrap()],
                     pools: vec![],
                 },
                 ReadRequest::Stats(_) => ReadReply::Stats(stats(&format!("unit-{name}"))),
@@ -299,6 +305,17 @@ async fn snapshot_collects_queue_runners_and_history_from_every_broker() {
         .map(|r| (r.broker.as_str(), r.pool.total_mem_mb))
         .collect();
     assert_eq!(pools, [("home", 4096), ("office", 4096)]);
+    let cards: Vec<(&str, &str)> = snap
+        .runner_cards
+        .iter()
+        .map(|c| (c.broker.as_str(), c.runner.as_str()))
+        .collect();
+    assert_eq!(cards, [("home", "r-home"), ("office", "r-office")]);
+    assert_eq!(
+        snap.runner_cards[0].rows,
+        lr_cli::runner_rows::runner_rows(&snap.runners[0].runners[0], &[]),
+        "the card of the dashboard is the card of the CLI"
+    );
     let profiles: Vec<&str> = snap
         .stats
         .profiles
@@ -644,6 +661,16 @@ async fn stopped_broker_marks_its_data_stale_and_keeps_outbox_orders_and_log_cop
         .map(|r| (r.broker.as_str(), r.stale))
         .collect();
     assert_eq!(runners, [("home", false), ("office", true)]);
+    let cards: Vec<&str> = snap
+        .runner_cards
+        .iter()
+        .map(|c| c.runner.as_str())
+        .collect();
+    assert_eq!(
+        cards,
+        ["r-home", "r-office"],
+        "the last known card of an unreachable broker is kept"
+    );
     let log = log_copy(&after, &JobId("run-office".into()), &redactor)
         .await
         .unwrap();
