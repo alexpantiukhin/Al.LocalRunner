@@ -1,7 +1,8 @@
 var GRAPH_ZONES = ["shared", "lan", "remote"];
+var GRAPH_TAGS_SHOWN = 4;
 var GRAPH_RING = { shared: 260, lan: 340, remote: 420 };
 var GRAPH_ANGLE = { shared: -62, lan: 18, remote: -138 };
-var GRAPH_CARD = { runnerW: 200, runnerH: 38, head: 78, section: 18, pad: 10, gap: 8, minW: 260, margin: 12 };
+var GRAPH_CARD = { runnerW: 200, runnerH: 52, head: 94, section: 18, pad: 10, gap: 8, minW: 260, margin: 12 };
 
 function graphZone(zone) {
   return zone === "local" || zone === "shared" || zone === "lan" ? zone : "remote";
@@ -25,6 +26,11 @@ function graphPool(p) {
   };
 }
 
+function graphTags(tags, shown) {
+  var cut = tags.slice(0, shown), more = tags.length - cut.length;
+  return cut.join(", ") + (more > 0 ? " +" + more : "");
+}
+
 function graphRunner(r, reachable) {
   var caps = r.caps || {};
   var platforms = (caps.platforms || []).join("/");
@@ -35,6 +41,7 @@ function graphRunner(r, reachable) {
     working: state === "busy",
     version: caps.version || null,
     tags: (caps.tags || []).slice().sort(),
+    tagsText: graphTags((caps.tags || []).slice().sort(), GRAPH_TAGS_SHOWN),
     maxJobTimeoutS: typeof caps.max_job_timeout_s === "number" ? caps.max_job_timeout_s : null,
     lastSeen: r.last_seen || null,
     cpu: typeof caps.cpu === "number" ? caps.cpu : null,
@@ -47,7 +54,7 @@ function graphRunner(r, reachable) {
   };
 }
 
-function graphMachine(name, entry) {
+function graphMachine(name, entry, jobs) {
   var status = entry.status, group = entry.group;
   var reachable = (status ? status.available !== false : true) && !(group && group.stale);
   var m = {
@@ -55,6 +62,7 @@ function graphMachine(name, entry) {
     zone: graphZone(status && status.zone),
     state: reachable ? "online" : "offline",
     pool: graphPool(group && group.pool),
+    queue: jobs.filter(function (j) { return j.list === "queued" && j.broker === name; }).length,
     diskFreeMb: null,
     os: null,
     containerOs: null,
@@ -110,7 +118,7 @@ function buildGraph(data) {
   (data.runners || []).forEach(function (g) {
     if (!byName[g.broker]) { byName[g.broker] = { status: null, group: g }; order.push(g.broker); } else { byName[g.broker].group = g; }
   });
-  var machines = order.map(function (name) { return graphMachine(name, byName[name]); });
+  var machines = order.map(function (name) { return graphMachine(name, byName[name], data.jobs || []); });
   var centre = null;
   machines.forEach(function (m) { if (centre === null && m.zone === "local") centre = m.broker; });
   machines.forEach(function (m) { if (m.broker === centre) m.roles.push("hub"); });

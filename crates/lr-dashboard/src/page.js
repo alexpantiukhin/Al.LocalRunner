@@ -187,11 +187,12 @@
   function poolText(p) { return p ? "pool free " + p.freeCpu + "/" + p.totalCpu + " cores · " + gb(p.freeMemMb) + "/" + gb(p.totalMemMb) : "pool unknown"; }
   function nodeRunner(m, r) {
     var idle = r.state === "online" ? "idle" : r.state;
-    var row = el("div", { cls: "rn " + r.state, title: r.name + " · " + capacity(r), "data-runner": r.name }, [
+    var row = el("div", { cls: "rn " + r.state, title: r.name + " · " + capacity(r) + (r.tags.length ? " · " + r.tags.join(", ") : ""), "data-runner": r.name }, [
       el("span", { cls: "dot " + r.state }),
       el("span", { cls: "rn-name", text: r.name }),
       el("span", { cls: "rn-state", text: r.working ? "working" : idle }),
-      el("span", { cls: "rn-cap", text: capacity(r) })
+      el("span", { cls: "rn-cap", text: capacity(r) }),
+      el("span", { cls: "rn-tags", text: r.tags.length ? r.tagsText : "no programs declared" })
     ]);
     row.addEventListener("click", function (e) { e.stopPropagation(); openNode(m, r.name); });
     return row;
@@ -212,7 +213,8 @@
       ]),
       el("div", { cls: "node-line", text: down ? "no connection · last known values" : m.os || "OS unknown" }),
       el("div", { cls: "node-line", text: "disk free " + gb(m.diskFreeMb) }),
-      el("div", { cls: "node-line", text: poolText(m.pool) })
+      el("div", { cls: "node-line", text: poolText(m.pool) }),
+      el("div", { cls: "node-line", text: "queue " + m.queue + (m.queue === 1 ? " order" : " orders") })
     ].concat(cols.length ? [el("div", { cls: "cols" }, cols)] : []));
     card.style.left = box.x + "px"; card.style.top = box.y + "px"; card.style.width = box.w + "px";
     card.addEventListener("click", function () { openNode(m); });
@@ -241,7 +243,7 @@
       S.nodeRunner = null;
     }
     $("node-card-title").textContent = m.broker;
-    var f = [["Zone", m.zone], ["State", m.state === "online" ? "online" : "no connection"], ["Roles", m.roles.join(", ")], ["OS", m.os], ["Disk free", m.diskFreeMb == null ? null : gb(m.diskFreeMb)], ["Pool", m.pool ? poolText(m.pool) : null]];
+    var f = [["Zone", m.zone], ["State", m.state === "online" ? "online" : "no connection"], ["Roles", m.roles.join(", ")], ["OS", m.os], ["Disk free", m.diskFreeMb == null ? null : gb(m.diskFreeMb)], ["Pool", m.pool ? poolText(m.pool) : null], ["Queue", m.queue + (m.queue === 1 ? " order" : " orders")]];
     m.host.forEach(function (r) { f.push(["Runner " + r.name, "on the machine · " + r.state + " · " + capacity(r)]); });
     m.container.forEach(function (r) { f.push(["Runner " + r.name, "container · " + r.state + " · " + capacity(r)]); });
     var dl = $("node-card-fields");

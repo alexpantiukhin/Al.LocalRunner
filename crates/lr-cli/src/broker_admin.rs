@@ -6,7 +6,7 @@ use crate::admin::AdminApi;
 use crate::net::MergedListener;
 use async_trait::async_trait;
 use lr_abstractions::metric::{POLICY_RELOAD_TOTAL, RESULT};
-use lr_abstractions::{Clock, Listener, MachineKind, Meter, Peer};
+use lr_abstractions::{Clock, Listener, MachineKind, MachineRow, Meter, Peer};
 use lr_broker::policy::{check, explain_rules, load, HostResources, ListenValue, LocalUserEntry};
 use lr_broker::BrokerHandle;
 use lr_net::{
@@ -18,6 +18,36 @@ use lr_proto::{AdminReply, AdminRequest};
 use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
+
+/// The name of the key record that `remove` revokes for `name`: the exact name, or for a runner
+/// the name without the `local:` of the lists; the error names what is registered.
+pub fn removal_target<'a>(
+    known: &'a [MachineRow],
+    name: &'a str,
+    kind: MachineKind,
+) -> Result<&'a str, String> {
+    let has = |n: &str| known.iter().any(|m| m.name == n && m.kind == kind);
+    if has(name) {
+        return Ok(name);
+    }
+    if let Some(bare) = name
+        .strip_prefix("local:")
+        .filter(|b| kind == MachineKind::Runner && has(b))
+    {
+        return Ok(bare);
+    }
+    let word = format!("{kind:?}").to_lowercase();
+    let listed: Vec<&str> = known
+        .iter()
+        .filter(|m| m.kind == kind && m.revoked_at.is_none())
+        .map(|m| m.name.as_str())
+        .collect();
+    let hint = match listed.is_empty() {
+        true => format!("; no {word} is registered"),
+        false => format!("; registered: {}", listed.join(", ")),
+    };
+    Err(format!("no {word} named {name}{hint}"))
+}
 
 /// The broker's network listeners, started on demand.
 pub struct TlsListening {
@@ -395,9 +425,10 @@ impl BrokerAdmin {
             Ok(m) => m,
             Err(e) => return failed(e.to_string()),
         };
-        if !known.iter().any(|m| m.name == name && m.kind == kind) {
-            return failed(format!("no {kind:?} named {name}").to_lowercase());
-        }
+        let name = match removal_target(&known, name, kind) {
+            Ok(n) => n,
+            Err(e) => return failed(e),
+        };
         match self.registry.revoke(name, self.clock.now()).await {
             Err(e) => failed(e.to_string()),
             Ok(_) => {

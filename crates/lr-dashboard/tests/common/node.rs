@@ -2,9 +2,9 @@ use serde_json::Value;
 use std::io::Write;
 
 /// Runs `program` in node (fed on stdin, so its size is not bound by the command line) and
-/// parses what it prints as JSON. Without node the test is skipped, unless
-/// `LOCALRUNNER_REQUIRE_TEST_TOOLS` names `node` or `all`: then it fails.
-pub fn run(program: &str, test: &str) -> Option<Value> {
+/// parses what it prints as JSON. Without node the test fails and says why: a green run
+/// proves nothing about the page when the page code did not run.
+pub fn run(program: &str, test: &str) -> Value {
     let child = std::process::Command::new("node")
         .stdin(std::process::Stdio::piped())
         .stdout(std::process::Stdio::piped())
@@ -17,18 +17,9 @@ pub fn run(program: &str, test: &str) -> Option<Value> {
             drop(stdin);
             child.wait_with_output().unwrap()
         }
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-            let why = format!("node is not available ({e}), page code not executed");
-            let required = std::env::var("LOCALRUNNER_REQUIRE_TEST_TOOLS").unwrap_or_default();
-            assert!(
-                !required
-                    .split(',')
-                    .any(|t| t.trim() == "node" || t.trim() == "all"),
-                "LOCALRUNNER_REQUIRE_TEST_TOOLS={required} requires node, but {why}"
-            );
-            let _ = writeln!(std::io::stderr(), "SKIPPED {test}: {why}");
-            return None;
-        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => panic!(
+            "{test}: node is not available ({e}): the dashboard page tests run the page code in node; install node on this runner"
+        ),
         Err(e) => panic!("node did not start: {e}"),
     };
     assert!(
@@ -36,7 +27,7 @@ pub fn run(program: &str, test: &str) -> Option<Value> {
         "{}",
         String::from_utf8_lossy(&out.stderr)
     );
-    Some(serde_json::from_slice(&out.stdout).unwrap())
+    serde_json::from_slice(&out.stdout).unwrap()
 }
 
 /// The source of `function <name>(` in `script`, up to its balanced closing brace, with line
