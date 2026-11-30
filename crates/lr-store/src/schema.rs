@@ -34,7 +34,9 @@ pub static BROKER: Schema = Schema {
     application_id: 0x4c52_4231,
     version: 7,
     create: include_str!("sql/broker.sql"),
-    migrations: &[broker_v2, broker_v3, broker_v4, broker_v5, broker_v6, broker_v7],
+    migrations: &[
+        broker_v2, broker_v3, broker_v4, broker_v5, broker_v6, broker_v7,
+    ],
 };
 
 fn broker_v2(tx: &Transaction<'_>) -> rusqlite::Result<()> {
