@@ -206,7 +206,8 @@ fn hub(
                 ReadRequest::Runners => ReadReply::Runners {
                     runners: vec![serde_json::from_value(serde_json::json!({
                         "name": format!("r-{name}"), "online": true, "last_seen": null,
-                        "caps": {"platforms": ["linux"], "mem_mb": 2048, "cpu": 2, "disk_mb": 1024},
+                        "caps": {"platforms": ["linux"], "mem_mb": 2048, "cpu": 2, "disk_mb": 1024,
+                            "programs": [], "tags": [], "services": {}},
                         "free_mem_mb": 1024, "free_cpu": 1, "held_tags": [], "services": [],
                         "unmet": ["adb not found"]
                     }))
