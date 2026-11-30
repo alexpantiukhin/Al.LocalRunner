@@ -36,7 +36,6 @@ pub fn intake(client: &str, job: &str, profile: &str, queued_at: Timestamp) -> I
             source: SourceKind::Session,
             label: "agent".into(),
             note: None,
-            branch: Some("main".into()),
             cwd: "/work/repo".into(),
             profile: profile.to_string(),
             platform: Some("linux".into()),

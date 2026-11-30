@@ -56,8 +56,6 @@ pub struct JobRow {
     pub label: String,
     /// Note of the submitter.
     pub note: Option<String>,
-    /// Branch.
-    pub branch: Option<String>,
     /// Working directory on the client.
     pub cwd: String,
     /// Profile name.

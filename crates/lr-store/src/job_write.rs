@@ -70,11 +70,11 @@ pub(crate) fn accept(conn: &mut Connection, intake: Intake) -> R<Admission> {
         }
         let j = &intake.job;
         tx.execute(
-            "INSERT INTO job (client_key, id, project, source, label, note, branch, cwd, profile, \
+            "INSERT INTO job (client_key, id, project, source, label, note, cwd, profile, \
              platform, runner_name, client_machine, client_label, os_user, secrets, \
              queued_at, started_at, finished_at, state, exit_code, cancelled_by, \
              cancel_reason, peak_mem_mb, peak_disk_mb) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,\
-             ?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?22,?23,?24)",
+             ?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?22,?23)",
             params![
                 j.key.client,
                 j.key.job.0,
@@ -82,7 +82,6 @@ pub(crate) fn accept(conn: &mut Connection, intake: Intake) -> R<Admission> {
                 j.source.text(),
                 j.label,
                 j.note,
-                j.branch,
                 j.cwd,
                 j.profile,
                 j.platform,
