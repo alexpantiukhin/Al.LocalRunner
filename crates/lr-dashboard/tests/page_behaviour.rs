@@ -1362,7 +1362,7 @@ fn the_runners_tab_lists_fits_and_does_not_fit_with_reasons_and_states() {
 #[test]
 fn the_tab_is_on_a_queued_a_running_and_a_finished_job() {
     let out = nav(
-        r#"
+        r##"
   var open = async function (key, row) {
     row.fire("click"); await tick();
     var shownTab = !$("card-tab-runners").hidden;
@@ -1373,7 +1373,7 @@ fn the_tab_is_on_a_queued_a_running_and_a_finished_job() {
   await open("queued", $("queue-body").children[1]);
   location.hash = "#tab=history"; handlers.hashchange();
   await open("finished", $("history-body").children[0]);
-"#,
+"##,
         "the_tab_is_on_every_job",
     );
     for (key, job, state) in [
