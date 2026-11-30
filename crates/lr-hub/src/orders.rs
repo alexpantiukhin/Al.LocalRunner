@@ -337,6 +337,9 @@ mod tests {
     #[test]
     fn without_a_name_both_kinds_are_counted_and_listed() {
         let Refusal::Invalid(text) = pick(parsed(), None, "profiles.toml").unwrap_err();
-        assert!(text.contains("has 2 profiles; name one: good, new"), "{text}");
+        assert!(
+            text.contains("has 2 profiles; name one: good, new"),
+            "{text}"
+        );
     }
 }

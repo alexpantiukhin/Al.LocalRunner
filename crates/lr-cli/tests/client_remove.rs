@@ -128,7 +128,11 @@ async fn client_remove_revokes_the_key_and_drops_the_live_connection() {
     broker.stop();
 }
 
-fn row(name: &str, kind: lr_abstractions::MachineKind, revoked: bool) -> lr_abstractions::MachineRow {
+fn row(
+    name: &str,
+    kind: lr_abstractions::MachineKind,
+    revoked: bool,
+) -> lr_abstractions::MachineRow {
     lr_abstractions::MachineRow {
         name: name.into(),
         machine_id: "m".into(),

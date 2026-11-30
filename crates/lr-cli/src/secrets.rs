@@ -30,10 +30,9 @@ impl ConfigSecrets {
             .iter()
             .map(|(name, from)| {
                 let (source, set) = match from {
-                    SecretFrom::Env(var) => (
-                        "env",
-                        std::env::var(var).is_ok_and(|v| !v.is_empty()),
-                    ),
+                    SecretFrom::Env(var) => {
+                        ("env", std::env::var(var).is_ok_and(|v| !v.is_empty()))
+                    }
                     SecretFrom::File(path) => ("file", path.is_file()),
                     SecretFrom::Keychain(_) => ("keychain", false),
                 };

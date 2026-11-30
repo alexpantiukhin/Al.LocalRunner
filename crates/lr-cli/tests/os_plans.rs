@@ -2292,7 +2292,10 @@ fn the_launchd_agent_of_a_role_is_found_by_its_command_line() {
 fn restarting_a_runner_service_is_the_service_managers_restart_on_each_os() {
     use lr_cli::os_service::plans::restart_runner_service;
     assert_eq!(
-        runs(&restart_runner_service(Os::Linux, "al-localrunner-runner-r1")),
+        runs(&restart_runner_service(
+            Os::Linux,
+            "al-localrunner-runner-r1"
+        )),
         ["systemctl restart al-localrunner-runner-r1.service"]
     );
     assert_eq!(
@@ -2327,5 +2330,8 @@ fn a_runner_service_that_does_not_restart_gives_exit_code_1_and_the_others_still
     assert_eq!(restart_runner_services_on(&system, Os::Linux, &names), 1);
     assert_eq!(system.0.borrow().len(), 2);
     let system = Seen(RefCell::new(Vec::new()));
-    assert_eq!(restart_runner_services_on(&system, Os::Linux, &names[1..]), 0);
+    assert_eq!(
+        restart_runner_services_on(&system, Os::Linux, &names[1..]),
+        0
+    );
 }

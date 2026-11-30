@@ -888,8 +888,8 @@ async fn a_runner_service_is_started_again_after_the_binary_is_replaced_and_the_
 }
 
 #[tokio::test(start_paused = true)]
-async fn a_runner_service_left_stopped_ends_with_code_1_a_failed_result_and_the_command_to_start_it()
-{
+async fn a_runner_service_left_stopped_ends_with_code_1_a_failed_result_and_the_command_to_start_it(
+) {
     let mut c = case("0.1.0 (protocol 1.0)", "0.1.1 (protocol 1.0)");
     c.service_runner = Some(Some(false));
     c.service_rights = false;
@@ -901,7 +901,9 @@ async fn a_runner_service_left_stopped_ends_with_code_1_a_failed_result_and_the_
     assert!(!said.contains("\nok"), "{said}");
     let last = said.lines().rfind(|l| l.contains("is stopped")).unwrap();
     assert!(
-        last.contains("runner r1") && last.contains("is stopped") && last.contains("as administrator:"),
+        last.contains("runner r1")
+            && last.contains("is stopped")
+            && last.contains("as administrator:"),
         "{last}"
     );
 }

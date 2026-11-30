@@ -109,7 +109,10 @@ fn unknown_service_status_counts_as_unavailable() {
 #[test]
 fn secrets_and_job_env_names_are_optional_and_left_out_when_empty() {
     let mut v = serde_json::to_value(caps()).unwrap();
-    assert!(v.get("secrets").is_none() && v.get("job_env").is_none(), "{v}");
+    assert!(
+        v.get("secrets").is_none() && v.get("job_env").is_none(),
+        "{v}"
+    );
     let old: WireCapabilities = serde_json::from_value(v.clone()).unwrap();
     assert!(old.secrets.is_empty() && old.job_env.is_empty());
     v["secrets"] = json!({"registry": {"source": "env", "set": false}});
@@ -119,7 +122,10 @@ fn secrets_and_job_env_names_are_optional_and_left_out_when_empty() {
     assert!(!wire.secrets["registry"].set);
     assert!(wire.job_env.contains("JAVA_HOME"));
     let back = serde_json::to_value(&wire).unwrap();
-    assert_eq!(back["secrets"]["registry"], json!({"source": "env", "set": false}));
+    assert_eq!(
+        back["secrets"]["registry"],
+        json!({"source": "env", "set": false})
+    );
 }
 
 #[test]

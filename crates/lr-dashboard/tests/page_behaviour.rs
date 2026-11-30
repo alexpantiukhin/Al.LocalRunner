@@ -1003,7 +1003,8 @@ fn a_click_on_a_runner_opens_the_card_of_the_runner_not_of_the_machine() {
         "registry": {"source": "env", "set": false},
         "signing": {"source": "file", "set": true}
     });
-    v["runners"][0]["runners"][1]["caps"]["job_env"] = serde_json::json!(["ANDROID_HOME", "JAVA_HOME"]);
+    v["runners"][0]["runners"][1]["caps"]["job_env"] =
+        serde_json::json!(["ANDROID_HOME", "JAVA_HOME"]);
     let scenario = format!(
         r##"{WALK}
   location.hash = "#tab=nodes";

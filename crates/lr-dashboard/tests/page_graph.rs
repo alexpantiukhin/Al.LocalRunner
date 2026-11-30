@@ -390,5 +390,9 @@ fn a_broker_counts_the_orders_queued_on_it() {
         var g = buildGraph(data([{ name: "home", zone: "local" }, { name: "far", zone: "remote" }, { name: "idle", zone: "lan" }], jobs));
         console.log(JSON.stringify(g.machines.map(function (m) { return [m.broker, m.queue]; })));"#,
     );
-    assert_eq!(v, serde_json::json!([["home", 2], ["far", 1], ["idle", 0]]), "{v}");
+    assert_eq!(
+        v,
+        serde_json::json!([["home", 2], ["far", 1], ["idle", 0]]),
+        "{v}"
+    );
 }

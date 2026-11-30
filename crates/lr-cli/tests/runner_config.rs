@@ -100,10 +100,15 @@ fn elevation_and_secret_sources_are_read() {
 
 #[test]
 fn the_runner_tells_its_secrets_by_name_with_source_and_state_and_never_a_value() {
-    let exe = toml::Value::String(format!("file:{}", std::env::current_exe().unwrap().display()));
+    let exe = toml::Value::String(format!(
+        "file:{}",
+        std::env::current_exe().unwrap().display()
+    ));
     let gone = toml::Value::String(format!(
         "file:{}",
-        std::env::temp_dir().join("lr-no-such-secret-file").display()
+        std::env::temp_dir()
+            .join("lr-no-such-secret-file")
+            .display()
     ));
     let c = parse(
         &format!(

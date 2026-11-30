@@ -202,10 +202,9 @@ pub fn parse_profile_file(text: &str) -> Result<ProfileFile, ProfileError> {
     let file: RawFile = toml::from_str(text).map_err(|e| ProfileError::Syntax(e.to_string()))?;
     let mut sets: BTreeMap<String, Result<RawNeeds, ProfileError>> = BTreeMap::new();
     for (name, value) in file.needs {
-        let raw: Result<RawNeeds, ProfileError> =
-            value.try_into().map_err(|e: toml::de::Error| {
-                ProfileError::invalid(&format!("needs.{name}"), &error_key(&e), e.to_string())
-            });
+        let raw: Result<RawNeeds, ProfileError> = value.try_into().map_err(|e: toml::de::Error| {
+            ProfileError::invalid(&format!("needs.{name}"), &error_key(&e), e.to_string())
+        });
         sets.insert(name, raw);
     }
     let mut profiles = Vec::new();
@@ -247,7 +246,11 @@ fn build_one(
 fn check_full(profiles: &[Profile], broken: &[BrokenProfile]) -> Vec<(String, ProfileError)> {
     profiles
         .iter()
-        .filter_map(|p| check_full_of(p, profiles, broken).err().map(|e| (p.name.clone(), e)))
+        .filter_map(|p| {
+            check_full_of(p, profiles, broken)
+                .err()
+                .map(|e| (p.name.clone(), e))
+        })
         .collect()
 }
 
