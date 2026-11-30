@@ -190,6 +190,7 @@ fn status_json_has_project_source_label() {
             last_lines: Vec::new(),
             last_output_ago_ms: None,
             requested: None,
+            needs: None,
         }],
         queue: vec![QueueItem {
             summary: summary("j2", JobState::Queued),
@@ -199,6 +200,7 @@ fn status_json_has_project_source_label() {
             priority: None,
             requested: None,
             detail: None,
+            needs: None,
         }],
         recent: Vec::new(),
         pool: PoolLoad {
@@ -238,6 +240,7 @@ fn queue_of(items: Vec<(&str, Option<i64>, &[&str])>) -> Vec<(String, StatusView
                 priority,
                 requested: None,
                 detail: None,
+                needs: None,
             }
         })
         .collect();
@@ -313,6 +316,7 @@ fn status_shows_note_directory_and_age_of_each_job() {
             priority: None,
             requested: None,
             detail: None,
+            needs: None,
         }],
         recent: Vec::new(),
         pool: PoolLoad {
@@ -806,6 +810,7 @@ fn detail_with_label(label: Option<&str>) -> JobDetail {
         secrets: Vec::new(),
         cancelled_by: None,
         wait_reason: None,
+        needs: None,
     }
 }
 
@@ -859,6 +864,7 @@ fn status_with_output_age(ago: Option<u64>) -> Vec<(String, StatusView)> {
             last_lines: Vec::new(),
             last_output_ago_ms: ago,
             requested: None,
+            needs: None,
         }],
         queue: Vec::new(),
         recent: Vec::new(),

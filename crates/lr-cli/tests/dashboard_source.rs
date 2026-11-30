@@ -97,6 +97,7 @@ fn status(name: &str) -> StatusView {
             last_lines: vec![format!("{name} api_token=hunter2hunter2")],
             last_output_ago_ms: None,
             requested: None,
+            needs: None,
         }],
         queue: vec![QueueItem {
             summary: summary(&format!("wait-{name}"), JobState::Queued),
@@ -106,6 +107,7 @@ fn status(name: &str) -> StatusView {
             priority: None,
             requested: None,
             detail: None,
+            needs: None,
         }],
         recent: Vec::new(),
         pool: PoolLoad {

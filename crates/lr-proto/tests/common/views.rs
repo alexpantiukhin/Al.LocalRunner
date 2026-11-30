@@ -72,6 +72,7 @@ pub fn read_replies() -> Vec<ReadReply> {
                 last_lines: vec!["line".into()],
                 last_output_ago_ms: None,
                 requested: None,
+                needs: None,
             }],
             queue: vec![QueueItem {
                 summary: summary(),
@@ -81,6 +82,7 @@ pub fn read_replies() -> Vec<ReadReply> {
                 priority: None,
                 requested: None,
                 detail: None,
+                needs: None,
             }],
             recent: vec![JobSummary {
                 zone: None,
@@ -115,6 +117,7 @@ pub fn read_replies() -> Vec<ReadReply> {
             secrets: vec!["registry_auth".into()],
             cancelled_by: Some("dashboard:alex".into()),
             wait_reason: None,
+            needs: None,
         })),
         ReadReply::Explain {
             job: job(1),

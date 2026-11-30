@@ -2,8 +2,9 @@ use crate::caps::WireCapabilities;
 use crate::common::ServiceReport;
 use crate::reason::ReasonCode;
 use crate::stats_view::StatsView;
-use lr_core::{JobId, JobState, StepState, Timestamp};
+use lr_core::{JobId, JobState, Requirements, StepState, Timestamp};
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 
 /// Default and largest page of `history`.
 pub const HISTORY_LIMIT_DEFAULT: u64 = 100;
@@ -346,6 +347,11 @@ pub struct JobDetail {
     pub cancelled_by: Option<String>,
     /// Why it waits, for a queued job.
     pub wait_reason: Option<String>,
+    /// What the order needs from a runner, read from the stored order; absent for a reader who
+    /// does not see the order fields, when the stored order cannot be read, and from an older
+    /// broker.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub needs: Option<JobNeeds>,
 }
 
 /// A running job with steps and the tail of the current step.
@@ -366,6 +372,21 @@ pub struct RunningView {
     /// an older broker.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub requested: Option<Requested>,
+    /// What the job needs from a runner; absent for a reader who does not see the order
+    /// fields and from an older broker.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub needs: Option<JobNeeds>,
+}
+
+/// What an order needs from a runner: the requirements its profile gives and the profile
+/// arguments the submitter passed.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct JobNeeds {
+    /// The requirements of the order.
+    pub requirements: Requirements,
+    /// The profile arguments (`--arg`), as given.
+    #[serde(default)]
+    pub args: BTreeMap<String, String>,
 }
 
 /// What an order asks for.
@@ -498,6 +519,10 @@ pub struct QueueItem {
     /// peers.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub detail: Option<WaitDetail>,
+    /// What the order needs from a runner, hidden from a reader who may not see its fields.
+    /// Absent from older peers.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub needs: Option<JobNeeds>,
 }
 
 /// Pool load.

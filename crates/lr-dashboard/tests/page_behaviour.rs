@@ -1194,3 +1194,57 @@ fn a_live_refresh_keeps_the_focus_and_the_caret_in_the_search_box_of_nodes() {
         "{out}"
     );
 }
+
+const NEEDS_CARD: &str = r#"
+  sources[0].onopen(); await tick();
+  $("queue-body").children[0].fire("click"); await tick();
+  out.cells = $("card-fields").children.map(function (c) { return [c.tagName, c.textContent]; });
+"#;
+
+#[test]
+fn the_card_has_a_needs_block_and_an_older_snapshot_has_none() {
+    let mut v: Value = serde_json::from_str(&running(
+        StepState::Running,
+        StepState::Queued,
+        JobState::Running,
+    ))
+    .unwrap();
+    let older = run_snapshot(
+        "{ live: true, logs: {} }",
+        &v.to_string(),
+        NEEDS_CARD,
+        "no_needs",
+    );
+    v["jobs"][0]["needs"] = serde_json::json!([
+        {"label": "mem_mb", "value": "8192", "tone": "plain"},
+        {"label": "programs", "value": "cargo, git", "tone": "plain"}
+    ]);
+    let newer = run_snapshot(
+        "{ live: true, logs: {} }",
+        &v.to_string(),
+        NEEDS_CARD,
+        "needs",
+    );
+    let texts = |o: &Value| -> Vec<String> {
+        o["cells"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|c| c[1].as_str().unwrap().to_string())
+            .collect()
+    };
+    assert!(
+        !texts(&older).contains(&"Needs from a runner".to_string()),
+        "{older}"
+    );
+    let found = texts(&newer);
+    let at = found
+        .iter()
+        .position(|t| t == "Needs from a runner")
+        .unwrap_or_else(|| panic!("{newer}"));
+    assert_eq!(
+        found[at + 2..at + 6],
+        ["mem_mb", "8192", "programs", "cargo, git"],
+        "{newer}"
+    );
+}

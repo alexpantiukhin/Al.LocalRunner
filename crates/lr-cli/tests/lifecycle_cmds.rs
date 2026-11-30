@@ -146,6 +146,7 @@ fn status_masks_the_last_lines_of_running_jobs() {
             last_lines: vec!["login api_token=hunter2hunter2".into(), "ok".into()],
             last_output_ago_ms: None,
             requested: None,
+            needs: None,
         }],
         queue: Vec::new(),
         recent: Vec::new(),

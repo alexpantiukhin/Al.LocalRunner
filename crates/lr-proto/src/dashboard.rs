@@ -49,6 +49,10 @@ pub struct DashboardJob {
     /// What the job asked for, as [`crate::QueueItem::requested`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub requested: Option<crate::Requested>,
+    /// What the job needs from a runner as rows, built once for the CLI and the page; empty
+    /// when the broker gave none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub needs: Vec<CardRow>,
 }
 
 /// The runners of one broker with its pool load.

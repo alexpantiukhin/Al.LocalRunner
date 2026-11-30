@@ -321,6 +321,7 @@ fn the_card_names_the_client_label_and_lists_the_profile_labels() {
         secrets: Vec::new(),
         cancelled_by: None,
         wait_reason: None,
+        needs: None,
     };
     let text = show_lines("local", &detail).join("\n");
     assert!(has_words(&text, &["client_label", "agent-1"]), "{text}");
@@ -500,6 +501,7 @@ fn history_show_prints_the_card_with_steps_and_no_secret_values() {
         secrets: vec!["registry_auth".into()],
         cancelled_by: None,
         wait_reason: None,
+        needs: None,
     };
     let text = show_lines("local", &detail).join("\n");
     for needed in [
@@ -827,6 +829,7 @@ fn a_snapshot_asks_logs_of_running_and_finished_jobs_on_their_broker() {
         wait_code: None,
         priority: None,
         requested: None,
+        needs: Vec::new(),
     };
     let snap = DashboardSnapshot {
         taken_at: Timestamp(0),
@@ -987,6 +990,7 @@ fn status_with_a_job_id_parses_and_prints_its_state_and_reason() {
         secrets: Vec::new(),
         cancelled_by: None,
         wait_reason: Some("the runner is busy with order j1 (3 min)".into()),
+        needs: None,
     };
     detail.summary.state = JobState::Queued;
     let text = job_lines(

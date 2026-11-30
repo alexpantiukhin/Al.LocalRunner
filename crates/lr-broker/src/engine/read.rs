@@ -8,9 +8,10 @@ use crate::MAX_SUBSCRIPTIONS;
 use lr_abstractions::{Frame, JobFilter, JobKey, JobRecord, JobRow, StatsQuery};
 use lr_core::{JobId, JobState};
 use lr_proto::{
-    split_text, BlockingJob, BrokerToHub, JobSummary, LogChunk, PoolLoad, QueueItem, ReadAnswer,
-    ReadCall, ReadReply, ReadRequest, ReasonCode, RejectReason, Requested, RunnerLiveness,
-    RunningView, StatsFilter, StatusFilter, StatusView, WaitDetail, WireSource, CHUNK_TEXT_LIMIT,
+    split_text, BlockingJob, BrokerToHub, JobNeeds, JobSummary, LogChunk, PoolLoad, QueueItem,
+    ReadAnswer, ReadCall, ReadReply, ReadRequest, ReasonCode, RejectReason, Requested,
+    RunnerLiveness, RunningView, StatsFilter, StatusFilter, StatusView, WaitDetail, WireSource,
+    CHUNK_TEXT_LIMIT,
 };
 
 const CAPACITY_WAITS: [&str; 4] = ["runner_busy", "memory", "cpu", "tag"];
@@ -21,6 +22,13 @@ fn requested_of(job: &super::Job) -> Requested {
         mem_mb: want.mem_mb,
         cpu: want.cpu,
         tags: want.tags.iter().cloned().collect(),
+    }
+}
+
+fn needs_of(job: &super::Job) -> JobNeeds {
+    JobNeeds {
+        requirements: job.entry.order.requirements.clone(),
+        args: job.spec.args.iter().cloned().collect(),
     }
 }
 
@@ -242,6 +250,7 @@ impl Engine {
                 last_lines,
                 last_output_ago_ms,
                 requested: a.sees_fields().then(|| requested_of(job)),
+                needs: a.sees_fields().then(|| needs_of(job)),
             });
         }
         running.truncate(limit);
@@ -280,6 +289,7 @@ impl Engine {
                     .sees_fields()
                     .then(|| self.wait_detail(viewer, &job.key))
                     .flatten(),
+                needs: a.sees_fields().then(|| needs_of(job)),
             });
         }
         let queue_total = u32::try_from(queue.len()).unwrap_or(u32::MAX);

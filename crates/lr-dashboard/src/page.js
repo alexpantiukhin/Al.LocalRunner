@@ -363,6 +363,14 @@
     var dl = $("card-fields");
     dl.replaceChildren();
     f.forEach(function (p) { if (p[1] != null && p[1] !== "") { dl.appendChild(el("dt", { text: p[0] })); dl.appendChild(el("dd", { text: String(p[1]) })); } });
+    if ((j.needs || []).length) {
+      dl.appendChild(el("dt", { cls: "needs-head", text: "Needs from a runner" }));
+      dl.appendChild(el("dd", { cls: "needs-head", text: "" }));
+      j.needs.forEach(function (r) {
+        dl.appendChild(el("dt", { text: r.label }));
+        dl.appendChild(el("dd", { cls: r.tone && r.tone !== "plain" ? "tone-" + r.tone : "", text: r.value }));
+      });
+    }
     var steps = $("card-steps");
     S.stepCells = [];
     steps.replaceChildren.apply(steps, (d.steps || []).map(function (st) {

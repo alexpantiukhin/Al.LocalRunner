@@ -71,6 +71,7 @@ fn job(
             secrets: vec![],
             cancelled_by: None,
             wait_reason: (state == JobState::Queued).then(|| "runner busy".into()),
+            needs: None,
         },
         last_lines: if state == JobState::Running {
             vec!["tail secret line".to_string()]
@@ -81,6 +82,7 @@ fn job(
         wait_code: None,
         priority: None,
         requested: None,
+        needs: Vec::new(),
     }
 }
 

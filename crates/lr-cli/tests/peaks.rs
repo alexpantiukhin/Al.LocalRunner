@@ -52,6 +52,7 @@ fn detail(s: JobSummary) -> JobDetail {
         secrets: Vec::new(),
         cancelled_by: None,
         wait_reason: None,
+        needs: None,
     }
 }
 

@@ -111,6 +111,7 @@ fn status() -> StatusView {
                 last_lines: Vec::new(),
                 last_output_ago_ms: None,
                 requested: None,
+                needs: None,
             },
             RunningView {
                 summary: summary("theirs", JobState::Running, false),
@@ -118,6 +119,7 @@ fn status() -> StatusView {
                 last_lines: Vec::new(),
                 last_output_ago_ms: None,
                 requested: None,
+                needs: None,
             },
         ],
         queue: vec![QueueItem {
@@ -128,6 +130,7 @@ fn status() -> StatusView {
             priority: None,
             requested: None,
             detail: None,
+            needs: None,
         }],
         recent: Vec::new(),
         pool: PoolLoad {

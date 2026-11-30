@@ -1196,3 +1196,46 @@ async fn explain_of_a_waiting_order_says_why_the_other_runners_do_not_take_it() 
     );
     assert!(!text.contains("r1: needs"), "{text}");
 }
+
+#[tokio::test]
+async fn a_reader_without_access_gets_no_needs() {
+    let h = Harness::start("");
+    let (_r, _alex) = pool_with_jobs(&h).await;
+    let mut bob = h.local_hub("bob").await;
+    let s = status(bob.read(ReadRequest::Status(StatusFilter::default())).await);
+    assert!(s.running[0].needs.is_none() && s.queue[0].needs.is_none());
+    let ReadReply::Job(d) = bob.read(show("j1")).await else {
+        panic!("summary shows the run")
+    };
+    assert!(d.needs.is_none());
+}
+
+#[tokio::test]
+async fn the_owner_gets_needs_with_programs() {
+    let h = Harness::start("");
+    let (_r, mut alex) = pool_with_jobs(&h).await;
+    let s = status(
+        alex.read(ReadRequest::Status(StatusFilter::default()))
+            .await,
+    );
+    let running = s.running[0].needs.as_ref().expect("running needs");
+    assert_eq!(
+        (running.requirements.mem_mb, running.requirements.cpu),
+        (1024, 2)
+    );
+    let queued = s.queue[0].needs.as_ref().expect("queued needs");
+    assert_eq!(queued.requirements.mem_mb, 512);
+    let ReadReply::Job(d) = alex.read(show("j1")).await else {
+        panic!("own run")
+    };
+    assert_eq!(d.needs.as_ref(), Some(running));
+    alex.send(&order("j9", bash_needed())).await;
+    alex.rejected().await;
+    let ReadReply::Job(refused) = alex.read(show("j9")).await else {
+        panic!("own refused order")
+    };
+    let wanted = refused
+        .needs
+        .expect("a finished order keeps what it needed");
+    assert_eq!(wanted.requirements.programs[0].name, "bash");
+}

@@ -3,6 +3,7 @@
 
 use crate::commands::view::{known_brokers, read};
 use crate::ipc_client::IpcClient;
+use crate::needs_rows::needs_rows;
 use crate::runner_rows::runner_rows;
 use lr_abstractions::HistoryWindow;
 use lr_core::{JobState, Timestamp};
@@ -36,10 +37,12 @@ pub fn detail_of(summary: JobSummary, steps: Vec<StepView>, wait: Option<String>
         secrets: Vec::new(),
         cancelled_by: None,
         wait_reason: wait,
+        needs: None,
     }
 }
 
 fn job(broker: &str, list: DashboardList, detail: JobDetail) -> DashboardJob {
+    let needs = detail.needs.as_ref().map(needs_rows).unwrap_or_default();
     DashboardJob {
         broker: Some(broker.to_string()),
         list,
@@ -50,6 +53,7 @@ fn job(broker: &str, list: DashboardList, detail: JobDetail) -> DashboardJob {
         wait_code: None,
         priority: None,
         requested: None,
+        needs,
     }
 }
 
@@ -167,6 +171,7 @@ pub async fn build_snapshot_page(
                 .map(|l| redactor.redact_text(l))
                 .collect();
             j.requested = r.requested;
+            j.needs = r.needs.as_ref().map(needs_rows).unwrap_or_default();
             snap.jobs.push(j);
         }
         queue_shown += status.queue.len() as u64;
@@ -188,6 +193,7 @@ pub async fn build_snapshot_page(
             j.wait_code = q.wait_code;
             j.priority = q.priority;
             j.requested = q.requested;
+            j.needs = q.needs.as_ref().map(needs_rows).unwrap_or_default();
             snap.jobs.push(j);
         }
         if window.is_some() {
@@ -301,6 +307,7 @@ pub fn add_hub_orders(snap: &mut DashboardSnapshot, orders: Vec<HubOrder>, filte
             wait_code: None,
             priority: None,
             requested: None,
+            needs: Vec::new(),
         });
     }
 }

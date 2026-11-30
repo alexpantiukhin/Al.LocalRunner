@@ -7,6 +7,7 @@ use super::timefmt::{format_ms, format_time, now};
 use super::view::{print_json, problem, reachable, read, source_name};
 use super::{HistoryFilters, ResultArg, ShowArgs, SourceArg};
 use crate::ipc_client::IpcClient;
+use crate::needs_rows::needs_rows;
 use crate::paths::Layout;
 use crate::render::{Card, Cell, Out, Table, Tone};
 use lr_core::{JobId, JobState, Timestamp};
@@ -284,6 +285,15 @@ pub fn show_lines_for(broker: &str, d: &JobDetail, out: &Out) -> Vec<String> {
         card.row("secrets", d.secrets.join(", "));
     }
     let mut lines = card.lines(out);
+    let needs = d.needs.as_ref().map(needs_rows).unwrap_or_default();
+    if !needs.is_empty() {
+        lines.push(out.paint("needs from a runner", Tone::Head));
+        let mut wanted = Card::new();
+        for row in needs {
+            wanted.row(&row.label, row.value);
+        }
+        lines.extend(wanted.lines(out).into_iter().map(|l| format!("  {l}")));
+    }
     if !d.steps.is_empty() {
         lines.push(out.paint("steps", Tone::Head));
         let mut table = Table::new(&["#", "STEP", "STATE", "EXIT", "TIME", "TIMEOUT"])

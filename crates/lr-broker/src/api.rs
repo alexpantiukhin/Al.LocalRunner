@@ -6,8 +6,8 @@ use crate::policy::OthersOrders;
 use lr_abstractions::{JobRecord, JobRow, SourceKind, Spread, Stats, StepRow};
 use lr_core::{JobState, StepState, Timestamp};
 use lr_proto::{
-    ClientUsageView, JobDetail, JobSummary, MemoryStatsView, ProfileStatsView, QueueEvent,
-    ReasonCode, SpreadView, StatsView, StepStatsView, StepView, Topic, WireSource,
+    ClientUsageView, JobDetail, JobNeeds, JobSummary, MemoryStatsView, OrderSpec, ProfileStatsView,
+    QueueEvent, ReasonCode, SpreadView, StatsView, StepStatsView, StepView, Topic, WireSource,
 };
 
 /// How much of a run a reader may see.
@@ -95,6 +95,7 @@ pub fn mask_detail(mut d: JobDetail, access: Access) -> Option<JobDetail> {
         d.secrets.clear();
         d.cancelled_by = None;
         d.wait_reason = None;
+        d.needs = None;
     }
     Some(d)
 }
@@ -262,6 +263,14 @@ pub fn live_steps(
     steps
 }
 
+fn stored_needs(rec: &JobRecord) -> Option<JobNeeds> {
+    let spec: OrderSpec = serde_json::from_str(&rec.spec.resolved_json).ok()?;
+    Some(JobNeeds {
+        requirements: spec.requirements,
+        args: spec.args.into_iter().collect(),
+    })
+}
+
 /// The unmasked full record of a stored run.
 pub fn detail_of(rec: &JobRecord, wait_reason: Option<String>) -> JobDetail {
     let row = &rec.job;
@@ -282,6 +291,7 @@ pub fn detail_of(rec: &JobRecord, wait_reason: Option<String>) -> JobDetail {
         secrets: row.secrets.clone(),
         cancelled_by: row.cancelled_by.clone().filter(|b| !b.is_empty()),
         wait_reason,
+        needs: stored_needs(rec),
     }
 }
 

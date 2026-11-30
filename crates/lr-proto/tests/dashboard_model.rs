@@ -16,6 +16,7 @@ fn detail() -> JobDetail {
         secrets: vec!["registry_auth".into()],
         cancelled_by: None,
         wait_reason: Some("runner busy".into()),
+        needs: None,
     }
 }
 
@@ -49,6 +50,7 @@ fn snapshot() -> DashboardSnapshot {
                 wait_code: None,
                 priority: None,
                 requested: None,
+                needs: Vec::new(),
             })
             .collect(),
         runners: vec![BrokerRunners {

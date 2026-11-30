@@ -22,6 +22,7 @@ pub mod init;
 pub mod ipc_client;
 pub mod join;
 pub mod link_report;
+pub mod needs_rows;
 pub mod net;
 pub mod os_service;
 pub mod paths;
