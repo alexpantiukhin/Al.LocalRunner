@@ -10,12 +10,17 @@ async fn orders_from_one_directory_on_two_branches_without_ref_are_duplicates() 
     let local = rig.local_broker(Script::local_runner().on_order(OnOrder::Silent));
     rig.start();
     let cli = rig.cli().await;
-    cli.submit(submit("unit", None)).await;
+    let mut first = serde_json::to_value(CliRequest::Submit(submit("unit", None))).unwrap();
+    first["identity"]["branch"] = serde_json::json!("one-branch");
+    cli.send_raw(&first).await;
+    assert!(matches!(cli.reply().await, CliReply::Submitted { .. }));
     until(&local, "first order reaches the broker", || {
         local.orders().len() == 1
     })
     .await;
-    cli.send(CliRequest::Submit(submit("unit", None))).await;
+    let mut second = serde_json::to_value(CliRequest::Submit(submit("unit", None))).unwrap();
+    second["identity"]["branch"] = serde_json::json!("another-branch");
+    cli.send_raw(&second).await;
     match cli.reply().await {
         CliReply::Submitted { warnings, .. } => assert!(
             warnings.iter().any(|w| w.contains("identical order")),
