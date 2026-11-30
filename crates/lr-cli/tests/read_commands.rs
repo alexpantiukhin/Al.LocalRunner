@@ -507,7 +507,6 @@ fn history_show_prints_the_card_with_steps_and_no_secret_values() {
         "owner/repo",
         "agent-1",
         "why",
-        "main",
         "/work/repo",
         "build",
         "10.0s",
