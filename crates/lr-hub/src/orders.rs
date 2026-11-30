@@ -2,9 +2,10 @@ use crate::handles::checked_dir;
 use lr_abstractions::{Files, Frame, MAX_FRAME_BYTES};
 use lr_core::{
     bind_args, parse_profile_file, resolve_for_platform, validate_label, BrokenProfile, JobId,
-    Profile, ProfileFile, Requirements, Timestamp,
+    Profile, ProfileFile, Requirements, StepSpec, Timestamp, Zone,
 };
 use lr_proto::{HubToBroker, Order, OrderSpec, ResourceOverride, SubmitRequest, WireCode};
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -163,6 +164,100 @@ fn override_resources(spec: &mut OrderSpec, req: &SubmitRequest) -> Result<(), R
     Ok(())
 }
 
+struct Shaped {
+    profile: Profile,
+    requirements: Requirements,
+    resolved: Profile,
+    zone_steps: BTreeMap<Zone, Vec<StepSpec>>,
+    variants: Vec<lr_proto::OrderVariant>,
+}
+
+fn shape(
+    mut profile: Profile,
+    platform: Option<&str>,
+    zones: Option<&BTreeSet<Zone>>,
+    args: &[(String, String)],
+) -> Result<Shaped, Refusal> {
+    let platform = platform_of(&profile, platform)?;
+    if let Some(asked) = zones {
+        let names = |z: &BTreeSet<Zone>| z.iter().map(|z| z.as_str()).collect::<Vec<_>>().join(", ");
+        let mut allowed: BTreeSet<Zone> = profile.zone_steps_effective().keys().copied().collect();
+        if let Some(own) = &profile.zones {
+            allowed.retain(|z| own.contains(z));
+        }
+        let had = names(&allowed);
+        allowed.retain(|z| asked.contains(z));
+        if allowed.is_empty() {
+            return Err(invalid(format!(
+                "--zones {} names no zone that profile `{}` has steps for; it has: {had}",
+                names(asked),
+                profile.name
+            )));
+        }
+        profile.zones = Some(allowed);
+    }
+    let requirements = Requirements::from_profile(&profile, platform.as_deref())
+        .map_err(|e| invalid(e.to_string()))?;
+    let mut resolved = match &platform {
+        Some(p) => resolve_for_platform(&profile, p).map_err(|e| invalid(e.to_string()))?,
+        None => profile.clone(),
+    };
+    let mut zone_steps = resolved.zone_steps_effective();
+    bind_args(&mut resolved.steps, &profile.args, args).map_err(|e| invalid(e.to_string()))?;
+    for steps in zone_steps.values_mut() {
+        bind_args(steps, &profile.args, args).map_err(|e| invalid(e.to_string()))?;
+    }
+    if let Some(allowed) = &requirements.zones {
+        zone_steps.retain(|z, _| allowed.contains(z));
+    }
+    let mut variants: Vec<lr_proto::OrderVariant> = resolved
+        .variants
+        .iter()
+        .map(|v| lr_proto::OrderVariant {
+            name: v.name.clone(),
+            when: v.when.clone(),
+            steps: v.steps.clone(),
+        })
+        .collect();
+    for v in &mut variants {
+        bind_args(&mut v.steps, &profile.args, args).map_err(|e| invalid(e.to_string()))?;
+    }
+    Ok(Shaped {
+        profile,
+        requirements,
+        resolved,
+        zone_steps,
+        variants,
+    })
+}
+
+/// What an order of `profile` needs from a runner, derived as `submit` derives it: for
+/// `platform` (or the only platform the profile lists), within `zones` when given, with `args`
+/// bound into the steps. `commands` holds the command of every step, which the broker keeps
+/// only for a client limited to named commands. An error is the text `submit` refuses with.
+pub fn order_needs(
+    profile: Profile,
+    platform: Option<&str>,
+    zones: Option<&BTreeSet<Zone>>,
+    args: &[(String, String)],
+) -> Result<Requirements, String> {
+    let Shaped {
+        mut requirements,
+        resolved,
+        zone_steps,
+        variants,
+        ..
+    } = shape(profile, platform, zones, args).map_err(|Refusal::Invalid(text)| text)?;
+    requirements.commands = resolved
+        .steps
+        .iter()
+        .chain(zone_steps.values().flatten())
+        .chain(variants.iter().flat_map(|v| &v.steps))
+        .map(|s| s.command.clone())
+        .collect();
+    Ok(requirements)
+}
+
 pub(crate) async fn build(
     req: &SubmitRequest,
     files: &dyn Files,
@@ -186,57 +281,21 @@ pub(crate) async fn build(
         .map_err(|e| invalid(e.to_string()))?
         .ok_or_else(|| invalid(format!("{origin} does not exist")))?;
     let tree_profile = pick(parse(&bytes, &origin)?, req.profile.as_deref(), &origin)?;
-    let platform = platform_of(&tree_profile, req.platform.as_deref())?;
     let code = WireCode::WorkTree {
         cwd: id.cwd.display().to_string(),
     };
-    let mut profile = tree_profile;
-    if let Some(asked) = &req.zones {
-        let names = |z: &std::collections::BTreeSet<lr_core::Zone>| {
-            z.iter().map(|z| z.as_str()).collect::<Vec<_>>().join(", ")
-        };
-        let mut allowed: std::collections::BTreeSet<lr_core::Zone> =
-            profile.zone_steps_effective().keys().copied().collect();
-        if let Some(own) = &profile.zones {
-            allowed.retain(|z| own.contains(z));
-        }
-        let had = names(&allowed);
-        allowed.retain(|z| asked.contains(z));
-        if allowed.is_empty() {
-            return Err(invalid(format!(
-                "--zones {} names no zone that profile `{}` has steps for; it has: {had}",
-                names(asked),
-                profile.name
-            )));
-        }
-        profile.zones = Some(allowed);
-    }
-    let requirements = Requirements::from_profile(&profile, platform.as_deref())
-        .map_err(|e| invalid(e.to_string()))?;
-    let mut resolved = match &platform {
-        Some(p) => resolve_for_platform(&profile, p).map_err(|e| invalid(e.to_string()))?,
-        None => profile.clone(),
-    };
-    let mut zone_steps = resolved.zone_steps_effective();
-    bind_args(&mut resolved.steps, &profile.args, &req.args).map_err(|e| invalid(e.to_string()))?;
-    for steps in zone_steps.values_mut() {
-        bind_args(steps, &profile.args, &req.args).map_err(|e| invalid(e.to_string()))?;
-    }
-    if let Some(allowed) = &requirements.zones {
-        zone_steps.retain(|z, _| allowed.contains(z));
-    }
-    let mut variants: Vec<lr_proto::OrderVariant> = resolved
-        .variants
-        .iter()
-        .map(|v| lr_proto::OrderVariant {
-            name: v.name.clone(),
-            when: v.when.clone(),
-            steps: v.steps.clone(),
-        })
-        .collect();
-    for v in &mut variants {
-        bind_args(&mut v.steps, &profile.args, &req.args).map_err(|e| invalid(e.to_string()))?;
-    }
+    let Shaped {
+        profile,
+        requirements,
+        resolved,
+        zone_steps,
+        variants,
+    } = shape(
+        tree_profile,
+        req.platform.as_deref(),
+        req.zones.as_ref(),
+        &req.args,
+    )?;
     require_flags(&resolved, req)?;
     let job_timeout_s = resolved.job_timeout_s();
     let mut spec = OrderSpec {

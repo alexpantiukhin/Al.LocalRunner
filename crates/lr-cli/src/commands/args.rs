@@ -449,9 +449,11 @@ pub enum OutboxAction {
 #[derive(Subcommand, Debug)]
 pub enum ProfileAction {
     /// Check the profiles file of this project: print a summary of each profile, warn about
-    /// ignored top-level sections, then check the secrets: whether the policy lets the client
-    /// request them, whether a runner of this machine has a source for each, and the variable
-    /// each one becomes in the job.
+    /// ignored top-level sections, judge each profile against every runner of every broker the
+    /// hub knows (fits or does not fit, and why; no order is created), then check the secrets:
+    /// whether the policy lets the client request them, whether a runner of this machine has a
+    /// source for each, and the variable each one becomes in the job. Without a running hub only
+    /// the variants are checked, against the runners of this installation.
     Check {
         /// Profile name; without one, every profile.
         profile: Option<String>,
@@ -462,6 +464,19 @@ pub enum ProfileAction {
         /// The profiles file to check. Default: `.localrunner/profiles.toml`.
         #[arg(long)]
         file: Option<PathBuf>,
+        /// One platform: the profile is resolved for it, as `submit --platform` does.
+        #[arg(long)]
+        platform: Option<String>,
+        /// A profile argument, `name=value`, as `submit --arg` takes it; repeat the flag for
+        /// several values.
+        #[arg(long = "arg", value_name = "NAME=VALUE", value_parser = parse_arg)]
+        args: Vec<(String, String)>,
+        /// Zones a runner may be in, as `submit --zones` takes them: local, shared, lan, remote.
+        #[arg(long, value_name = "ZONES", value_parser = parse_zones, conflicts_with = "max_zone")]
+        zones: Option<std::collections::BTreeSet<lr_core::Zone>>,
+        /// Shorthand for `--zones` from local up to this zone.
+        #[arg(long = "max-zone", value_name = "ZONE", value_parser = parse_zone)]
+        max_zone: Option<lr_core::Zone>,
         /// Print one JSON document instead of text.
         #[arg(long)]
         json: bool,

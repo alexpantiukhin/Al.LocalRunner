@@ -135,9 +135,14 @@ impl Engine {
             ReadRequest::Explain { job, client: run } => {
                 self.explain(&viewer, client, job, run.as_deref()).await
             }
-            ReadRequest::Fits { needs } => ReadReply::Fits {
-                fits: self.fit_list(&super::fits::client_view(client), &needs.requirements),
-            },
+            ReadRequest::Fits { mut needs } => {
+                let commands = std::mem::take(&mut needs.requirements.commands);
+                needs.requirements.commands =
+                    self.named_commands(&client.key, &client.label, commands);
+                ReadReply::Fits {
+                    fits: self.fit_list(&super::fits::client_view(client), &needs.requirements),
+                }
+            }
             ReadRequest::Log {
                 job,
                 step,

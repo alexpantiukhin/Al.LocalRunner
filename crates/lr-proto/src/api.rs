@@ -224,7 +224,8 @@ pub enum ReadRequest {
     /// each runner judged relative to that client; answered with [`ReadReply::Fits`], by an
     /// older broker with [`ReadReply::Unknown`].
     Fits {
-        /// What the order needs.
+        /// What the order needs; `requirements.commands` names the commands of its steps, which
+        /// the broker keeps only for a client limited to named commands, as it does for an order.
         needs: JobNeeds,
     },
     /// Stop streaming the log that the read call `req` of this connection follows (the viewer

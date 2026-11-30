@@ -1185,7 +1185,7 @@ pub async fn run(cli: Cli) -> i32 {
                 }
             }
         }
-        Command::Profile { action } => profile_cmd::run(&layout, action),
+        Command::Profile { action } => profile_cmd::run(&layout, action).await,
         Command::Doctor { json, elevate } => {
             if elevate {
                 let need = rights::Need {
