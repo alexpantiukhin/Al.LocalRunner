@@ -10,7 +10,8 @@ fn log_of(rig: &Rig, job: &JobId) -> String {
 }
 
 #[tokio::test]
-async fn an_order_given_back_after_an_hour_offline_goes_to_another_broker_and_not_back_to_the_same() {
+async fn an_order_given_back_after_an_hour_offline_goes_to_another_broker_and_not_back_to_the_same()
+{
     let mut rig = Rig::new();
     rig.policy.brokers.order = vec!["lan-a".into(), "lan-b".into()];
     rig.join("lan-a").await;
@@ -31,11 +32,16 @@ async fn an_order_given_back_after_an_hour_offline_goes_to_another_broker_and_no
     a.returned(&job, ReasonCode::Rejected(RejectReason::RunnerOffline))
         .await;
     until(&b, "placed at b", || b.orders().len() == 1).await;
-    assert_eq!(a.orders().len(), 1, "not offered to the broker that gave it back");
+    assert_eq!(
+        a.orders().len(),
+        1,
+        "not offered to the broker that gave it back"
+    );
 }
 
 #[tokio::test]
-async fn an_order_given_back_after_an_hour_offline_is_refused_with_that_reason_when_no_broker_is_left() {
+async fn an_order_given_back_after_an_hour_offline_is_refused_with_that_reason_when_no_broker_is_left(
+) {
     let mut rig = Rig::new();
     rig.join("lan-a").await;
     let a = rig.broker("lan-a", Zone::Lan, Script::linux(Zone::Lan));

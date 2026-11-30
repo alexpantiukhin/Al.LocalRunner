@@ -731,8 +731,10 @@ pub async fn runners(layout: &Layout, a: RunnersArgs) -> Result<i32, String> {
     if a.json {
         let mut out = runners_document(&per, &problems);
         if !hidden.is_empty() {
-            out["hidden_long_offline"] =
-                json!(hidden.iter().cloned().collect::<std::collections::BTreeMap<_, _>>());
+            out["hidden_long_offline"] = json!(hidden
+                .iter()
+                .cloned()
+                .collect::<std::collections::BTreeMap<_, _>>());
         }
         if let Some(lock) = crate::upgrade_lock::live_here(layout) {
             out["upgrade"] = json!(crate::upgrade_lock::describe(&lock));

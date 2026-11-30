@@ -1586,9 +1586,15 @@ fn a_runner_is_long_offline_only_when_offline_and_silent_for_a_week() {
     assert!(!runner_info("up", RunnerLiveness::Online, 3 * WEEK_S).long_offline());
     let mut old_broker = runner_info("old", RunnerLiveness::Offline, WEEK_S);
     old_broker.liveness = None;
-    assert!(old_broker.long_offline(), "an older broker says only online=false");
+    assert!(
+        old_broker.long_offline(),
+        "an older broker says only online=false"
+    );
     old_broker.silent_for_s = None;
-    assert!(!old_broker.long_offline(), "without the silence it cannot be told");
+    assert!(
+        !old_broker.long_offline(),
+        "without the silence it cannot be told"
+    );
 }
 
 #[test]
@@ -1616,7 +1622,10 @@ fn the_runners_list_leaves_out_the_runners_offline_for_a_week_and_says_how_many(
     assert_eq!(kept[1].1.len(), 1);
     assert_eq!(hidden, vec![("home".to_string(), 2)]);
     let text = hidden_long_offline_text("home", 2);
-    assert!(text.contains("2 runners offline for more than 7 days hidden"), "{text}");
+    assert!(
+        text.contains("2 runners offline for more than 7 days hidden"),
+        "{text}"
+    );
     assert!(text.contains("runners --all"), "{text}");
     assert!(hidden_long_offline_text("home", 1).contains("1 runner offline"));
 }
@@ -1633,7 +1642,10 @@ fn status_leaves_the_runners_offline_for_a_week_out_and_counts_them() {
     let text = not_serving_lines(&per).join("\n");
     assert!(text.contains("recent"), "{text}");
     assert!(!text.contains("  gone "), "{text}");
-    assert!(text.contains("1 runner offline for more than 7 days hidden"), "{text}");
+    assert!(
+        text.contains("1 runner offline for more than 7 days hidden"),
+        "{text}"
+    );
     let only_gone = vec![(
         "home".to_string(),
         vec![runner_info("gone", RunnerLiveness::Offline, 30 * 86_400)],

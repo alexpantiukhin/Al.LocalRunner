@@ -54,7 +54,10 @@ fn an_order_given_back_to_move_is_said_to_move_and_is_not_a_finished_run() {
         reason: Some(ReasonCode::Moved),
     };
     let line = event_line(&moved, &job).unwrap();
-    assert!(line.starts_with("moved:") && !line.contains("finished"), "{line}");
+    assert!(
+        line.starts_with("moved:") && !line.contains("finished"),
+        "{line}"
+    );
     assert!(event_line(&moved, &JobId("j2".into())).is_none());
     let offline = QueueEvent::JobFinished {
         job: job.clone(),
@@ -62,7 +65,10 @@ fn an_order_given_back_to_move_is_said_to_move_and_is_not_a_finished_run() {
         reason: Some(ReasonCode::Rejected(RejectReason::RunnerOffline)),
     };
     let line = event_line(&offline, &job).unwrap();
-    assert!(line.starts_with("returned:") && !line.contains("finished"), "{line}");
+    assert!(
+        line.starts_with("returned:") && !line.contains("finished"),
+        "{line}"
+    );
     let cancelled = QueueEvent::JobFinished {
         job: job.clone(),
         state: JobState::Cancelled,

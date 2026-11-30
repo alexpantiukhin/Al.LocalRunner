@@ -1072,7 +1072,10 @@ fn a_runner_offline_for_a_week_is_hidden_with_a_count_until_the_box_is_ticked() 
     let before = out["before"].as_str().unwrap();
     assert!(!before.contains("docker-1"), "{before}");
     assert!(before.contains("+1 long offline"), "{before}");
-    assert!(before.contains("Show runners offline for more than 7 days (1 hidden)"), "{before}");
+    assert!(
+        before.contains("Show runners offline for more than 7 days (1 hidden)"),
+        "{before}"
+    );
     assert_eq!(out["box"], true, "{out}");
     let after = out["after"].as_str().unwrap();
     assert!(after.contains("docker-1"), "{after}");
