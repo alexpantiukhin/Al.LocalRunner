@@ -309,8 +309,8 @@ pub(crate) fn upsert_runner(conn: &mut Connection, r: RunnerRow) -> R<()> {
                 ))));
             }
         }
-        let accept = (r.accept_min_mem_mb.is_some() || r.accept_min_free_disk_mb.is_some())
-            .then(|| {
+        let accept =
+            (r.accept_min_mem_mb.is_some() || r.accept_min_free_disk_mb.is_some()).then(|| {
                 json(&serde_json::json!({
                     "min_mem_mb": r.accept_min_mem_mb,
                     "min_free_disk_mb": r.accept_min_free_disk_mb,
