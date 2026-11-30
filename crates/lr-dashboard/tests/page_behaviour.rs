@@ -1182,7 +1182,10 @@ fn a_live_refresh_keeps_the_focus_and_the_caret_in_the_search_box_of_nodes() {
     let kept = serde_json::json!({"focused": true, "caret": [2, 3]});
     assert_eq!(out["typed"], kept, "{out}");
     assert_eq!(out["refreshed"], kept, "{out}");
-    assert_eq!(out["nodes"], false, "keys typed in the box are not shortcuts: {out}");
+    assert_eq!(
+        out["nodes"], false,
+        "keys typed in the box are not shortcuts: {out}"
+    );
     assert!(
         out["none"]
             .as_str()
