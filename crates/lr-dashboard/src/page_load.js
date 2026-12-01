@@ -1,0 +1,109 @@
+var LRLoad = (function () {
+  "use strict";
+  var TITLES = { busy: "Busy time", runs: "Runs", fill: "Resource fill of the broker (memory and CPU in use / capacity)" };
+  var STATS = ["min", "avg", "median", "p95", "max"];
+  function el(tag, attrs, kids) {
+    var n = document.createElement(tag);
+    Object.keys(attrs || {}).forEach(function (k) {
+      if (k === "text") { n.textContent = attrs[k]; } else if (k === "cls") { n.className = attrs[k]; } else { n.setAttribute(k, attrs[k]); }
+    });
+    (kids || []).forEach(function (c) { if (c != null) n.appendChild(typeof c === "string" ? document.createTextNode(c) : c); });
+    return n;
+  }
+  function dur(ms) {
+    if (ms == null) return "";
+    var s = Math.round(ms / 1000);
+    if (s < 60) return s + "s";
+    if (s < 3600) return Math.floor(s / 60) + "m" + (s % 60) + "s";
+    return Math.floor(s / 3600) + "h" + Math.floor(s % 3600 / 60) + "m";
+  }
+  function gb(mb) { return (Math.round(mb / 102.4) / 10) + " GB"; }
+  function share(part, all) { return all ? Math.round(100 * part / all) : 0; }
+  function hint(text) { return el("p", { cls: "hint", text: text }); }
+  function block(name, title, kids) {
+    return el("div", { cls: "group ld-block", "data-block": name }, [el("h3", { text: title })].concat(kids));
+  }
+  function table(head, rows) {
+    return el("div", { cls: "scroll" }, [el("table", { cls: "ld-table" }, [
+      el("thead", {}, [el("tr", {}, head.map(function (h) { return el("th", { text: h }); }))]),
+      el("tbody", {}, rows.map(function (r) { return el("tr", {}, r.map(function (v) { return el("td", { text: v == null ? "" : String(v) }); })); }))
+    ])]);
+  }
+  function title(r, group) {
+    if (group === "broker") return r.name + " (" + r.runners + (r.runners === 1 ? " runner)" : " runners)");
+    return group === "runner" && r.broker ? r.name + " · " + r.broker : r.name;
+  }
+  function loadBlock(rows, view) {
+    var metric = view.group === "broker" || view.metric !== "fill" ? view.metric : "busy";
+    var head = TITLES[metric] + " by " + view.group + " — " + view.span;
+    var kids = [];
+    if (!rows.length) {
+      kids.push(el("p", { text: "Nothing for this filter." }));
+    } else if (metric === "fill") {
+      var items = [];
+      rows.forEach(function (r) {
+        items.push({ k: r.name + " · memory", v: r.mem_fill_bp || 0, cls: "m", t: r.mem_fill_bp == null ? "—" : Math.round(r.mem_fill_bp / 100) + "% of " + gb(r.mem_mb) + " on average" });
+        items.push({ k: r.name + " · CPU", v: r.cpu_fill_bp || 0, cls: "m", t: r.cpu_fill_bp == null ? "—" : Math.round(r.cpu_fill_bp / 100) + "% of " + r.cpu + " cores on average" });
+      });
+      kids.push(el("div", { cls: "scroll" }, [LRCharts.bars(head, items, 10000)]));
+    } else {
+      var key = metric === "runs" ? "runs" : "busy_ms";
+      var all = rows.reduce(function (a, r) { return a + (r[key] || 0); }, 0);
+      kids.push(el("div", { cls: "scroll" }, [LRCharts.bars(head, rows.map(function (r) {
+        var v = r[key] || 0;
+        return { k: title(r, view.group), v: v, cls: "m", t: metric === "runs" ? v + " runs · " + share(v, all) + "%" : dur(v) + " · " + share(v, all) + "% of all busy time" };
+      }))]));
+    }
+    if (view.group === "broker") kids.push(hint("Resource fill (memory, CPU) is shown for brokers only: a runner takes one order at a time, so its fill says nothing; the broker pool does."));
+    return block("group", head, kids);
+  }
+  function waitRow(name, s) { return [name, s.count].concat(STATS.map(function (k) { return dur(s[k]); })); }
+  function hubBlock(report) {
+    var rows = [];
+    if (report.wait_ms) rows.push(waitRow("all orders", report.wait_ms));
+    (report.clients || []).forEach(function (c) { if (c.wait_ms) rows.push(waitRow("by client: " + c.name, c.wait_ms)); });
+    return block("hub", "Hub: waiting in the queue", [
+      hint("Waiting belongs to the hub, not to a runner: an order waits for any suitable runner, so it is not split by runner or broker."),
+      rows.length ? table(["wait", "orders"].concat(STATS), rows) : el("p", { text: "No order waited in this period." })
+    ]);
+  }
+  var MEASURES = [
+    ["Run time", "run_ms", dur],
+    ["Requested memory, MB", "req_mem_mb", String],
+    ["Requested CPU, cores", "req_cpu", String],
+    ["Requested timeout", "req_timeout_s", function (s) { return dur(s * 1000); }],
+    ["Peak memory measured, MB", "peak_mem_mb", String],
+    ["Peak vs requested memory, %", "peak_vs_req_pct", String]
+  ];
+  function jobsBlock(rows, view) {
+    var kids = [];
+    rows.forEach(function (r) {
+      kids.push(el("h4", { text: title(r, view.group) + " — " + r.runs + (r.runs === 1 ? " job" : " jobs") }));
+      kids.push(table([""].concat(STATS), MEASURES.map(function (m) {
+        var s = r[m[1]];
+        return [m[0]].concat(STATS.map(function (k) { return s ? m[2](s[k]) : "—"; }));
+      })));
+    });
+    if (!rows.length) kids.push(el("p", { text: "Nothing for this filter." }));
+    kids.push(hint("avg is pulled by outliers, so median and p95 stand next to it. Requested = what the order declares (memory, CPU, timeout); peak = measured on the runner. One table per group chosen above."));
+    return block("jobs", "Jobs: run time and requested resources", kids);
+  }
+  function lostBlock(report) {
+    var rows = (report.runners || []).map(function (r) { return [r.name, r.broker || "", r.lost || 0]; });
+    return block("lost", "Lost runs (the runner disappeared during the run)", [
+      rows.length ? table(["runner", "broker", "lost runs"], rows) : el("p", { text: "No runner in this report." })
+    ]);
+  }
+  /** Draws the blocks of the Stats tab into `root` from `report` (the JSON of a load report) as `ask` chose them: `group`, `metric`, `span` (the period in words) and `show` (`hub`, `jobs`, `lost`). */
+  function render(root, report, ask) {
+    var rows = report[ask.group + "s"] || [], kids = [];
+    if ((report.without_load || []).length) kids.push(el("p", { cls: "note", text: "No statistics from: " + report.without_load.join(", ") + "." }));
+    if (report.truncated) kids.push(el("p", { cls: "note", text: "The broker holds more runs than were counted; the oldest are left out." }));
+    kids.push(loadBlock(rows, ask));
+    if (ask.show.hub) kids.push(hubBlock(report));
+    if (ask.show.jobs) kids.push(jobsBlock(rows, ask));
+    if (ask.show.lost) kids.push(lostBlock(report));
+    root.replaceChildren.apply(root, kids);
+  }
+  return { render: render };
+}());

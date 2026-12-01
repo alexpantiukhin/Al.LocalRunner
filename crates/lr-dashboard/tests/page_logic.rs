@@ -1,8 +1,8 @@
 mod common;
 
-use lr_core::{JobState, StepState, Timestamp};
-use lr_proto::{DashboardList, StepView};
-use serde_json::{json, Value};
+use lr_core::{StepState, Timestamp};
+use lr_proto::StepView;
+use serde_json::Value;
 
 const PAGE: &str = include_str!("../src/page.js");
 const CHARTS: &str = include_str!("../src/page_charts.js");
@@ -116,77 +116,15 @@ fn texts(node: &Value, out: &mut Vec<String>) {
     }
 }
 
-fn waiting_widths(node: &Value, out: &mut Vec<u64>) {
-    let titled = node["kids"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .any(|k| k["tag"] == "title" && k["textContent"] == "orders waiting");
-    if node["tag"] == "rect" && titled {
-        out.push(node["attrs"]["width"].as_u64().unwrap());
-    }
-    for kid in node["kids"].as_array().into_iter().flatten() {
-        waiting_widths(kid, out);
-    }
-}
-
 #[test]
-fn stats_show_saturation_by_wait_reason_and_runner_lanes_of_the_day() {
-    let mut snap = common::snapshot();
-    let now = 1_700_000_100_000u64;
-    snap.jobs[1].wait_code = Some("memory".into());
-    snap.jobs[2].wait_code = Some("memory".into());
-    let mut done = snap.jobs[0].clone();
-    done.list = DashboardList::History;
-    done.detail.summary.job.0 = "j-done".into();
-    done.detail.summary.state = JobState::Passed;
-    done.detail.summary.runner = Some("box-2".into());
-    done.detail.summary.started_at = Some(Timestamp(now - 3_600_000));
-    done.detail.summary.finished_at = Some(Timestamp(now - 1_800_000));
-    snap.jobs[0].detail.summary.started_at = Some(Timestamp(now - 60_000));
-    snap.jobs.push(done);
-    let mut gone = snap.jobs[1].clone();
-    gone.list = DashboardList::History;
-    gone.detail.summary.job.0 = "j-gone".into();
-    gone.detail.summary.state = JobState::Cancelled;
-    gone.detail.summary.queued_at = Timestamp(now - 36_000_000);
-    gone.detail.summary.finished_at = Some(Timestamp(now - 35_940_000));
-    snap.jobs.push(gone);
-    let jobs = serde_json::to_string(&snap.jobs).unwrap();
+fn bars_clip_a_long_label_and_the_meter_label_fits() {
     let program = format!(
         "{FAKE_DOM}{CHARTS}\n\
-         var sat = LRCharts.saturation({jobs}, {now});\n\
-         var lanes = LRCharts.lanes({jobs}, {now}, 86400000);\n\
-         var bars = LRCharts.bars('Pool time by client', [{{ k: 'a-very-long-client-label-that-does-not-fit', v: 1, cls: 'm', t: '1s' }}]);\n\
+         var bars = LRCharts.bars('Busy time by client', [{{ k: 'a-very-long-client-label-that-does-not-fit', v: 1, cls: 'm', t: '1s' }}]);\n\
          var meter = LRCharts.meter(12288, 16384, 'MB');\n\
-         console.log(JSON.stringify({{ sat: sat, lanes: lanes, bars: bars, meter: meter }}));"
+         console.log(JSON.stringify({{ bars: bars, meter: meter }}));"
     );
-    let out = node(&program, "stats_show_saturation");
-    assert_eq!(
-        out["sat"],
-        json!([{"code": "memory", "name": "memory", "jobs": 2, "ms": 2 * 100_000}])
-    );
-    let mut lane_text = Vec::new();
-    texts(&out["lanes"], &mut lane_text);
-    for want in ["box-1", "box-2", "waiting", "now", "-24h"] {
-        assert!(
-            lane_text.iter().any(|t| t == want),
-            "{want} in {lane_text:?}"
-        );
-    }
-    assert!(
-        lane_text
-            .iter()
-            .any(|t| t.starts_with("j-done · alex@laptop")),
-        "a lane bar names the job and the client: {lane_text:?}"
-    );
-    let mut widths = Vec::new();
-    waiting_widths(&out["lanes"], &mut widths);
-    assert!(!widths.is_empty());
-    assert!(
-        widths.iter().all(|w| *w <= 2),
-        "a job cancelled in the queue waited one minute, not until now: {widths:?}"
-    );
+    let out = node(&program, "bars_clip_a_long_label");
     let mut bar_text = Vec::new();
     texts(&out["bars"], &mut bar_text);
     assert!(bar_text.contains(&"a-very-long-client-label-that-does-not-fit".to_string()));
