@@ -1428,12 +1428,16 @@ fn opening_the_tab_asks_for_one_job_only() {
 }
 
 #[test]
-fn an_older_broker_with_no_fits_hides_the_tab() {
+fn an_older_broker_with_no_fits_keeps_the_tab_and_says_why() {
+    let mut v: Value = serde_json::from_str(&cards_snapshot()).unwrap();
+    v["brokers"][0]["version"] = "0.16.0".into();
     let scenario = r#"
   $("queue-body").children[0].fire("click"); await tick();
   $("card-tab-runners").fire("click"); await tick();
   out.hidden = $("card-tab-runners").hidden;
   out.view = view();
+  out.text = $("card-runners").text();
+  out.rows = verdicts().length;
 "#;
     for (answer, test) in [
         (
@@ -1449,9 +1453,20 @@ fn an_older_broker_with_no_fits_hides_the_tab() {
             "not_found",
         ),
     ] {
-        let out = nav(&format!("{answer}\n{scenario}"), test);
-        assert_eq!(out["hidden"], true, "{test}: {out}");
-        assert_eq!(out["view"]["tab"], "details", "{test}: {out}");
+        let out = run_snapshot(
+            "{ live: true, logs: {} }",
+            &v.to_string(),
+            &format!("{NAV}\n  sources[0].onopen(); await tick();\n{answer}\n{scenario}"),
+            test,
+        );
+        assert_eq!(out["hidden"], false, "{test}: {out}");
+        assert_eq!(out["view"]["tab"], "runners", "{test}: {out}");
+        assert_eq!(out["rows"], 0, "{test}: {out}");
+        assert_eq!(
+            out["text"],
+            "The broker home (version 0.16.0) gives no runner verdicts for this job: it may be older than this hub; upgrade it with `localrunner upgrade`.",
+            "{test}: {out}"
+        );
     }
     let saved = run_snapshot(
         "{ live: false, logs: {}, with_logs: false }",

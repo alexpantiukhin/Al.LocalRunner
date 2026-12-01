@@ -278,7 +278,7 @@
     showTab();
   }
   function showTab() {
-    var c = S.cur, can = !!config.live && c.fits !== null;
+    var c = S.cur, can = !!config.live;
     $("card-tab-runners").hidden = !can;
     if (c.tab === "runners" && !can) c.tab = "details";
     CARD_TABS.forEach(function (t) {
@@ -296,9 +296,15 @@
       .then(function (d) { c.fits = d && Array.isArray(d.fits) ? d.fits : null; }, function () { c.fits = null; })
       .then(function () { if (S.cur === c) showTab(); });
   }
+  function noVerdicts(broker) {
+    var b = ((S.data && S.data.brokers) || []).filter(function (x) { return x.name === broker; })[0];
+    var name = broker ? "The broker " + broker + (b && b.version ? " (version " + b.version + ")" : "") : "The broker";
+    return name + " gives no runner verdicts for this job" + (b && b.version ? ": it may be older than this hub; upgrade it with `localrunner upgrade`." : ".");
+  }
   function renderFits(c) {
     var pane = $("card-runners"), note = el("p", { cls: "note", text: "The runners as they are now." });
     if (c.fits === undefined) { pane.replaceChildren(note, el("p", { cls: "note", text: "Asking the broker…" })); return; }
+    if (c.fits === null) { pane.replaceChildren(el("p", { cls: "note", text: noVerdicts(c.broker) })); return; }
     var rows = c.fits.map(function (f) {
       return el("tr", { "data-runner": f.runner }, [
         el("td", {}, [link(f.runner, function () { openRunner(c.broker, f.runner, true); }), " ", el("span", { cls: "chip", text: f.state })]),
