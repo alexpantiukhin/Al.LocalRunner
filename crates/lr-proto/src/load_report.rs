@@ -6,6 +6,9 @@ use serde::{Deserialize, Serialize};
 pub struct GroupReport {
     /// Broker, runner or client name.
     pub name: String,
+    /// Client key of a client row, the value the client filter takes; `name` is its label.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub key: Option<String>,
     /// Broker of a runner row.
     #[serde(default)]
     pub broker: Option<String>,

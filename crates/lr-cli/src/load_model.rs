@@ -57,6 +57,7 @@ impl Acc {
     fn report(self, name: String, broker: Option<String>, with_wait: bool) -> GroupReport {
         GroupReport {
             name,
+            key: None,
             broker,
             runners: self.runners,
             mem_mb: self.mem_mb,
@@ -131,8 +132,11 @@ pub fn load_report(
         brokers,
         runners,
         clients: clients
-            .into_values()
-            .map(|(name, acc)| acc.report(name, None, true))
+            .into_iter()
+            .map(|(key, (name, acc))| GroupReport {
+                key: Some(key),
+                ..acc.report(name, None, true)
+            })
             .collect(),
         wait_ms: wait.summary(),
         without_load,

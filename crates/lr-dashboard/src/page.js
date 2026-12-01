@@ -7,7 +7,7 @@
   var S = {
     data: JSON.parse($("lr-data").textContent), tab: "queue", sort: { col: "", dir: 1 },
     sel: -1, hp: { offset: 0, limit: 100 }, open: null, nodeQuery: "", paused: false, missed: 0, log: "", logGen: 0, stick: false, step: "", stepAuto: true, as: params.get("as") || "", showOld: false,
-    load: { report: null, error: "", asking: false, n: 0, seen: { broker: [], runner: [], client: [] } }
+    load: { report: null, error: "", asking: false, n: 0, v: 1, drawn: 0, open: {}, seen: { broker: [], runner: [], client: [] } }
   };
   var FILTERS = ["text", "project", "source", "label", "runner", "profile", "state", "period"];
   var FINAL = ["passed", "failed", "timeout", "cancelled", "lost"];
@@ -140,6 +140,7 @@
       S.load[k] = v;
     });
     if (S.load.group !== "broker" && S.load.metric === "fill") S.load.metric = "busy";
+    S.load.v += 1;
     S.load.show = {};
     LD_SHOW.forEach(function (k) { S.load.show[k] = !(saved && saved.show && saved.show[k] === false); });
   }
@@ -149,8 +150,11 @@
   function remember(report) {
     [["broker", report.brokers], ["runner", report.runners], ["client", report.clients]].forEach(function (p) {
       var seen = S.load.seen[p[0]];
-      (p[1] || []).forEach(function (r) { if (r.name && seen.indexOf(r.name) < 0) seen.push(r.name); });
-      seen.sort();
+      (p[1] || []).forEach(function (r) {
+        var v = r.key || r.name;
+        if (v && !seen.some(function (s) { return s.v === v; })) seen.push({ v: v, t: r.name || v });
+      });
+      seen.sort(function (a, b) { return a.t < b.t ? -1 : a.t > b.t ? 1 : 0; });
     });
   }
   function askLoad() {
@@ -175,9 +179,10 @@
       renderLoad();
     });
   }
-  function loadOptions(id, names, chosen) {
-    var box = $(id), all = names.indexOf(chosen) < 0 && chosen ? names.concat([chosen]) : names;
-    box.replaceChildren.apply(box, [el("option", { value: "", text: "all" })].concat(all.map(function (v) { return el("option", { value: v, text: v }); })));
+  function loadOptions(id, seen, chosen) {
+    var box = $(id), known = seen.some(function (s) { return s.v === chosen; });
+    var all = !known && chosen ? seen.concat([{ v: chosen, t: chosen }]) : seen;
+    box.replaceChildren.apply(box, [el("option", { value: "", text: "all" })].concat(all.map(function (s) { return el("option", { value: s.v, text: s.t }); })));
     box.value = chosen;
   }
   function clockOf(ms) {
@@ -186,6 +191,7 @@
   }
   function renderLoad() {
     var L = S.load, note = $("ld-note"), blocks = $("ld-blocks");
+    L.drawn = L.v;
     $("ld-controls").hidden = !config.live;
     if (!config.live) {
       note.textContent = "Statistics are shown by the live dashboard.";
@@ -203,10 +209,14 @@
     note.hidden = !text;
     $("ld-stamp").textContent = L.report ? "as of " + clockOf(L.report.taken_at) : "";
     if (L.report) {
-      LRLoad.render(blocks, L.report, { group: L.group, metric: L.metric, span: loadSpan(), show: L.show });
+      LRLoad.render(blocks, L.report, { group: L.group, metric: L.metric, span: loadSpan(), show: L.show, open: L.open, toggle: toggleBroker });
     } else {
       blocks.replaceChildren();
     }
+  }
+  function toggleBroker(name) {
+    S.load.open[name] = !S.load.open[name];
+    renderLoad();
   }
   function loadRows() { return S.load.report ? S.load.report[S.load.group + "s"] || [] : []; }
   function oldToggle(count) {
@@ -515,7 +525,7 @@
     });
     if (S.tab === "queue") { renderTable($("queue-body"), QCOLS); renderQueueNote(); }
     if (S.tab === "history") { renderTable($("history-body"), HCOLS); renderPager(); }
-    if (S.tab === "stats") renderLoad();
+    if (S.tab === "stats" && S.load.drawn !== S.load.v) renderLoad();
     if (S.tab === "nodes") renderNodes();
     if (S.open) {
       var fresh = S.data.jobs.filter(function (j) { return j.detail.summary.job === S.open.detail.summary.job; })[0];

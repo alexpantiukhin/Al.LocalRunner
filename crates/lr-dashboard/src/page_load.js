@@ -33,7 +33,7 @@ var LRLoad = (function () {
     if (group === "broker") return r.name + " (" + r.runners + (r.runners === 1 ? " runner)" : " runners)");
     return group === "runner" && r.broker ? r.name + " · " + r.broker : r.name;
   }
-  function loadBlock(rows, view) {
+  function loadBlock(report, rows, view) {
     var metric = view.group === "broker" || view.metric !== "fill" ? view.metric : "busy";
     var head = TITLES[metric] + " by " + view.group + " — " + view.span;
     var kids = [];
@@ -45,16 +45,34 @@ var LRLoad = (function () {
         items.push({ k: r.name + " · memory", v: r.mem_fill_bp || 0, cls: "m", t: r.mem_fill_bp == null ? "—" : Math.round(r.mem_fill_bp / 100) + "% of " + gb(r.mem_mb) + " on average" });
         items.push({ k: r.name + " · CPU", v: r.cpu_fill_bp || 0, cls: "m", t: r.cpu_fill_bp == null ? "—" : Math.round(r.cpu_fill_bp / 100) + "% of " + r.cpu + " cores on average" });
       });
-      kids.push(el("div", { cls: "scroll" }, [LRCharts.bars(head, items, 10000)]));
+      kids.push(el("div", { cls: "scroll" }, [LRCharts.bars(head, items, 10000, true)]));
     } else {
       var key = metric === "runs" ? "runs" : "busy_ms";
       var all = rows.reduce(function (a, r) { return a + (r[key] || 0); }, 0);
-      kids.push(el("div", { cls: "scroll" }, [LRCharts.bars(head, rows.map(function (r) {
+      var top = Math.max.apply(null, rows.map(function (r) { return r[key] || 0; }).concat([1]));
+      var item = function (r, k) {
         var v = r[key] || 0;
-        return { k: title(r, view.group), v: v, cls: "m", t: metric === "runs" ? v + " runs · " + share(v, all) + "%" : dur(v) + " · " + share(v, all) + "% of all busy time" };
-      }))]));
+        return { k: k, v: v, cls: "m", t: metric === "runs" ? v + " runs · " + share(v, all) + "%" : dur(v) + " · " + share(v, all) + "% of all busy time" };
+      };
+      if (view.group !== "broker") {
+        kids.push(el("div", { cls: "scroll" }, [LRCharts.bars(head, rows.map(function (r) { return item(r, title(r, view.group)); }), top, true)]));
+      } else {
+        rows.forEach(function (r) {
+          var open = !!(view.open && view.open[r.name]);
+          var line = el("div", { cls: "ld-row", "data-broker": r.name, role: "button", tabindex: "0", "aria-expanded": String(open) },
+            [LRCharts.bars(head, [item(r, (open ? "▾ " : "▸ ") + title(r, "broker"))], top, true)]);
+          line.addEventListener("click", function () { if (view.toggle) view.toggle(r.name); });
+          line.addEventListener("keydown", function (e) { if ((e.key === "Enter" || e.key === " ") && view.toggle) { if (e.preventDefault) e.preventDefault(); view.toggle(r.name); } });
+          kids.push(el("div", { cls: "scroll" }, [line]));
+          if (!open) return;
+          var subs = (report.runners || []).filter(function (x) { return x.broker === r.name; });
+          kids.push(el("div", { cls: "scroll ld-sub", "data-runners-of": r.name }, [subs.length
+            ? LRCharts.bars(head, subs.map(function (x) { return item(x, "  " + x.name); }), top, true)
+            : el("p", { cls: "hint", text: "No runner of this broker in the report." })]));
+        });
+      }
     }
-    if (view.group === "broker") kids.push(hint("Resource fill (memory, CPU) is shown for brokers only: a runner takes one order at a time, so its fill says nothing; the broker pool does."));
+    if (view.group === "broker") kids.push(hint((metric === "fill" ? "" : "Click a broker to see its runners. ") + "Resource fill (memory, CPU) is shown for brokers only: a runner takes one order at a time, so its fill says nothing; the broker pool does."));
     return block("group", head, kids);
   }
   function waitRow(name, s) { return [name, s.count].concat(STATS.map(function (k) { return dur(s[k]); })); }
@@ -94,12 +112,12 @@ var LRLoad = (function () {
       rows.length ? table(["runner", "broker", "lost runs"], rows) : el("p", { text: "No runner in this report." })
     ]);
   }
-  /** Draws the blocks of the Stats tab into `root` from `report` (the JSON of a load report) as `ask` chose them: `group`, `metric`, `span` (the period in words) and `show` (`hub`, `jobs`, `lost`). */
+  /** Draws the blocks of the Stats tab into `root` from `report` (the JSON of a load report) as `ask` chose them: `group`, `metric`, `span` (the period in words) and `show` (`hub`, `jobs`, `lost`), `open` (the brokers expanded into their runners) and `toggle` (called with a broker name when its row is clicked). */
   function render(root, report, ask) {
     var rows = report[ask.group + "s"] || [], kids = [];
     if ((report.without_load || []).length) kids.push(el("p", { cls: "note", text: "No statistics from: " + report.without_load.join(", ") + "." }));
     if (report.truncated) kids.push(el("p", { cls: "note", text: "The broker holds more runs than were counted; the oldest are left out." }));
-    kids.push(loadBlock(rows, ask));
+    kids.push(loadBlock(report, rows, ask));
     if (ask.show.hub) kids.push(hubBlock(report));
     if (ask.show.jobs) kids.push(jobsBlock(rows, ask));
     if (ask.show.lost) kids.push(lostBlock(report));

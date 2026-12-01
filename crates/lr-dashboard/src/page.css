@@ -89,6 +89,8 @@ dialog::backdrop { background: rgba(0,0,0,.4); }
 .ld-block h3 { font-size: 14px; margin: 0 0 8px; }
 .ld-block h4 { font-size: 13px; margin: 12px 0 4px; }
 .ld-block table.ld-table { width: auto; }
+.ld-row { cursor: pointer; }
+.ld-row:hover, .ld-row:focus-visible { background: var(--sel); }
 .hint { margin: 4px 0; color: var(--muted); font-size: 12px; }
 .meter { display: inline-block; vertical-align: middle; }
 .tiles { display: flex; flex-wrap: wrap; gap: 8px; padding: 12px 0; }

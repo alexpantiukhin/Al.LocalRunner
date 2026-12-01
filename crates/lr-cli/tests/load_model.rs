@@ -142,6 +142,24 @@ fn two_brokers_merge_into_group_rows_and_one_hub_wait() {
 }
 
 #[test]
+fn a_client_row_carries_its_key_and_shows_its_label_or_the_key_without_one() {
+    let a = view(
+        Vec::new(),
+        vec![
+            client("c-alex", "Alex laptop", load(1, 0, 0, &[10])),
+            client("key-7", "", load(1, 0, 0, &[20])),
+        ],
+        load(2, 0, 0, &[10, 20]),
+    );
+    let report = load_report(vec![("a".into(), a)], Vec::new(), Timestamp(11_000));
+    assert_eq!(report.clients[0].name, "Alex laptop");
+    assert_eq!(report.clients[0].key.as_deref(), Some("c-alex"));
+    assert_eq!(report.clients[1].name, "key-7");
+    assert_eq!(report.clients[1].key.as_deref(), Some("key-7"));
+    assert!(report.brokers[0].key.is_none());
+}
+
+#[test]
 fn runner_and_broker_rows_have_no_wait() {
     let a = view(
         vec![runner("r1", 1000, 2, load(2, 0, 0, &[10, 20]))],
