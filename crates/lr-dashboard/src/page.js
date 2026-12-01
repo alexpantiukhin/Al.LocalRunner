@@ -302,21 +302,27 @@
     return name + " gives no runner verdicts for this job" + (b && b.version ? ": it may be older than this hub; upgrade it with `localrunner upgrade`." : ".");
   }
   function renderFits(c) {
-    var pane = $("card-runners"), note = el("p", { cls: "note", text: "The runners as they are now." });
+    var pane = $("card-runners"), note = el("p", { cls: "note", text: "The runners of every broker, as they are now." });
     if (c.fits === undefined) { pane.replaceChildren(note, el("p", { cls: "note", text: "Asking the broker…" })); return; }
     if (c.fits === null) { pane.replaceChildren(el("p", { cls: "note", text: noVerdicts(c.broker) })); return; }
     var rows = c.fits.map(function (f) {
+      var broker = f.broker || c.broker;
       return el("tr", { "data-runner": f.runner }, [
-        el("td", {}, [link(f.runner, function () { openRunner(c.broker, f.runner, true); }), " ", el("span", { cls: "chip", text: f.state })]),
+        el("td", {}, [link(f.runner, function () { openRunner(broker, f.runner, true); }), " ", el("span", { cls: "chip", text: f.state })]),
+        el("td", { text: zoneOf(broker, f.runner) }),
         el("td", { cls: f.fits ? "state-passed" : "state-failed", text: f.fits ? "fits" : "does not fit" }),
         el("td", {}, (f.reasons || []).map(function (x) { return el("div", { text: x }); }))
       ]);
     });
     var table = el("table", { cls: "fits" }, [
-      el("thead", {}, [el("tr", {}, ["Runner", "Verdict", "Why not"].map(function (h) { return el("th", { text: h }); }))]),
+      el("thead", {}, [el("tr", {}, ["Runner", "Zone", "Verdict", "Why not"].map(function (h) { return el("th", { text: h }); }))]),
       el("tbody", { id: "card-fits" }, rows)
     ]);
     pane.replaceChildren(note, rows.length ? el("div", { cls: "scroll" }, [table]) : el("p", { cls: "note", text: "The broker knows no runner." }));
+  }
+  function zoneOf(broker, name) {
+    var card = cardOf(broker, name), row = card && card.rows.filter(function (r) { return r.label === "zone"; })[0];
+    return row ? row.value : "";
   }
   function jobsOf(broker, name) {
     var mine = S.data.jobs.filter(function (j) { return j.broker === broker && j.detail.summary.runner === name; });

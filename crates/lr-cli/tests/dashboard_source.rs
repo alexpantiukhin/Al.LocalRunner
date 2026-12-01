@@ -684,16 +684,44 @@ async fn stopped_broker_marks_its_data_stale_and_keeps_outbox_orders_and_log_cop
     );
 }
 
+fn needs_of_a_job() -> lr_proto::JobNeeds {
+    lr_proto::JobNeeds {
+        requirements: lr_core::Requirements {
+            platform: None,
+            timeout_s: 600,
+            mem_mb: 1024,
+            cpu: 1,
+            disk_mb: 0,
+            programs: Vec::new(),
+            tags: Default::default(),
+            exclusive: Default::default(),
+            services: Vec::new(),
+            secrets: Default::default(),
+            cache: Vec::new(),
+            zones: None,
+            commands: Default::default(),
+            variant_gate: Default::default(),
+        },
+        args: Default::default(),
+    }
+}
+
+fn fit_of(runner: &str, fits: bool) -> lr_proto::RunnerFit {
+    lr_proto::RunnerFit {
+        runner: runner.into(),
+        fits,
+        reasons: if fits {
+            Vec::new()
+        } else {
+            vec!["tag gradle is not declared".into()]
+        },
+        state: lr_proto::RunnerLiveness::Online,
+    }
+}
+
 #[tokio::test]
-async fn the_verdict_of_a_job_comes_from_the_broker_that_has_it() {
-    use lr_proto::{RunnerFit, RunnerLiveness};
-    let fit = RunnerFit {
-        runner: "r-office".into(),
-        fits: false,
-        reasons: vec!["tag gradle is not declared".into()],
-        state: RunnerLiveness::Online,
-    };
-    let answer = fit.clone();
+async fn the_verdict_of_a_job_covers_the_runners_of_every_broker() {
+    use lr_cli::dashboard::FitRow;
     let (client, seen) = fake_hub(Box::new(move |req| match req {
         CliRequest::Brokers => CliReply::Brokers {
             brokers: vec![
@@ -705,24 +733,37 @@ async fn the_verdict_of_a_job_comes_from_the_broker_that_has_it() {
         },
         CliRequest::Read(r) => {
             let name = r.broker.clone().unwrap();
-            let ReadRequest::Explain { job, .. } = &r.request else {
-                panic!("unexpected read {r:?}");
-            };
-            let reply = match (name.as_str(), job.0.as_str()) {
-                ("office", "j1") => ReadReply::Explain {
-                    job: job.clone(),
-                    text: "waits".into(),
-                    detail: None,
-                    fits: Some(vec![answer.clone()]),
+            let reply = match (&r.request, name.as_str()) {
+                (ReadRequest::Explain { job, .. }, "home") if job.0 == "j1" => {
+                    ReadReply::Explain {
+                        job: job.clone(),
+                        text: "waits".into(),
+                        detail: None,
+                        fits: Some(vec![fit_of("r-home", true)]),
+                    }
+                }
+                (ReadRequest::Explain { job, .. }, "old") if job.0 == "j2" => {
+                    ReadReply::Explain {
+                        job: job.clone(),
+                        text: "waits".into(),
+                        detail: None,
+                        fits: None,
+                    }
+                }
+                (ReadRequest::HistoryShow { job, .. }, "home") if job.0 == "j1" => {
+                    let mut detail = detail_of_job(job.0.as_str());
+                    detail.needs = Some(needs_of_a_job());
+                    ReadReply::Job(Box::new(detail))
+                }
+                (ReadRequest::Fits { .. }, "home") => ReadReply::Fits {
+                    fits: vec![fit_of("r-home", true)],
                 },
-                ("old", "j2") => ReadReply::Explain {
-                    job: job.clone(),
-                    text: "waits".into(),
-                    detail: None,
-                    fits: None,
+                (ReadRequest::Fits { .. }, "office") => ReadReply::Fits {
+                    fits: vec![fit_of("r-office", false)],
                 },
-                _ => ReadReply::NotFound {
-                    what: format!("job {}", job.0),
+                (ReadRequest::Fits { .. }, "old") => ReadReply::Unknown,
+                (request, _) => ReadReply::NotFound {
+                    what: format!("{request:?}"),
                 },
             };
             CliReply::Read {
@@ -735,7 +776,17 @@ async fn the_verdict_of_a_job_comes_from_the_broker_that_has_it() {
     .await;
     assert_eq!(
         fits_of(&client, &JobId("j1".into())).await,
-        Ok(Some(vec![fit]))
+        Ok(Some(vec![
+            FitRow {
+                broker: "home".into(),
+                fit: fit_of("r-home", true)
+            },
+            FitRow {
+                broker: "office".into(),
+                fit: fit_of("r-office", false)
+            },
+        ])),
+        "the runners of every reachable broker judge the requirements of the job"
     );
     assert_eq!(
         fits_of(&client, &JobId("j2".into())).await,
@@ -759,4 +810,20 @@ async fn the_verdict_of_a_job_comes_from_the_broker_that_has_it() {
         !asked.contains(&"down".to_string()),
         "an unreachable broker is not asked: {asked:?}"
     );
+}
+
+fn detail_of_job(job: &str) -> lr_proto::JobDetail {
+    lr_proto::JobDetail {
+        summary: summary(job, JobState::Queued),
+        note: None,
+        cwd: None,
+        os_user: None,
+        source: None,
+        github_run_url: None,
+        steps: Vec::new(),
+        secrets: Vec::new(),
+        cancelled_by: None,
+        wait_reason: None,
+        needs: None,
+    }
 }

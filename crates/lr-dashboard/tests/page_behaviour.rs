@@ -1271,6 +1271,7 @@ fn cards_snapshot() -> String {
             {"label": "name", "value": "box-1", "tone": "plain"},
             {"label": "jobs", "value": "the row of the model", "tone": "plain"},
             {"label": "machine", "value": "home-pc", "tone": "plain"},
+            {"label": "zone", "value": "local", "tone": "plain"},
             {"label": "tag held", "value": "gradle by j-run (exclusive)", "tone": "plain"}
         ]}
     ]);
@@ -1281,8 +1282,8 @@ const NAV: &str = r##"
   var find = function (root, pred, out) { out = out || []; if (pred(root)) out.push(root); (root.children || []).forEach(function (c) { find(c, pred, out); }); return out; };
   var lnk = function (root, text) { return find(root, function (n) { return n.className === "lnk" && n.textContent === text; })[0]; };
   routes["/api/explain/"] = { body: { fits: [
-    { runner: "box-1", fits: true, state: "online" },
-    { runner: "mac-1", fits: false, reasons: ["android-emulator not found", "needs a timeout of 1800 s, the runner ceiling is 900 s"], state: "offline" }
+    { broker: "home", runner: "box-1", fits: true, state: "online" },
+    { broker: "vps", runner: "mac-1", fits: false, reasons: ["android-emulator not found", "needs a timeout of 1800 s, the runner ceiling is 900 s"], state: "offline" }
   ] } };
   var explains = function () { return fetches.filter(function (u) { return u.indexOf("/api/explain/") === 0; }); };
   var tabOf = function () { return ["details", "runners", "log"].filter(function (t) { return !$("card-" + t).hidden; }).join(); };
@@ -1293,8 +1294,8 @@ const NAV: &str = r##"
   };
   var verdicts = function () {
     return find($("card-runners"), function (n) { return n.tagName === "TR" && n.attrs["data-runner"]; }).map(function (tr) {
-      return [tr.children[0].children[0].textContent, tr.children[0].children[2].textContent, tr.children[1].textContent, tr.children[1].className,
-        tr.children[2].children.map(function (d) { return d.textContent; })];
+      return [tr.children[0].children[0].textContent, tr.children[0].children[2].textContent, tr.children[1].textContent, tr.children[2].textContent, tr.children[2].className,
+        tr.children[3].children.map(function (d) { return d.textContent; })];
     });
   };
   var graphRow = function (name) { return find($("tab-nodes"), function (n) { return n.attrs && n.attrs["data-runner"] === name; })[0]; };
@@ -1337,14 +1338,15 @@ fn the_runners_tab_lists_fits_and_does_not_fit_with_reasons_and_states() {
         "{out}"
     );
     assert_eq!(out["after"]["tab"], "runners", "{out}");
-    assert_eq!(out["note"], "The runners as they are now.", "{out}");
+    assert_eq!(out["note"], "The runners of every broker, as they are now.", "{out}");
     assert_eq!(
         out["rows"],
         serde_json::json!([
-            ["box-1", "online", "fits", "state-passed", []],
+            ["box-1", "online", "local", "fits", "state-passed", []],
             [
                 "mac-1",
                 "offline",
+                "",
                 "does not fit",
                 "state-failed",
                 [
