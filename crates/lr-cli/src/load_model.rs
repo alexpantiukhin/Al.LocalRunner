@@ -46,12 +46,17 @@ impl Acc {
     }
 
     fn add_runner(&mut self, mem_mb: u64, cpu: u32, period_ms: u64, load: &RunLoad) {
+        self.add_load(load);
+        if mem_mb == 0 && cpu == 0 {
+            self.mem_mb_ms = self.mem_mb_ms.saturating_sub(load.mem_mb_ms);
+            self.cpu_ms = self.cpu_ms.saturating_sub(load.cpu_ms);
+            return;
+        }
         self.runners += 1;
         self.mem_mb = self.mem_mb.saturating_add(mem_mb);
         self.cpu = self.cpu.saturating_add(cpu);
         self.mem_capacity += u128::from(mem_mb) * u128::from(period_ms);
         self.cpu_capacity += u128::from(cpu) * u128::from(period_ms);
-        self.add_load(load);
     }
 
     fn report(self, name: String, broker: Option<String>, with_wait: bool) -> GroupReport {
@@ -184,7 +189,7 @@ fn now() -> Timestamp {
 
 /// Asks the available brokers (only `query.broker` when set) for their load of the last
 /// `query.period_s` seconds and merges the answers. A broker that does not know the request
-/// or fails goes to `without_load`. With a runner filter the rows of other runners are
+/// or fails, and one that is not available, goes to `without_load`. With a runner filter the rows of other runners are
 /// dropped, since a broker lists every runner.
 pub async fn build_load(client: &IpcClient, query: &LoadQuery) -> Result<LoadReport, String> {
     let taken_at = now();
@@ -201,7 +206,11 @@ pub async fn build_load(client: &IpcClient, query: &LoadQuery) -> Result<LoadRep
     let mut views = Vec::new();
     let mut without_load = Vec::new();
     for b in known_brokers(client).await? {
-        if !b.available || query.broker.as_deref().is_some_and(|w| w != b.name) {
+        if query.broker.as_deref().is_some_and(|w| w != b.name) {
+            continue;
+        }
+        if !b.available {
+            without_load.push(b.name);
             continue;
         }
         match read(client, &b.name, ReadRequest::Load(filter.clone())).await {

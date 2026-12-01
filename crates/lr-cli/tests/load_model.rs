@@ -177,7 +177,7 @@ fn runner_and_broker_rows_have_no_wait() {
 }
 
 #[test]
-fn fill_is_requested_time_over_capacity_time_and_is_none_for_a_removed_runner() {
+fn fill_is_requested_time_over_capacity_time_and_is_none_for_a_removed_runner_row() {
     let a = view(
         vec![
             runner("half", 1000, 2, load(1, 5_000_000, 10_000, &[])),
@@ -195,11 +195,27 @@ fn fill_is_requested_time_over_capacity_time_and_is_none_for_a_removed_runner() 
     assert_eq!(by("over").cpu_fill_bp, Some(20000));
     assert_eq!(by("gone").mem_fill_bp, None);
     assert_eq!(by("gone").cpu_fill_bp, None);
+}
+
+#[test]
+fn a_removed_runner_adds_neither_requested_time_nor_a_runner_to_its_broker_fill() {
+    let a = view(
+        vec![
+            runner("half", 1000, 2, load(1, 5_000_000, 10_000, &[])),
+            runner("over", 1000, 2, load(1, 20_000_000, 40_000, &[])),
+            runner("gone", 0, 0, load(1, 5_000_000, 10_000, &[])),
+        ],
+        Vec::new(),
+        RunLoad::default(),
+    );
+    let report = load_report(vec![("a".into(), a)], Vec::new(), Timestamp(11_000));
     let group = &report.brokers[0];
-    assert_eq!(group.runners, 3);
+    assert_eq!(group.runners, 2);
     assert_eq!(group.mem_mb, 2000);
     assert_eq!(group.cpu, 4);
-    assert_eq!(group.mem_fill_bp, Some(15_000));
+    assert_eq!(group.runs, 3);
+    assert_eq!(group.mem_fill_bp, Some(12_500));
+    assert_eq!(group.cpu_fill_bp, Some(12_500));
 }
 
 #[test]
@@ -372,6 +388,28 @@ async fn an_older_broker_goes_to_without_load_and_the_rest_still_show() {
     );
     assert_eq!(report.brokers.len(), 1);
     assert_eq!(report.brokers[0].name, "new");
+}
+
+#[tokio::test]
+async fn a_broker_that_is_not_available_goes_to_without_load_unless_the_filter_skips_it() {
+    let up = || {
+        ReadReply::Load(Box::new(view(
+            vec![runner("r1", 1000, 2, load(1, 0, 0, &[]))],
+            Vec::new(),
+            RunLoad::default(),
+        )))
+    };
+    let (client, _seen) = fake_hub(hub_with(vec![("new", up())], &["down"])).await;
+    let report = build_load(&client, &query(3600)).await.expect("a report");
+    assert_eq!(report.without_load, vec!["down".to_string()]);
+    assert_eq!(report.brokers.len(), 1);
+    let (client, _seen) = fake_hub(hub_with(vec![("new", up())], &["down"])).await;
+    let only = LoadQuery {
+        broker: Some("new".into()),
+        ..query(3600)
+    };
+    let report = build_load(&client, &only).await.expect("a report");
+    assert!(report.without_load.is_empty(), "{:?}", report.without_load);
 }
 
 #[tokio::test]
