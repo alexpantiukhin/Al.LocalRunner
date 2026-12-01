@@ -1,0 +1,331 @@
+mod common;
+
+use lr_abstractions::fakes::{channel_pair, ManualClock};
+use lr_abstractions::{Frame, LoadQuery, Peer, PeerAccess, Transport};
+use lr_cli::ipc_client::IpcClient;
+use lr_cli::load_model::{build_load, load_report};
+use lr_core::{Dist, Endpoint, Timestamp, Zone};
+use lr_proto::{
+    BrokerStatus, CliReply, CliRequest, ClientLoad, IpcChannel, IpcOpenReply, LoadFilter,
+    LoadView, ReadReply, ReadRequest, RunLoad, RunnerLoad, PROTOCOL_VERSION,
+};
+use std::sync::{Arc, Mutex};
+
+type Answer = Box<dyn Fn(&CliRequest) -> CliReply + Send>;
+
+async fn fake_hub(answer: Answer) -> (IpcClient, Arc<Mutex<Vec<CliRequest>>>) {
+    let peer = |user: &str| Peer {
+        endpoint: Endpoint::Ipc {
+            os_user: user.into(),
+        },
+        key: None,
+        access: PeerAccess::Local,
+    };
+    let clock = Arc::new(ManualClock::new(Timestamp(0)));
+    let (cli, hub) = channel_pair(clock, peer("alex"), peer("alex"));
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let log = seen.clone();
+    tokio::spawn(async move {
+        let _hello = hub.recv().await.expect("hello");
+        let ready = IpcOpenReply::Ready {
+            version: PROTOCOL_VERSION,
+        };
+        hub.send(Frame::json(&ready).unwrap()).await.unwrap();
+        while let Ok(frame) = hub.recv().await {
+            let req: CliRequest = lr_proto::decode(frame.as_bytes()).unwrap();
+            let reply = answer(&req);
+            log.lock().unwrap().push(req);
+            hub.send(Frame::json(&reply).unwrap()).await.unwrap();
+        }
+    });
+    let client = IpcClient::open(Box::new(cli), IpcChannel::Cli)
+        .await
+        .expect("the fake hub opens the channel");
+    (client, seen)
+}
+
+fn broker(name: &str, available: bool) -> BrokerStatus {
+    BrokerStatus {
+        name: name.into(),
+        zone: Some(Zone::Lan),
+        available,
+        outbox: 0,
+        since: None,
+        version: None,
+    }
+}
+
+fn dist(values: &[u64]) -> Dist {
+    let mut d = Dist::default();
+    for v in values {
+        d.record(*v);
+    }
+    d
+}
+
+fn load(runs: u64, mem_mb_ms: u64, cpu_ms: u64, wait: &[u64]) -> RunLoad {
+    RunLoad {
+        runs,
+        busy_ms: runs * 1000,
+        mem_mb_ms,
+        cpu_ms,
+        wait_ms: dist(wait),
+        run_ms: dist(&vec![1000; runs as usize]),
+        ..RunLoad::default()
+    }
+}
+
+fn runner(name: &str, mem_mb: u64, cpu: u32, load: RunLoad) -> RunnerLoad {
+    RunnerLoad {
+        runner: name.into(),
+        mem_mb,
+        cpu,
+        load,
+    }
+}
+
+fn client(key: &str, label: &str, load: RunLoad) -> ClientLoad {
+    ClientLoad {
+        client: key.into(),
+        label: label.into(),
+        load,
+    }
+}
+
+fn view(runners: Vec<RunnerLoad>, clients: Vec<ClientLoad>, all: RunLoad) -> LoadView {
+    LoadView {
+        now: Timestamp(11_000),
+        since: Timestamp(1_000),
+        truncated: false,
+        all,
+        runners,
+        clients,
+    }
+}
+
+#[test]
+fn two_brokers_merge_into_group_rows_and_one_hub_wait() {
+    let a = view(
+        vec![runner("r1", 1000, 2, load(3, 0, 0, &[]))],
+        vec![client("c1", "laptop", load(3, 0, 0, &[100, 200, 300]))],
+        load(3, 0, 0, &[100, 200, 300]),
+    );
+    let b = view(
+        vec![runner("r2", 2000, 4, load(1, 0, 0, &[]))],
+        vec![client("c1", "laptop", load(1, 0, 0, &[6000]))],
+        load(1, 0, 0, &[6000]),
+    );
+    let report = load_report(
+        vec![("a".into(), a.clone()), ("b".into(), b.clone())],
+        Vec::new(),
+        Timestamp(11_000),
+    );
+
+    assert_eq!(report.brokers.len(), 2);
+    assert_eq!(report.brokers[0].name, "a");
+    assert_eq!(report.brokers[1].runs, 1);
+    assert_eq!(report.runners.len(), 2);
+    assert_eq!(report.runners[1].broker.as_deref(), Some("b"));
+    assert_eq!(report.clients.len(), 1);
+    assert_eq!(report.clients[0].runs, 4);
+    assert_eq!(report.clients[0].name, "laptop");
+
+    let from_a = a.all.wait_ms.summary().unwrap();
+    let from_b = b.all.wait_ms.summary().unwrap();
+    let hub = report.wait_ms.expect("the hub wait");
+    assert_eq!(hub.count, 4);
+    assert_eq!(hub.min, 100);
+    assert_eq!(hub.max, 6000);
+    assert_eq!(hub.avg, 1650);
+    assert!(from_a.p95 <= hub.p95 && hub.p95 <= from_b.p95);
+    assert_eq!(report.clients[0].wait_ms, Some(hub));
+}
+
+#[test]
+fn runner_and_broker_rows_have_no_wait() {
+    let a = view(
+        vec![runner("r1", 1000, 2, load(2, 0, 0, &[10, 20]))],
+        vec![client("c1", "laptop", load(2, 0, 0, &[10, 20]))],
+        load(2, 0, 0, &[10, 20]),
+    );
+    let report = load_report(vec![("a".into(), a)], Vec::new(), Timestamp(11_000));
+    assert!(report.brokers[0].wait_ms.is_none());
+    assert!(report.runners[0].wait_ms.is_none());
+    assert!(report.clients[0].wait_ms.is_some());
+    assert!(report.wait_ms.is_some());
+    assert_eq!(report.runners[0].run_ms.unwrap().count, 2);
+}
+
+#[test]
+fn fill_is_requested_time_over_capacity_time_and_is_none_for_a_removed_runner() {
+    let a = view(
+        vec![
+            runner("half", 1000, 2, load(1, 5_000_000, 10_000, &[])),
+            runner("over", 1000, 2, load(1, 20_000_000, 40_000, &[])),
+            runner("gone", 0, 0, load(1, 5_000_000, 10_000, &[])),
+        ],
+        Vec::new(),
+        RunLoad::default(),
+    );
+    let report = load_report(vec![("a".into(), a)], Vec::new(), Timestamp(11_000));
+    let by = |n: &str| report.runners.iter().find(|r| r.name == n).unwrap();
+    assert_eq!(by("half").mem_fill_bp, Some(5000));
+    assert_eq!(by("half").cpu_fill_bp, Some(5000));
+    assert_eq!(by("over").mem_fill_bp, Some(20000));
+    assert_eq!(by("over").cpu_fill_bp, Some(20000));
+    assert_eq!(by("gone").mem_fill_bp, None);
+    assert_eq!(by("gone").cpu_fill_bp, None);
+    let group = &report.brokers[0];
+    assert_eq!(group.runners, 3);
+    assert_eq!(group.mem_mb, 2000);
+    assert_eq!(group.cpu, 4);
+    assert_eq!(group.mem_fill_bp, Some(12_500));
+}
+
+#[test]
+fn truncated_is_true_if_any_broker_is() {
+    let mut cut = view(Vec::new(), Vec::new(), RunLoad::default());
+    cut.truncated = true;
+    let whole = view(Vec::new(), Vec::new(), RunLoad::default());
+    let report = load_report(
+        vec![("a".into(), whole), ("b".into(), cut)],
+        Vec::new(),
+        Timestamp(11_000),
+    );
+    assert!(report.truncated);
+    assert_eq!(report.since, Timestamp(1_000));
+}
+
+fn hub_with(views: Vec<(&'static str, ReadReply)>, down: &'static [&'static str]) -> Answer {
+    let views = Mutex::new(views);
+    Box::new(move |req| match req {
+        CliRequest::Brokers => CliReply::Brokers {
+            brokers: views
+                .lock()
+                .unwrap()
+                .iter()
+                .map(|(n, _)| broker(n, true))
+                .chain(down.iter().map(|n| broker(n, false)))
+                .collect(),
+        },
+        CliRequest::Read(r) => {
+            let name = r.broker.clone().unwrap();
+            let reply = views
+                .lock()
+                .unwrap()
+                .iter()
+                .find(|(n, _)| *n == name)
+                .map(|(_, v)| v.clone())
+                .expect("a known broker");
+            CliReply::Read {
+                broker: name,
+                reply,
+            }
+        }
+        other => panic!("unexpected request {other:?}"),
+    })
+}
+
+fn query(period_s: u64) -> LoadQuery {
+    LoadQuery {
+        period_s,
+        ..LoadQuery::default()
+    }
+}
+
+#[tokio::test]
+async fn an_older_broker_goes_to_without_load_and_the_rest_still_show() {
+    let answers = vec![
+        ("old", ReadReply::Unknown),
+        (
+            "failing",
+            ReadReply::Failed {
+                message: "no store".into(),
+            },
+        ),
+        (
+            "new",
+            ReadReply::Load(view(
+                vec![runner("r1", 1000, 2, load(1, 0, 0, &[]))],
+                Vec::new(),
+                RunLoad::default(),
+            )),
+        ),
+    ];
+    let (client, _seen) = fake_hub(hub_with(answers, &[])).await;
+    let report = build_load(&client, &query(3600)).await.expect("a report");
+    assert_eq!(report.without_load, vec!["old".to_string(), "failing".into()]);
+    assert_eq!(report.brokers.len(), 1);
+    assert_eq!(report.brokers[0].name, "new");
+}
+
+#[tokio::test]
+async fn the_broker_filter_asks_only_that_broker_and_the_client_and_runner_filters_go_to_the_broker(
+) {
+    let empty = || ReadReply::Load(view(Vec::new(), Vec::new(), RunLoad::default()));
+    let (client, seen) = fake_hub(hub_with(vec![("a", empty()), ("b", empty())], &[])).await;
+    let asked = LoadQuery {
+        period_s: 3600,
+        broker: Some("b".into()),
+        runner: Some("r1".into()),
+        client: Some("c1".into()),
+    };
+    let before = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_millis() as u64;
+    build_load(&client, &asked).await.expect("a report");
+    let after = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_millis() as u64;
+
+    let reads: Vec<_> = seen
+        .lock()
+        .unwrap()
+        .iter()
+        .filter_map(|r| match r {
+            CliRequest::Read(r) => Some(r.clone()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(reads.len(), 1);
+    assert_eq!(reads[0].broker.as_deref(), Some("b"));
+    let ReadRequest::Load(LoadFilter {
+        client,
+        runner,
+        since,
+    }) = &reads[0].request
+    else {
+        panic!("a load request is expected");
+    };
+    assert_eq!(client.as_deref(), Some("c1"));
+    assert_eq!(runner.as_deref(), Some("r1"));
+    let since = since.expect("the window start").0;
+    assert!(before - 3_600_000 <= since && since <= after - 3_600_000);
+}
+
+#[tokio::test]
+async fn the_runner_filter_drops_the_rows_of_other_runners() {
+    let answers = vec![(
+        "a",
+        ReadReply::Load(view(
+            vec![
+                runner("r1", 1000, 2, load(1, 0, 0, &[])),
+                runner("r2", 1000, 2, RunLoad::default()),
+            ],
+            Vec::new(),
+            RunLoad::default(),
+        )),
+    )];
+    let (client, _seen) = fake_hub(hub_with(answers, &[])).await;
+    let asked = LoadQuery {
+        period_s: 60,
+        runner: Some("r1".into()),
+        ..LoadQuery::default()
+    };
+    let report = build_load(&client, &asked).await.expect("a report");
+    assert_eq!(report.runners.len(), 1);
+    assert_eq!(report.runners[0].name, "r1");
+    assert_eq!(report.brokers[0].runners, 1);
+}

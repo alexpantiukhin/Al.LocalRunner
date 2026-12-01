@@ -29,6 +29,20 @@ pub struct HistoryWindow {
     pub limit: Option<u64>,
 }
 
+/// What the load tab asks for: the last `period_s` seconds, optionally of one broker, one runner
+/// or one client.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct LoadQuery {
+    /// Length of the window that ends now, in seconds.
+    pub period_s: u64,
+    /// Only this broker.
+    pub broker: Option<String>,
+    /// Only this runner.
+    pub runner: Option<String>,
+    /// Only this client key.
+    pub client: Option<String>,
+}
+
 /// Why the data source could not answer.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum DataError {
