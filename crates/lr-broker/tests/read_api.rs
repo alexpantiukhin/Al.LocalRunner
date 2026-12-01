@@ -460,7 +460,7 @@ async fn the_fit_counts_of_load_are_judged_for_the_client_that_asks() {
     assert_eq!(of_alex.all.runs, 1, "a client sees only its own runs");
     assert_eq!(
         fits(&of_alex),
-        vec![("r-alex".into(), 1, 0), ("r-bob".into(), 0, 0)],
+        vec![("local:r-alex".into(), 1, 0), ("local:r-bob".into(), 0, 0)],
         "for alex only the runner of alex is local"
     );
     let ReadReply::Load(of_bob) = bob.read(ReadRequest::Load(LoadFilter::default())).await else {
@@ -469,7 +469,7 @@ async fn the_fit_counts_of_load_are_judged_for_the_client_that_asks() {
     assert_eq!(of_bob.all.runs, 1);
     assert_eq!(
         fits(&of_bob),
-        vec![("r-alex".into(), 0, 0), ("r-bob".into(), 1, 0)]
+        vec![("local:r-alex".into(), 0, 0), ("local:r-bob".into(), 1, 0)]
     );
     let ReadReply::Load(of_root) = root.read(ReadRequest::Load(LoadFilter::default())).await else {
         panic!("load")
@@ -477,7 +477,7 @@ async fn the_fit_counts_of_load_are_judged_for_the_client_that_asks() {
     assert_eq!(of_root.all.runs, 2, "the owner sees every run");
     assert_eq!(
         fits(&of_root),
-        vec![("r-alex".into(), 0, 0), ("r-bob".into(), 0, 0)],
+        vec![("local:r-alex".into(), 0, 0), ("local:r-bob".into(), 0, 0)],
         "for the owner neither runner is local, so the local-only runs fit no runner"
     );
 }
