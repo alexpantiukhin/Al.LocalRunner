@@ -842,10 +842,6 @@ fn a_snapshot_asks_logs_of_running_and_finished_jobs_on_their_broker() {
         ],
         runners: Vec::new(),
         runner_cards: Vec::new(),
-        stats: StatsView {
-            profiles: Vec::new(),
-            clients: Vec::new(),
-        },
         history_page: None,
         queue_count: None,
     };
