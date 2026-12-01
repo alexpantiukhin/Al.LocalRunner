@@ -419,7 +419,7 @@ android-emulator = { check = "emulator -list-avds" }   # a capability name: the 
 min_mem_mb = 8192              # a reserve for heavy orders
 
 [limits]
-max_job_timeout_s = 3600       # ceiling of a job's timeout on this runner
+max_job_timeout_s = 3600       # required: the ceiling of a job's timeout on this runner
 enforce       = "kill"        # optional: off | warn | limit | kill; replaces the broker's mode
 mem_headroom  = 1.25          # optional: factor of the declared mem_mb (1.0 to 100.0)
 disk_headroom = 1.5           # optional: factor of the declared disk_mb (1.0 to 100.0)

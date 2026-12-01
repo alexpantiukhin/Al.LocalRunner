@@ -422,7 +422,7 @@ android-emulator = { check = "emulator -list-avds" }   # имя возможно
 min_mem_mb = 8192              # резерв под тяжёлые заказы
 
 [limits]
-max_job_timeout_s = 3600       # потолок таймаута джобы на этом раннере
+max_job_timeout_s = 3600       # обязателен: потолок таймаута джобы на этом раннере
 enforce       = "kill"        # необязательно: off | warn | limit | kill; заменяет режим брокера
 mem_headroom  = 1.25          # необязательно: запас к заявленному mem_mb (от 1.0 до 100.0)
 disk_headroom = 1.5           # необязательно: запас к заявленному disk_mb (от 1.0 до 100.0)
