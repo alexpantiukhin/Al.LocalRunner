@@ -134,3 +134,16 @@ fn runner_capabilities_of_an_older_runner_have_no_environment() {
         assert_eq!(parsed.environment, Some(want), "{text}");
     }
 }
+
+#[test]
+fn load_rows_of_an_older_peer_parse_without_the_fit_counts_and_none_are_sent() {
+    let runner: RunnerLoad =
+        serde_json::from_value(json!({"runner": "r", "mem_mb": 1024, "cpu": 2, "load": {}}))
+            .unwrap();
+    assert_eq!(runner.fits, None);
+    assert!(!keys(&serde_json::to_value(&runner).unwrap()).contains(&"fits".to_string()));
+    let row: GroupReport = serde_json::from_value(json!({"name": "r", "runs": 3})).unwrap();
+    assert_eq!((row.only_here, row.any), (None, None));
+    let sent = keys(&serde_json::to_value(&row).unwrap());
+    assert!(!sent.contains(&"only_here".to_string()) && !sent.contains(&"any".to_string()));
+}

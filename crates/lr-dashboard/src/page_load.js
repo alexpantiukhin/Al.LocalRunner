@@ -121,10 +121,18 @@ var LRLoad = (function () {
       hint("An order that fits only one runner waits for that runner, however free the others " +
         "are; an order that could go to any runner goes to the first free one."),
       hint("The verdict is computed from the stored requirements of the orders against the " +
-        "runners as they are now, not as they were then.")
+        "runners as they are now, not as they were then. It is judged for you, the viewer of " +
+        "this page: the zone of a runner is taken from where you ask, so for the client that " +
+        "sent an order other runners may fit.")
     ]);
   }
-  /** Draws the blocks of the Stats tab into `root` from `report` (the JSON of a load report) as `ask` chose them: `group`, `metric`, `span` (the period in words) and `show` (`hub`, `jobs`, `lost`, `why`; the `why` block is left out when no runner row carries `only_here`, as from an older broker), `open` (the brokers expanded into their runners) and `toggle` (called with a broker name when its row is clicked). */
+  /**
+   * Draws the blocks of the Stats tab into `root` from `report` (the JSON of a load report) as
+   * `ask` chose them: `group`, `metric`, `span` (the period in words) and `show` (`hub`,
+   * `jobs`, `lost`, `why`; the `why` block is left out when no runner row carries
+   * `only_here`, as from an older broker), `open` (the brokers expanded into their runners)
+   * and `toggle` (called with a broker name when its row is clicked).
+   */
   function render(root, report, ask) {
     var rows = report[ask.group + "s"] || [], kids = [];
     if ((report.without_load || []).length) kids.push(el("p", { cls: "note", text: "No statistics from: " + report.without_load.join(", ") + "." }));

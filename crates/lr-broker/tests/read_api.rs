@@ -425,6 +425,64 @@ async fn load_is_answered_with_the_clock_of_the_broker() {
 }
 
 #[tokio::test]
+async fn the_fit_counts_of_load_are_judged_for_the_client_that_asks() {
+    let h = Harness::start("");
+    let mut mine = h.local_runner("alex", "r-alex", linux()).await;
+    let mut bobs = h.local_runner("bob", "r-bob", linux()).await;
+    let mut alex = h.local_hub("alex").await;
+    let mut bob = h.local_hub("bob").await;
+    let mut local = req(512, 1, 60);
+    local.zones = Some([Zone::Local].into_iter().collect());
+    for (hub, r, job) in [(&mut alex, &mut mine, "a1"), (&mut bob, &mut bobs, "b1")] {
+        hub.send(&order(job, local.clone())).await;
+        hub.accepted().await;
+        r.assign().await;
+        r.send(&started(job, 1)).await;
+        while !matches!(hub.hub().await, BrokerToHub::Started(_)) {}
+        h.clock.advance(std::time::Duration::from_secs(3));
+        r.send(&result(job, 2, JobState::Passed, 0)).await;
+        r.acked(2).await;
+        hub.sync().await;
+    }
+    let mut root = h.local_hub("root").await;
+    let fits = |v: &LoadView| -> Vec<(String, u64, u64)> {
+        v.runners
+            .iter()
+            .map(|r| {
+                let f = r.fits.expect("a new broker counts the fits");
+                (r.runner.clone(), f.only_here, f.any)
+            })
+            .collect()
+    };
+    let ReadReply::Load(of_alex) = alex.read(ReadRequest::Load(LoadFilter::default())).await else {
+        panic!("load")
+    };
+    assert_eq!(of_alex.all.runs, 1, "a client sees only its own runs");
+    assert_eq!(
+        fits(&of_alex),
+        vec![("r-alex".into(), 1, 0), ("r-bob".into(), 0, 0)],
+        "for alex only the runner of alex is local"
+    );
+    let ReadReply::Load(of_bob) = bob.read(ReadRequest::Load(LoadFilter::default())).await else {
+        panic!("load")
+    };
+    assert_eq!(of_bob.all.runs, 1);
+    assert_eq!(
+        fits(&of_bob),
+        vec![("r-alex".into(), 0, 0), ("r-bob".into(), 1, 0)]
+    );
+    let ReadReply::Load(of_root) = root.read(ReadRequest::Load(LoadFilter::default())).await else {
+        panic!("load")
+    };
+    assert_eq!(of_root.all.runs, 2, "the owner sees every run");
+    assert_eq!(
+        fits(&of_root),
+        vec![("r-alex".into(), 0, 0), ("r-bob".into(), 0, 0)],
+        "for the owner neither runner is local, so the local-only runs fit no runner"
+    );
+}
+
+#[tokio::test]
 async fn load_of_a_client_covers_only_its_own_runs() {
     let h = Harness::start("");
     let mut r = h.member_runner("r1", "10.0.0.7", linux()).await;

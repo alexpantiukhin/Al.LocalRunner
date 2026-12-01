@@ -619,6 +619,8 @@ fn the_why_block_shows_only_here_and_any_and_the_as_of_now_note() {
         "could go to any runner",
         "The verdict is computed from the stored requirements of the orders against the \
          runners as they are now, not as they were then.",
+        "It is judged for you, the viewer of this page: the zone of a runner is taken from where \
+         you ask, so for the client that sent an order other runners may fit.",
     ] {
         assert!(why.contains(want), "{want} in {why}");
     }
