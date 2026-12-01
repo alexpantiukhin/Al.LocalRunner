@@ -1,5 +1,5 @@
 use lr_abstractions::{JobKey, JobRecord, JobRow, JobSpecRow, SourceKind};
-use lr_broker::load::{compute_load, count_rejected};
+use lr_broker::load::{compute_load, count_rejected, read_is_cut};
 use lr_core::{JobId, JobState, Requirements, Timestamp};
 use lr_proto::{FitCount, LoadFilter, LoadView};
 use std::collections::BTreeMap;
@@ -493,4 +493,10 @@ fn a_rejected_order_is_in_no_other_figure() {
         "compute_load leaves the refusals to the engine"
     );
     assert_eq!(count_rejected(&rows, Timestamp(SINCE)).len(), 2);
+}
+
+#[test]
+fn a_read_that_fills_its_limit_is_cut() {
+    assert!(!read_is_cut(9, 10));
+    assert!(read_is_cut(10, 10));
 }

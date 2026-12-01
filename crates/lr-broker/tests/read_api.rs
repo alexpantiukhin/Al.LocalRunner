@@ -513,6 +513,29 @@ async fn load_counts_the_refused_orders_of_the_viewer_and_no_run_for_them() {
 }
 
 #[tokio::test]
+async fn load_with_a_runner_filter_answers_the_runs_and_no_refusal_count() {
+    let h = Harness::start("");
+    let mut r = h.member_runner("r1", "10.0.0.7", linux()).await;
+    let mut alex = h.local_hub("alex").await;
+    finished_runs(&h, &mut r, &mut [(&mut alex, "a1")]).await;
+    alex.send(&order("a2", req(10_000_000, 1, 60))).await;
+    assert_eq!(alex.rejected().await.code.as_str(), "rejected_pool_memory");
+    let only = LoadFilter {
+        runner: Some("r1".into()),
+        ..LoadFilter::default()
+    };
+    let ReadReply::Load(v) = alex.read(ReadRequest::Load(only)).await else {
+        panic!("load")
+    };
+    assert_eq!(v.all.runs, 1);
+    assert_eq!(v.rejected, None, "a refusal belongs to no runner");
+    let ReadReply::Load(all) = alex.read(ReadRequest::Load(LoadFilter::default())).await else {
+        panic!("load")
+    };
+    assert_eq!(all.rejected.expect("counted")[0].orders, 1);
+}
+
+#[tokio::test]
 async fn load_of_a_client_covers_only_its_own_runs() {
     let h = Harness::start("");
     let mut r = h.member_runner("r1", "10.0.0.7", linux()).await;

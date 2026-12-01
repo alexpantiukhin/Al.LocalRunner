@@ -94,6 +94,11 @@ fn add(load: &mut RunLoad, run: &Run, with_wait: bool) {
     }
 }
 
+/// Whether a read that returned `read` rows under `limit` was cut by the limit.
+pub fn read_is_cut(read: usize, limit: usize) -> bool {
+    read >= limit
+}
+
 /// The orders of `rows` that the broker refused at intake (cancelled, never started, a
 /// `rejected_*` reason) and were queued from `since` on, counted by reason, the most refused
 /// first. They are in no figure of `compute_load`.

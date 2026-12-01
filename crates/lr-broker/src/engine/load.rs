@@ -1,7 +1,7 @@
 use super::read::SCAN_LIMIT;
 use super::Engine;
 use crate::api::Viewer;
-use crate::load::{compute_load, count_rejected, window_start};
+use crate::load::{compute_load, count_rejected, read_is_cut, window_start};
 use lr_abstractions::JobFilter;
 use lr_core::{ClientView, JobState, Requirements};
 use lr_proto::{LoadFilter, ReadReply};
@@ -30,20 +30,26 @@ impl Engine {
         };
         let refused = JobFilter {
             client,
-            runner: f.runner.clone(),
             state: Some(JobState::Cancelled),
             since: Some(since),
             limit: Some(SCAN_LIMIT),
             ..JobFilter::default()
         };
-        let rejected = match self.store.jobs(&refused).await {
-            Ok(rows) => count_rejected(&rows, since),
-            Err(e) => {
-                return ReadReply::Failed {
-                    message: e.to_string(),
+        let mut rejected = None;
+        let mut refusals_cut = false;
+        if f.runner.is_none() {
+            match self.store.jobs(&refused).await {
+                Ok(rows) => {
+                    refusals_cut = read_is_cut(rows.len(), SCAN_LIMIT);
+                    rejected = Some(count_rejected(&rows, since));
+                }
+                Err(e) => {
+                    return ReadReply::Failed {
+                        message: e.to_string(),
+                    }
                 }
             }
-        };
+        }
         match self.store.jobs(&query).await {
             Ok(jobs) => {
                 let capacity: BTreeMap<String, (u64, u32)> = self
@@ -51,7 +57,7 @@ impl Engine {
                     .iter()
                     .map(|(name, slot)| (name.clone(), (slot.caps.mem_mb, slot.caps.cpu)))
                     .collect();
-                let truncated = jobs.len() == SCAN_LIMIT;
+                let truncated = read_is_cut(jobs.len(), SCAN_LIMIT) || refusals_cut;
                 let mut fitting = |req: &Requirements| -> Vec<String> {
                     self.fit_list(asker, req)
                         .into_iter()
@@ -60,7 +66,7 @@ impl Engine {
                         .collect()
                 };
                 let mut view = compute_load(&jobs, &f, now, &capacity, truncated, &mut fitting);
-                view.rejected = Some(rejected);
+                view.rejected = rejected;
                 ReadReply::Load(Box::new(view))
             }
             Err(e) => ReadReply::Failed {
