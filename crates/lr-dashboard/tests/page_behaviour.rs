@@ -6,6 +6,7 @@ use serde_json::Value;
 
 const DOM: &str = include_str!("page_dom.js");
 const CHARTS: &str = include_str!("../src/page_charts.js");
+const LOAD: &str = include_str!("../src/page_load.js");
 const GRAPH: &str = include_str!("../src/page_graph.js");
 const PAGE: &str = include_str!("../src/page.js");
 
@@ -53,7 +54,7 @@ fn run_with(config: &str, scenario: &str, test: &str) -> Value {
 
 fn run_snapshot(config: &str, first: &str, scenario: &str, test: &str) -> Value {
     let program = format!(
-        "{DOM}\nstart({config}, {first});\n{CHARTS}\n{GRAPH}\n{PAGE}\n\
+        "{DOM}\nstart({config}, {first});\n{CHARTS}\n{LOAD}\n{GRAPH}\n{PAGE}\n\
          var $ = function (id) {{ return document.getElementById(id); }};\n\
          var LOG = {};\n\
          (async function () {{ var out = {{}};\n{scenario}\n\
@@ -168,7 +169,7 @@ fn a_changed_hash_restores_the_view_with_its_tab_and_filters() {
   out.nodes = { queue: $("tab-queue").hidden, nodes: $("tab-nodes").hidden, text: $("tab-nodes").text() };
   location.hash = "#tab=stats";
   handlers.hashchange();
-  out.stats = $("tab-stats").text();
+  out.stats = { hidden: $("tab-stats").hidden, asked: urls.filter(function (u) { return u.indexOf("/api/load") === 0; }).length };
   location.hash = "#tab=queue&project=alpha";
   handlers.hashchange();
   out.queue = { project: $("f-project").value, rows: $("queue-body").children.map(function (r) { return r.attrs["data-job"]; }) };
@@ -178,8 +179,11 @@ fn a_changed_hash_restores_the_view_with_its_tab_and_filters() {
     assert_eq!(out["nodes"]["nodes"], false);
     let nodes = out["nodes"]["text"].as_str().unwrap();
     assert!(nodes.contains("queue 2 orders"), "{nodes}");
-    let stats = out["stats"].as_str().unwrap();
-    assert!(stats.contains("Saturation of the queue now"), "{stats}");
+    assert_eq!(
+        out["stats"],
+        serde_json::json!({"hidden": false, "asked": 1}),
+        "{out}"
+    );
     assert_eq!(out["queue"]["project"], "alpha");
     assert_eq!(out["queue"]["rows"], serde_json::json!(["j-queued"]));
 }

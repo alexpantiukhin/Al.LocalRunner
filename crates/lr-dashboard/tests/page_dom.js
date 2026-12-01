@@ -46,10 +46,15 @@ globalThis.history = { replaceState: function (a, b, h) { location.hash = h; } }
 globalThis.localStorage = { getItem: function () { return null; }, setItem: function () {} };
 var intervals = [];
 globalThis.setInterval = function (f, ms) { intervals.push({ f: f, ms: ms }); return intervals.length; };
-globalThis.EventSource = function () { this.addEventListener = function () {}; sources.push(this); };
-var fetches = [], routes = {};
+globalThis.EventSource = function () { var es = this; this.listeners = {}; this.addEventListener = function (t, f) { es.listeners[t] = f; }; sources.push(this); };
+var fetches = [], routes = {}, urls = [], loadData = null, loadFail = null;
 globalThis.fetch = function (url) {
   fetches.push(url);
+  urls.push(String(url));
+  if (String(url).indexOf("/api/load") === 0) {
+    var fail = loadFail;
+    return Promise.resolve({ ok: !fail, status: fail ? fail.status : 200, json: function () { return Promise.resolve(fail ? null : loadData); }, text: function () { return Promise.resolve(fail ? fail.text : JSON.stringify(loadData)); } });
+  }
   var route = Object.keys(routes).filter(function (k) { return url.indexOf(k) === 0; })[0];
   if (route) {
     var r = routes[route];
