@@ -413,6 +413,11 @@ async fn load_is_answered_with_the_clock_of_the_broker() {
     assert_eq!(v.runners[0].load.runs, 1);
     assert!(v.runners[0].load.wait_ms.is_empty());
     assert!(!v.all.wait_ms.is_empty());
+    let alone = lr_proto::FitCount {
+        only_here: 1,
+        any: 0,
+    };
+    assert_eq!(v.runners[0].fits, Some(alone), "the one runner is the only one that fits");
 }
 
 #[tokio::test]
