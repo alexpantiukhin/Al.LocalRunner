@@ -1618,13 +1618,14 @@ fn the_runner_card_links_its_jobs_and_the_holder_of_a_tag() {
   out.labels = cells.filter(function (c) { return c.tagName === "DT"; }).map(function (c) { return c.textContent; });
   var jobs = cells.filter(function (c) { return c.className === "jobs"; })[0];
   out.jobs = jobs.children.map(function (d) { return d.text(); });
-  out.held = cells[cells.length - 1].text();
-  out.heldLink = lnk(cells[cells.length - 1], "j-run") != null;
+  var heldCell = cells[cells.map(function (c) { return c.textContent; }).indexOf("tag held") + 1];
+  out.held = heldCell.text();
+  out.heldLink = lnk(heldCell, "j-run") != null;
   out.model = $("node-card-fields").text().indexOf("the row of the model") >= 0;
-  lnk(jobs, "j-done-6").fire("click"); await tick();
+  lnk(jobs, "j-run").fire("click"); await tick();
   out.job = view();
   $("card-back").fire("click");
-  lnk($("node-card-fields"), "j-run").fire("click"); await tick();
+  lnk(heldCell, "j-run").fire("click"); await tick();
   out.holder = view();
   toNodes();
   find($("tab-nodes"), function (n) { return n.attrs && n.attrs["data-node"] === "home"; })[0].fire("click");
@@ -1637,25 +1638,18 @@ fn the_runner_card_links_its_jobs_and_the_holder_of_a_tag() {
     );
     assert_eq!(
         out["labels"],
-        serde_json::json!(["name", "jobs", "machine", "tag held"]),
+        serde_json::json!(["name", "machine", "tag held", "job"]),
         "{out}"
     );
     assert_eq!(
         out["jobs"],
-        serde_json::json!([
-            "j-run running (unit)",
-            "j-done-6 passed (unit)",
-            "j-done-5 passed (unit)",
-            "j-done-4 passed (unit)",
-            "j-done-3 passed (unit)",
-            "j-done-2 passed (unit)"
-        ]),
-        "running first, then the last five finished: {out}"
+        serde_json::json!(["j-run running (unit)"]),
+        "only the active job, and it is the last field: {out}"
     );
     assert_eq!(out["model"], false, "{out}");
     assert_eq!(out["held"], "gradle by j-run (exclusive)", "{out}");
     assert_eq!(out["heldLink"], true, "{out}");
-    assert_eq!(out["job"]["title"], "j-done-6 · passed", "{out}");
+    assert_eq!(out["job"]["title"], "j-run · running", "{out}");
     assert_eq!(out["job"]["back"], "← Back to runner box-1", "{out}");
     assert_eq!(out["holder"]["title"], "j-run · running", "{out}");
     assert_eq!(out["holder"]["back"], "← Back to runner box-1", "{out}");
@@ -1725,4 +1719,34 @@ fn the_selection_of_a_row_follows_the_job_that_was_clicked() {
     assert_eq!(out["second"][1], true, "{out}");
     assert_eq!(out["shifted"]["marks"][0], true, "the mark moved with the job: {out}");
     assert_eq!(out["shifted"]["title"], "j-queued · queued", "{out}");
+}
+
+#[test]
+fn the_graph_shows_the_version_of_a_broker_and_of_its_runners() {
+    let mut v: Value = serde_json::from_str(&nodes_snapshot()).unwrap();
+    v["brokers"][0]["version"] = "0.18.0".into();
+    v["runners"][0]["runners"][0]["caps"]["os"] = "Windows 11".into();
+    v["runners"][0]["runners"][0]["caps"]["version"] = "0.17.0".into();
+    let scenario = format!(
+        r##"{WALK}
+  location.hash = "#tab=nodes";
+  handlers.hashchange();
+  var texts = function (cls) {{ return find($("tab-nodes"), function (n) {{ return n.className === cls; }}).map(function (n) {{ return n.textContent; }}); }};
+  out.lines = texts("node-line");
+  out.caps = texts("rn-cap");
+  find($("tab-nodes"), function (n) {{ return n.attrs && n.attrs["data-node"] === "home"; }})[0].fire("click");
+  out.card = $("node-card-fields").text();
+"##
+    );
+    let out = run_snapshot(
+        "{ live: true, logs: {} }",
+        &v.to_string(),
+        &scenario,
+        "the_graph_shows_the_version",
+    );
+    let lines = out["lines"].to_string();
+    assert!(lines.contains("Windows 11 · localrunner 0.18.0"), "{out}");
+    let caps = out["caps"].to_string();
+    assert!(caps.contains("· 0.17.0"), "{out}");
+    assert!(out["card"].as_str().unwrap().contains("Version0.18.0"), "{out}");
 }

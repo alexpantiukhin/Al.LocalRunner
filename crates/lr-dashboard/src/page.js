@@ -177,7 +177,7 @@
       el("span", { cls: "dot " + r.state }),
       el("span", { cls: "rn-name" }, [r.name, r.warn ? el("span", { cls: "rn-warn", title: "programs not found or unmet", text: " ⚠" }) : null]),
       el("span", { cls: "rn-state", text: r.working ? "working" : idle }),
-      el("span", { cls: "rn-cap", text: capacity(r) }),
+      el("span", { cls: "rn-cap", text: capacity(r) + (r.version ? " · " + r.version : "") }),
       el("span", { cls: "rn-tags", text: r.tagsText })
     ]);
     row.setAttribute("tabindex", "0");
@@ -205,7 +205,7 @@
         el("strong", { text: m.broker }),
         el("span", { cls: "chips" }, m.roles.map(function (r) { return el("span", { cls: "chip", text: r }); }))
       ]),
-      el("div", { cls: "node-line", text: down ? "no connection · last known values" : m.os || "OS unknown" }),
+      el("div", { cls: "node-line", text: down ? "no connection · last known values" : (m.os || "OS unknown") + (m.version ? " · localrunner " + m.version : "") }),
       el("div", { cls: "node-line", text: "disk free " + gb(m.diskFreeMb) }),
       el("div", { cls: "node-line", text: poolText(m.pool) }),
       el("div", { cls: "node-line", text: "queue " + m.queue + (m.queue === 1 ? " order" : " orders") })
@@ -314,10 +314,7 @@
   }
   function jobsOf(broker, name) {
     var mine = S.data.jobs.filter(function (j) { return j.broker === broker && j.detail.summary.runner === name; });
-    var live = mine.filter(function (j) { var st = j.detail.summary.state; return FINAL.indexOf(st) < 0 && st !== "queued"; });
-    var done = mine.filter(function (j) { return FINAL.indexOf(j.detail.summary.state) >= 0; })
-      .sort(function (a, b) { return (b.detail.summary.finished_at || 0) - (a.detail.summary.finished_at || 0); }).slice(0, 5);
-    return live.concat(done);
+    return mine.filter(function (j) { var st = j.detail.summary.state; return FINAL.indexOf(st) < 0 && st !== "queued"; }).slice(0, 1);
   }
   function jobsCell(broker, name) {
     var kids = [];
@@ -344,11 +341,11 @@
       dl.appendChild(el("dd", { text: "This snapshot carries no card for this runner." }));
     } else {
       var jobs = jobsCell(broker, name), rows = card.rows.filter(function (r) { return r.label !== "jobs"; });
-      rows.forEach(function (r, i) {
+      rows.forEach(function (r) {
         dl.appendChild(el("dt", { text: r.label }));
         dl.appendChild(r.label === "tag held" ? heldCell(r) : el("dd", { cls: r.tone && r.tone !== "plain" ? "tone-" + r.tone : "", text: r.value }));
-        if (i === 0 && jobs) { dl.appendChild(el("dt", { text: "jobs" })); dl.appendChild(jobs); }
       });
+      if (jobs) { dl.appendChild(el("dt", { text: "job" })); dl.appendChild(jobs); }
     }
     $("node-card").hidden = false;
   }
@@ -359,7 +356,7 @@
       S.nodeRunner = null;
     }
     $("node-card-title").textContent = m.broker;
-    var f = [["Zone", m.zone], ["State", m.state === "online" ? "online" : "no connection"], ["Roles", m.roles.join(", ")], ["OS", m.os], ["Disk free", m.diskFreeMb == null ? null : gb(m.diskFreeMb)], ["Pool", m.pool ? poolText(m.pool) : null], ["Queue", m.queue + (m.queue === 1 ? " order" : " orders")],
+    var f = [["Zone", m.zone], ["State", m.state === "online" ? "online" : "no connection"], ["Roles", m.roles.join(", ")], ["OS", m.os], ["Version", m.version], ["Disk free", m.diskFreeMb == null ? null : gb(m.diskFreeMb)], ["Pool", m.pool ? poolText(m.pool) : null], ["Queue", m.queue + (m.queue === 1 ? " order" : " orders")],
       ["Orders in outbox", m.outbox == null ? null : String(m.outbox)]];
     var dl = $("node-card-fields");
     dl.replaceChildren();
