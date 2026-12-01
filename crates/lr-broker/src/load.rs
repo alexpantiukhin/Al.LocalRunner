@@ -146,7 +146,7 @@ pub fn count_rejected(rows: &[JobRecord], since: Timestamp) -> Vec<RejectedCount
     for row in &mut rows {
         row.clients.sort();
     }
-    rows.sort_by(|a, b| b.orders.cmp(&a.orders));
+    rows.sort_by_key(|row| std::cmp::Reverse(row.orders));
     rows
 }
 
