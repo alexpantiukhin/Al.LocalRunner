@@ -724,3 +724,43 @@ fn a_report_without_the_rejected_field_hides_the_block_and_an_empty_list_says_no
     assert!(block.contains("No order was rejected"), "{block}");
     assert!(block.contains("not counted here"), "{block}");
 }
+
+#[test]
+fn under_a_runner_filter_the_rejected_block_is_one_line_saying_to_clear_the_filter() {
+    let mut r = report();
+    r["rejected"] = json!([]);
+    let out = run_with(
+        LIVE,
+        &r,
+        r##"
+  press("g"); press("s"); await tick();
+  out.free = block("rejected");
+  set("ld-runner", "vps-1"); await tick();
+  out.filtered = block("rejected");
+"##,
+        "the_rejected_block_under_a_runner_filter",
+    );
+    assert!(text(&out, "free").contains("No order was rejected"), "{out}");
+    let line = text(&out, "filtered");
+    assert!(
+        line.contains("Rejected orders have no runner; clear the runner filter to see them."),
+        "{line}"
+    );
+    assert!(!line.contains("No order was rejected"), "{line}");
+}
+
+#[test]
+fn a_custom_period_under_an_hour_is_clamped_to_one_and_written_back_to_the_input() {
+    let out = run(
+        r##"
+  press("g"); press("s"); await tick();
+  set("ld-period", "custom"); await tick();
+  set("ld-hours", "0.5"); await tick();
+  out.ask = asks().pop();
+  out.input = $("ld-hours").value;
+"##,
+        "a_custom_period_under_an_hour",
+    );
+    assert_eq!(out["ask"], "/api/load?period=3600", "{out}");
+    assert_eq!(out["input"], "1", "{out}");
+}

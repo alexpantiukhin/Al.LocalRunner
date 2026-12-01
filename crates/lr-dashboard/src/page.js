@@ -145,7 +145,7 @@
     S.load.show = {};
     LD_SHOW.forEach(function (k) { S.load.show[k] = !(saved && saved.show && saved.show[k] === false); });
   }
-  function loadHours() { var h = Number(S.load.hours); return h >= 1 ? Math.min(h, 8784) : 24; }
+  function loadHours(v) { var h = Number(v == null ? S.load.hours : v); return h >= 1 ? Math.min(h, 8784) : h > 0 ? 1 : 24; }
   function loadPeriod() { return S.load.period === "custom" ? Math.round(loadHours() * 3600) : Number(S.load.period); }
   function loadSpan() { return LD_SPAN[S.load.period] || "last " + loadHours() + " h"; }
   function remember(report) {
@@ -210,7 +210,7 @@
     note.hidden = !text;
     $("ld-stamp").textContent = L.report ? "as of " + clockOf(L.report.taken_at) : "";
     if (L.report) {
-      LRLoad.render(blocks, L.report, { group: L.group, metric: L.metric, span: loadSpan(), show: L.show, open: L.open, toggle: toggleBroker });
+      LRLoad.render(blocks, L.report, { group: L.group, metric: L.metric, span: loadSpan(), show: L.show, runner: L.runner, open: L.open, toggle: toggleBroker });
     } else {
       blocks.replaceChildren();
     }
@@ -778,7 +778,10 @@
     });
   });
   ["period", "hours"].concat(LD_FILTERS).forEach(function (k) {
-    $("ld-" + k).addEventListener("change", function (e) { S.load[k] = e.target.value; saveState(); askLoad(); });
+    $("ld-" + k).addEventListener("change", function (e) {
+      if (k === "hours") e.target.value = String(loadHours(e.target.value));
+      S.load[k] = e.target.value; saveState(); askLoad();
+    });
   });
   LD_SHOW.forEach(function (k) {
     $("ld-show-" + k).addEventListener("change", function (e) { S.load.show[k] = !!e.target.checked; saveState(); renderLoad(); });

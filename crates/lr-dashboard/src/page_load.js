@@ -142,7 +142,8 @@ var LRLoad = (function () {
    * `ask` chose them: `group`, `metric`, `span` (the period in words) and `show` (`hub`,
    * `jobs`, `lost`, `why`, `rejected`; the `why` block is left out when no runner row
    * carries `only_here`, and the `rejected` block when the report has no `rejected`, as from
-   * older brokers), `open` (the brokers expanded into their runners)
+   * older brokers), `open` (the brokers expanded into their runners),
+   * `runner` (the runner filter; the rejected block is then one line saying to clear it)
    * and `toggle` (called with a broker name when its row is clicked).
    */
   function render(root, report, ask) {
@@ -154,7 +155,10 @@ var LRLoad = (function () {
     if (ask.show.jobs) kids.push(jobsBlock(rows, ask));
     if (ask.show.lost) kids.push(lostBlock(report));
     if (ask.show.why) { var why = whyBlock(report); if (why) kids.push(why); }
-    if (ask.show.rejected) { var rej = rejectedBlock(report); if (rej) kids.push(rej); }
+    if (ask.show.rejected) {
+      if (ask.runner) kids.push(block("rejected", "Rejected orders", [el("p", { text: "Rejected orders have no runner; clear the runner filter to see them." })]));
+      else { var rej = rejectedBlock(report); if (rej) kids.push(rej); }
+    }
     root.replaceChildren.apply(root, kids);
   }
   return { render: render };
