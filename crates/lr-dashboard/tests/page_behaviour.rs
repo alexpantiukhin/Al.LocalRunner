@@ -1730,9 +1730,15 @@ fn the_selection_of_a_row_follows_the_job_that_was_clicked() {
     assert_eq!(out["start"][0], false, "{out}");
     assert_eq!(out["first"][0], true, "{out}");
     assert_eq!(out["first"][1], false, "{out}");
-    assert_eq!(out["second"][0], false, "the old row is not left marked: {out}");
+    assert_eq!(
+        out["second"][0], false,
+        "the old row is not left marked: {out}"
+    );
     assert_eq!(out["second"][1], true, "{out}");
-    assert_eq!(out["shifted"]["marks"][0], true, "the mark moved with the job: {out}");
+    assert_eq!(
+        out["shifted"]["marks"][0], true,
+        "the mark moved with the job: {out}"
+    );
     assert_eq!(out["shifted"]["title"], "j-queued · queued", "{out}");
 }
 
@@ -1763,5 +1769,8 @@ fn the_graph_shows_the_version_of_a_broker_and_of_its_runners() {
     assert!(lines.contains("Windows 11 · localrunner 0.18.0"), "{out}");
     let caps = out["caps"].to_string();
     assert!(caps.contains("· 0.17.0"), "{out}");
-    assert!(out["card"].as_str().unwrap().contains("Version0.18.0"), "{out}");
+    assert!(
+        out["card"].as_str().unwrap().contains("Version0.18.0"),
+        "{out}"
+    );
 }
