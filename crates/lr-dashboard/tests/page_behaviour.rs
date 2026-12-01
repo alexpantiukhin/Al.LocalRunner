@@ -1550,7 +1550,7 @@ fn close_clears_the_history() {
   toNodes();
   graphRow("box-1").fire("click");
   out.after = view();
-  lnk($("node-card-fields"), "j-done-6").fire("click"); await tick();
+  lnk($("node-card-fields"), "j-run").fire("click"); await tick();
   out.job = view();
   $("card-back").fire("click");
   out.home = view();
