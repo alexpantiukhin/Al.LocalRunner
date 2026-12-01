@@ -595,8 +595,7 @@ fn a_runner_without_a_timeout_ceiling_is_refused_naming_the_key() {
         std::path::PathBuf::from("state"),
         HOST,
     )
-    .err()
-    .expect("a runner states the longest job it takes")
+    .expect_err("a runner states the longest job it takes")
     .to_string();
     assert!(e.contains("[limits] max_job_timeout_s"), "{e}");
     assert!(e.contains("3600"), "{e}");
