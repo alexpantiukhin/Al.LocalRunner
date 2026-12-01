@@ -1699,3 +1699,30 @@ fn a_runner_of_the_graph_opens_its_card_from_the_keyboard() {
         assert_eq!(out[key]["view"]["back"], Value::Null, "{out}");
     }
 }
+
+#[test]
+fn the_selection_of_a_row_follows_the_job_that_was_clicked() {
+    let mut without: Value = serde_json::from_str(&cards_snapshot()).unwrap();
+    without["jobs"].as_array_mut().unwrap().remove(0);
+    let scenario = format!(
+        r#"
+  var marks = function () {{ return $("queue-body").children.map(function (tr) {{ return tr.classList.contains("sel"); }}); }};
+  var first = $("queue-body").children[0], second = $("queue-body").children[1];
+  out.start = marks();
+  first.fire("click"); await tick();
+  out.first = marks();
+  second.fire("click"); await tick();
+  out.second = marks();
+  nextData = {without}; sources[0].onopen(); await tick();
+  out.shifted = {{ marks: marks(), title: $("card-title").textContent }};
+"#
+    );
+    let out = nav(&scenario, "the_selection_follows_the_job");
+    assert_eq!(out["start"][0], false, "{out}");
+    assert_eq!(out["first"][0], true, "{out}");
+    assert_eq!(out["first"][1], false, "{out}");
+    assert_eq!(out["second"][0], false, "the old row is not left marked: {out}");
+    assert_eq!(out["second"][1], true, "{out}");
+    assert_eq!(out["shifted"]["marks"][0], true, "the mark moved with the job: {out}");
+    assert_eq!(out["shifted"]["title"], "j-queued · queued", "{out}");
+}
