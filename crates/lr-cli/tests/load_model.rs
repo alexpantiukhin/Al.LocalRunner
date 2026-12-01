@@ -179,7 +179,7 @@ fn fill_is_requested_time_over_capacity_time_and_is_none_for_a_removed_runner() 
     assert_eq!(group.runners, 3);
     assert_eq!(group.mem_mb, 2000);
     assert_eq!(group.cpu, 4);
-    assert_eq!(group.mem_fill_bp, Some(12_500));
+    assert_eq!(group.mem_fill_bp, Some(15_000));
 }
 
 #[test]

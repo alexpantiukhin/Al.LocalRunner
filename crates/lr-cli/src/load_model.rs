@@ -1,0 +1,179 @@
+//! The load report of the hub: the load views of the brokers merged into rows.
+
+use crate::commands::view::{known_brokers, read};
+use crate::ipc_client::IpcClient;
+use lr_abstractions::LoadQuery;
+use lr_core::{Dist, Timestamp};
+use lr_proto::{
+    GroupReport, LoadFilter, LoadReport, LoadView, ReadReply, ReadRequest, RunLoad,
+};
+use std::collections::BTreeMap;
+
+#[derive(Default)]
+struct Acc {
+    runners: u64,
+    mem_mb: u64,
+    cpu: u32,
+    runs: u64,
+    lost: u64,
+    busy_ms: u64,
+    mem_mb_ms: u64,
+    cpu_ms: u64,
+    mem_capacity: u128,
+    cpu_capacity: u128,
+    wait_ms: Dist,
+    run_ms: Dist,
+    req_mem_mb: Dist,
+    req_cpu: Dist,
+    req_timeout_s: Dist,
+    peak_mem_mb: Dist,
+    peak_vs_req_pct: Dist,
+}
+
+impl Acc {
+    fn add_load(&mut self, load: &RunLoad) {
+        self.runs = self.runs.saturating_add(load.runs);
+        self.lost = self.lost.saturating_add(load.lost);
+        self.busy_ms = self.busy_ms.saturating_add(load.busy_ms);
+        self.mem_mb_ms = self.mem_mb_ms.saturating_add(load.mem_mb_ms);
+        self.cpu_ms = self.cpu_ms.saturating_add(load.cpu_ms);
+        self.run_ms.merge(&load.run_ms);
+        self.req_mem_mb.merge(&load.req_mem_mb);
+        self.req_cpu.merge(&load.req_cpu);
+        self.req_timeout_s.merge(&load.req_timeout_s);
+        self.peak_mem_mb.merge(&load.peak_mem_mb);
+        self.peak_vs_req_pct.merge(&load.peak_vs_req_pct);
+    }
+
+    fn add_runner(&mut self, mem_mb: u64, cpu: u32, period_ms: u64, load: &RunLoad) {
+        self.runners += 1;
+        self.mem_mb = self.mem_mb.saturating_add(mem_mb);
+        self.cpu = self.cpu.saturating_add(cpu);
+        self.mem_capacity += u128::from(mem_mb) * u128::from(period_ms);
+        self.cpu_capacity += u128::from(cpu) * u128::from(period_ms);
+        self.add_load(load);
+    }
+
+    fn report(self, name: String, broker: Option<String>, with_wait: bool) -> GroupReport {
+        GroupReport {
+            name,
+            broker,
+            runners: self.runners,
+            mem_mb: self.mem_mb,
+            cpu: self.cpu,
+            runs: self.runs,
+            lost: self.lost,
+            busy_ms: self.busy_ms,
+            mem_fill_bp: fill(u128::from(self.mem_mb_ms), self.mem_capacity),
+            cpu_fill_bp: fill(u128::from(self.cpu_ms), self.cpu_capacity),
+            wait_ms: if with_wait {
+                self.wait_ms.summary()
+            } else {
+                None
+            },
+            run_ms: self.run_ms.summary(),
+            req_mem_mb: self.req_mem_mb.summary(),
+            req_cpu: self.req_cpu.summary(),
+            req_timeout_s: self.req_timeout_s.summary(),
+            peak_mem_mb: self.peak_mem_mb.summary(),
+            peak_vs_req_pct: self.peak_vs_req_pct.summary(),
+        }
+    }
+}
+
+fn fill(used: u128, capacity: u128) -> Option<u32> {
+    if capacity == 0 {
+        return None;
+    }
+    Some(u32::try_from(used * 10_000 / capacity).unwrap_or(u32::MAX))
+}
+
+/// Merges the load views of the brokers into rows per broker, runner and client, and one wait
+/// distribution of the hub. Broker and runner rows carry no wait; `without_load` names the
+/// brokers that could not answer.
+pub fn load_report(
+    per_broker: Vec<(String, LoadView)>,
+    without_load: Vec<String>,
+    taken_at: Timestamp,
+) -> LoadReport {
+    let mut brokers = Vec::new();
+    let mut runners = Vec::new();
+    let mut clients: BTreeMap<String, (String, Acc)> = BTreeMap::new();
+    let mut wait = Dist::default();
+    let mut truncated = false;
+    let mut since: Option<Timestamp> = None;
+    for (name, view) in per_broker {
+        truncated |= view.truncated;
+        since = Some(since.map_or(view.since, |s| s.min(view.since)));
+        let period_ms = view.now.0.saturating_sub(view.since.0);
+        wait.merge(&view.all.wait_ms);
+        let mut group = Acc::default();
+        for r in &view.runners {
+            group.add_runner(r.mem_mb, r.cpu, period_ms, &r.load);
+            let mut row = Acc::default();
+            row.add_runner(r.mem_mb, r.cpu, period_ms, &r.load);
+            runners.push(row.report(r.runner.clone(), Some(name.clone()), false));
+        }
+        brokers.push(group.report(name, None, false));
+        for c in &view.clients {
+            let entry = clients.entry(c.client.clone()).or_insert_with(|| {
+                let shown = if c.label.is_empty() { &c.client } else { &c.label };
+                (shown.clone(), Acc::default())
+            });
+            entry.1.add_load(&c.load);
+            entry.1.wait_ms.merge(&c.load.wait_ms);
+        }
+    }
+    LoadReport {
+        taken_at,
+        since: since.unwrap_or(taken_at),
+        truncated,
+        brokers,
+        runners,
+        clients: clients
+            .into_values()
+            .map(|(name, acc)| acc.report(name, None, true))
+            .collect(),
+        wait_ms: wait.summary(),
+        without_load,
+    }
+}
+
+fn now() -> Timestamp {
+    crate::commands::timefmt::now()
+}
+
+/// Asks the available brokers (only `query.broker` when set) for their load of the last
+/// `query.period_s` seconds and merges the answers. A broker that does not know the request
+/// or fails goes to `without_load`. With a runner filter the rows of other runners are
+/// dropped, since a broker lists every runner.
+pub async fn build_load(client: &IpcClient, query: &LoadQuery) -> Result<LoadReport, String> {
+    let taken_at = now();
+    let since = Timestamp(
+        taken_at
+            .0
+            .saturating_sub(query.period_s.saturating_mul(1000)),
+    );
+    let filter = LoadFilter {
+        client: query.client.clone(),
+        runner: query.runner.clone(),
+        since: Some(since),
+    };
+    let mut views = Vec::new();
+    let mut without_load = Vec::new();
+    for b in known_brokers(client).await? {
+        if !b.available || query.broker.as_deref().is_some_and(|w| w != b.name) {
+            continue;
+        }
+        match read(client, &b.name, ReadRequest::Load(filter.clone())).await {
+            Ok(ReadReply::Load(mut view)) => {
+                if let Some(only) = &query.runner {
+                    view.runners.retain(|r| &r.runner == only);
+                }
+                views.push((b.name, view));
+            }
+            _ => without_load.push(b.name),
+        }
+    }
+    Ok(load_report(views, without_load, taken_at))
+}
