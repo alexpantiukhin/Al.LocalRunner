@@ -208,8 +208,9 @@ fn a_lost_run_of_the_period_is_counted() {
 
 #[test]
 fn the_default_window_is_a_day_before_now() {
-    let v = compute_load(&[], &LoadFilter::default(), Timestamp(NOW), &BTreeMap::new(), false);
-    assert_eq!(v.since, Timestamp(NOW - 86_400_000));
+    let now = 200_000_000;
+    let v = compute_load(&[], &LoadFilter::default(), Timestamp(now), &BTreeMap::new(), false);
+    assert_eq!(v.since, Timestamp(now - 86_400_000));
 }
 
 #[test]
