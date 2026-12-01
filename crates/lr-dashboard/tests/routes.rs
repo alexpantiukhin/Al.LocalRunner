@@ -345,13 +345,17 @@ async fn load_returns_the_json_of_the_source_for_the_asked_period() {
             .body(Body::empty())
             .unwrap()
     };
-    let (status, headers, body) = send(&router, ask("/api/load?period=3600&broker=&runner=r-1")).await;
+    let (status, headers, body) =
+        send(&router, ask("/api/load?period=3600&broker=&runner=r-1")).await;
     assert_eq!(status, StatusCode::OK, "{body}");
     assert!(headers[header::CONTENT_TYPE]
         .to_str()
         .unwrap()
         .starts_with("application/json"));
-    assert_eq!(serde_json::from_str::<serde_json::Value>(&body).unwrap(), report);
+    assert_eq!(
+        serde_json::from_str::<serde_json::Value>(&body).unwrap(),
+        report
+    );
     let (status, _, _) = send(&router, ask("/api/load?period=86400&client=key-7")).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(
@@ -404,7 +408,11 @@ async fn load_with_a_period_under_60_s_or_over_366_days_or_not_a_number_is_400()
         let (status, _, _) = send(&router, req).await;
         assert_eq!(status, StatusCode::OK, "{uri}");
     }
-    assert_eq!(source.loads().len(), 2, "a refused period never reaches the source");
+    assert_eq!(
+        source.loads().len(),
+        2,
+        "a refused period never reaches the source"
+    );
 }
 
 #[tokio::test]
@@ -431,5 +439,8 @@ async fn a_source_that_cannot_serve_load_answers_503_with_its_text() {
         .unwrap();
     let (status, _, body) = send(&router, req).await;
     assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
-    assert!(body.contains("statistics are not served by this source"), "{body}");
+    assert!(
+        body.contains("statistics are not served by this source"),
+        "{body}"
+    );
 }

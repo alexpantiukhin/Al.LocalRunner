@@ -404,7 +404,10 @@ fn named(value: Option<String>) -> Option<String> {
     value.filter(|v| !v.is_empty())
 }
 
-async fn load<D>(State(state): State<Arc<AppState<D>>>, Query(params): Query<LoadParams>) -> Response
+async fn load<D>(
+    State(state): State<Arc<AppState<D>>>,
+    Query(params): Query<LoadParams>,
+) -> Response
 where
     D: DataSource + 'static,
 {

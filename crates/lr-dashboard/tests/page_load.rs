@@ -740,7 +740,10 @@ fn under_a_runner_filter_the_rejected_block_is_one_line_saying_to_clear_the_filt
 "##,
         "the_rejected_block_under_a_runner_filter",
     );
-    assert!(text(&out, "free").contains("No order was rejected"), "{out}");
+    assert!(
+        text(&out, "free").contains("No order was rejected"),
+        "{out}"
+    );
     let line = text(&out, "filtered");
     assert!(
         line.contains("Rejected orders have no runner; clear the runner filter to see them."),

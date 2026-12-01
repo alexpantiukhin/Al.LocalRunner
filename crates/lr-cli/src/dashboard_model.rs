@@ -11,8 +11,7 @@ use lr_obs::Redactor;
 use lr_proto::{
     effective_limit, BrokerRunners, CliReply, CliRequest, DashboardJob, DashboardList,
     DashboardSnapshot, GridCount, HistoryFilter, HistoryPage, HubOrder, JobDetail, JobSummary,
-    ReadReply, ReadRequest, RunnerCardRows, StatusFilter, StepView,
-    HISTORY_LIMIT_MAX,
+    ReadReply, ReadRequest, RunnerCardRows, StatusFilter, StepView, HISTORY_LIMIT_MAX,
 };
 use std::time::Duration;
 
