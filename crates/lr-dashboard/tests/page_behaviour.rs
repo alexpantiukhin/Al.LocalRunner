@@ -39,8 +39,6 @@ fn running(build: StepState, test: StepState, job: JobState) -> String {
             "caps": {"platforms": ["windows"], "mem_mb": 16384, "cpu": 8},
             "free_mem_mb": 16384, "free_cpu": 8, "held_tags": [], "services": [], "unmet": []}]
     }]);
-    v["stats"]["clients"] =
-        serde_json::json!([{"client": "key-7", "label": "", "runs": 2, "busy_ms": 5000}]);
     v.to_string()
 }
 
@@ -181,10 +179,6 @@ fn a_changed_hash_restores_the_view_with_its_tab_and_filters() {
     let nodes = out["nodes"]["text"].as_str().unwrap();
     assert!(nodes.contains("queue 2 orders"), "{nodes}");
     let stats = out["stats"].as_str().unwrap();
-    assert!(
-        stats.contains("key-7"),
-        "a client without a label is named by its key: {stats}"
-    );
     assert!(stats.contains("Saturation of the queue now"), "{stats}");
     assert_eq!(out["queue"]["project"], "alpha");
     assert_eq!(out["queue"]["rows"], serde_json::json!(["j-queued"]));

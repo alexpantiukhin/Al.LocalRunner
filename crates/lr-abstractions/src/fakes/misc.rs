@@ -1,4 +1,6 @@
-use crate::datasource::{CancelRequest, DataError, DataSource, EventStream, HistoryWindow};
+use crate::datasource::{
+    CancelRequest, DataError, DataSource, EventStream, HistoryWindow, LoadQuery,
+};
 use crate::logsink::{LogSink, Record};
 use crate::meter::Meter;
 use crate::secrets::{SecretError, SecretSource, SecretValue};
@@ -305,6 +307,8 @@ struct Feed<S, E, F> {
     explained: Vec<JobId>,
     cancels: Vec<(JobId, CancelRequest)>,
     pages: Vec<HistoryWindow>,
+    load: Option<serde_json::Value>,
+    loads: Vec<LoadQuery>,
     unavailable: Option<String>,
 }
 
@@ -328,9 +332,22 @@ impl<S: Clone + Send + 'static, E: Clone + Send + 'static, F: Clone + Send + 'st
                 explained: Vec::new(),
                 cancels: Vec::new(),
                 pages: Vec::new(),
+                load: None,
+                loads: Vec::new(),
                 unavailable: None,
             })),
         }
+    }
+
+    /// Makes `load` answer `report`; without it `load` keeps the default of the trait.
+    pub fn with_load(self, report: serde_json::Value) -> FakeDataSource<S, E, F> {
+        self.feed.lock().unwrap().load = Some(report);
+        self
+    }
+
+    /// The load queries asked for so far, in order.
+    pub fn loads(&self) -> Vec<LoadQuery> {
+        self.feed.lock().unwrap().loads.clone()
     }
 
     /// Replaces the snapshot.
@@ -440,6 +457,18 @@ where
         let mut feed = self.feed.lock().unwrap();
         feed.explained.push(job.clone());
         feed.fits.get(job).cloned().ok_or(DataError::NotFound)
+    }
+
+    async fn load(&self, query: LoadQuery) -> Result<serde_json::Value, DataError> {
+        self.check()?;
+        let mut feed = self.feed.lock().unwrap();
+        let Some(report) = feed.load.clone() else {
+            return Err(DataError::Unavailable(
+                "statistics are not served by this source".into(),
+            ));
+        };
+        feed.loads.push(query);
+        Ok(report)
     }
 
     async fn cancel(&self, job: &JobId, request: CancelRequest) -> Result<(), DataError> {

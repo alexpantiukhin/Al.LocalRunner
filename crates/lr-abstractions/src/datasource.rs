@@ -103,6 +103,15 @@ pub trait DataSource: Send + Sync {
     /// the fields of the order), [`DataError::NotFound`] when no reachable broker has the job.
     async fn explain(&self, job: &JobId) -> Result<Option<Vec<Self::Verdict>>, DataError>;
 
+    /// The load of the last `query.period_s` seconds as the JSON the load tab shows. A source
+    /// that does not serve statistics answers [`DataError::Unavailable`], which this default does.
+    async fn load(&self, query: LoadQuery) -> Result<serde_json::Value, DataError> {
+        let _ = query;
+        Err(DataError::Unavailable(
+            "statistics are not served by this source".into(),
+        ))
+    }
+
     /// Cancels a job of this hub's key.
     async fn cancel(&self, job: &JobId, request: CancelRequest) -> Result<(), DataError>;
 }

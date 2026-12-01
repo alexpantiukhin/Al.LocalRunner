@@ -14,7 +14,9 @@ pub use crate::dashboard_model::{
 use crate::ipc_client::IpcClient;
 use crate::paths::Layout;
 use async_trait::async_trait;
-use lr_abstractions::{CancelRequest, DataError, DataSource, EventStream, HistoryWindow};
+use lr_abstractions::{
+    CancelRequest, DataError, DataSource, EventStream, HistoryWindow, LoadQuery,
+};
 use lr_core::JobId;
 use lr_dashboard::{Dashboard, DashboardOptions, LOG_TAIL_BYTES};
 use lr_obs::Redactor;
@@ -277,6 +279,13 @@ impl DataSource for HubSource {
         let fits = fits_of(&client, job).await;
         client.close().await;
         fits
+    }
+
+    async fn load(&self, query: LoadQuery) -> Result<serde_json::Value, DataError> {
+        let client = hub(&self.layout).await.map_err(unavailable)?;
+        let report = crate::load_model::build_load(&client, &query).await;
+        client.close().await;
+        serde_json::to_value(report.map_err(unavailable)?).map_err(unavailable)
     }
 
     async fn cancel(&self, job: &JobId, request: CancelRequest) -> Result<(), DataError> {
