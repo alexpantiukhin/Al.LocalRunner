@@ -292,11 +292,11 @@ async fn an_older_broker_goes_to_without_load_and_the_rest_still_show() {
         ),
         (
             "new",
-            ReadReply::Load(view(
+            ReadReply::Load(Box::new(view(
                 vec![runner("r1", 1000, 2, load(1, 0, 0, &[]))],
                 Vec::new(),
                 RunLoad::default(),
-            )),
+            ))),
         ),
     ];
     let (client, _seen) = fake_hub(hub_with(answers, &[])).await;
@@ -309,7 +309,7 @@ async fn an_older_broker_goes_to_without_load_and_the_rest_still_show() {
 #[tokio::test]
 async fn the_broker_filter_asks_only_that_broker_and_the_client_and_runner_filters_go_to_the_broker(
 ) {
-    let empty = || ReadReply::Load(view(Vec::new(), Vec::new(), RunLoad::default()));
+    let empty = || ReadReply::Load(Box::new(view(Vec::new(), Vec::new(), RunLoad::default())));
     let (client, seen) = fake_hub(hub_with(vec![("a", empty()), ("b", empty())], &[])).await;
     let asked = LoadQuery {
         period_s: 3600,
@@ -356,14 +356,14 @@ async fn the_broker_filter_asks_only_that_broker_and_the_client_and_runner_filte
 async fn the_runner_filter_drops_the_rows_of_other_runners() {
     let answers = vec![(
         "a",
-        ReadReply::Load(view(
+        ReadReply::Load(Box::new(view(
             vec![
                 runner("r1", 1000, 2, load(1, 0, 0, &[])),
                 runner("r2", 1000, 2, RunLoad::default()),
             ],
             Vec::new(),
             RunLoad::default(),
-        )),
+        ))),
     )];
     let (client, _seen) = fake_hub(hub_with(answers, &[])).await;
     let asked = LoadQuery {

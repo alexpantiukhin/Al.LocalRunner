@@ -180,7 +180,7 @@ pub async fn build_load(client: &IpcClient, query: &LoadQuery) -> Result<LoadRep
                 if let Some(only) = &query.runner {
                     view.runners.retain(|r| &r.runner == only);
                 }
-                views.push((b.name, view));
+                views.push((b.name, *view));
             }
             _ => without_load.push(b.name),
         }

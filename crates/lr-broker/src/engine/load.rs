@@ -41,7 +41,8 @@ impl Engine {
                         .map(|fit| fit.runner)
                         .collect()
                 };
-                ReadReply::Load(compute_load(&jobs, &f, now, &capacity, truncated, &mut fitting))
+                let view = compute_load(&jobs, &f, now, &capacity, truncated, &mut fitting);
+                ReadReply::Load(Box::new(view))
             }
             Err(e) => ReadReply::Failed {
                 message: e.to_string(),

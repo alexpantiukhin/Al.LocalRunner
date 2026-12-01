@@ -750,8 +750,8 @@ pub enum ReadReply {
     },
     /// Answer to `stats`.
     Stats(StatsView),
-    /// Answer to `load`.
-    Load(LoadView),
+    /// Answer to `load`; boxed so that the answers that carry an error stay small.
+    Load(Box<LoadView>),
     /// Answer to `fits`: the verdict of every runner known to the broker, except those offline
     /// for [`LONG_OFFLINE_S`] or longer.
     Fits {

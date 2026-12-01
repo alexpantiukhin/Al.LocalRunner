@@ -161,7 +161,7 @@ pub fn read_replies() -> Vec<ReadReply> {
             }],
         },
         ReadReply::Stats(stats()),
-        ReadReply::Load(LoadView {
+        ReadReply::Load(Box::new(LoadView {
             now: lr_core::Timestamp(9),
             since: lr_core::Timestamp(1),
             truncated: true,
@@ -181,7 +181,7 @@ pub fn read_replies() -> Vec<ReadReply> {
                 label: "l".into(),
                 load: RunLoad::default(),
             }],
-        }),
+        })),
         ReadReply::Runners {
             runners: vec![runner_info()],
             pools: vec![],

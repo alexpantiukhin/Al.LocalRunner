@@ -194,7 +194,7 @@ fn hub(
                     pools: vec![],
                 },
                 ReadRequest::Stats(_) => panic!("the dashboard asks no statistics"),
-                ReadRequest::Load(_) => ReadReply::Load(LoadView {
+                ReadRequest::Load(_) => ReadReply::Load(Box::new(LoadView {
                     now: Timestamp(11_000),
                     since: Timestamp(1_000),
                     truncated: false,
@@ -207,7 +207,7 @@ fn hub(
                         fits: None,
                     }],
                     clients: Vec::new(),
-                }),
+                })),
                 _ => ReadReply::NotFound { what: name.clone() },
             };
             CliReply::Read {
