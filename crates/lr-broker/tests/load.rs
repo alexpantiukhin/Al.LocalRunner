@@ -210,7 +210,8 @@ fn a_lost_run_of_the_period_is_counted() {
 fn the_default_window_is_a_day_before_now() {
     let now = 200_000_000;
     let none = &mut |_: &Requirements| Vec::<String>::new();
-    let v = compute_load(&[], &LoadFilter::default(), Timestamp(now), &BTreeMap::new(), false, none);
+    let all = LoadFilter::default();
+    let v = compute_load(&[], &all, Timestamp(now), &BTreeMap::new(), false, none);
     assert_eq!(v.since, Timestamp(now - 86_400_000));
 }
 

@@ -130,7 +130,7 @@
   var HCOLS = ["job", "state", "project", "source", "client_label", "profile", "cwd", "runner", "zone", "priority", "broker", "queued", "finished", "duration"];
 
   var LD_DEFAULT = { group: "broker", metric: "busy", period: "86400", hours: "24", broker: "", runner: "", client: "" };
-  var LD_KEYS = Object.keys(LD_DEFAULT), LD_SHOW = ["hub", "jobs", "lost"], LD_FILTERS = ["broker", "runner", "client"];
+  var LD_KEYS = Object.keys(LD_DEFAULT), LD_SHOW = ["hub", "jobs", "lost", "why"], LD_FILTERS = ["broker", "runner", "client"];
   var LD_ONE_OF = { group: ["broker", "runner", "client"], metric: ["busy", "runs", "fill"], period: ["3600", "86400", "604800", "custom"] };
   var LD_SPAN = { "3600": "last 1 h", "86400": "last 24 h", "604800": "last 7 d" };
   function loadChoice(src, saved) {

@@ -112,7 +112,19 @@ var LRLoad = (function () {
       rows.length ? table(["runner", "broker", "lost runs"], rows) : el("p", { text: "No runner in this report." })
     ]);
   }
-  /** Draws the blocks of the Stats tab into `root` from `report` (the JSON of a load report) as `ask` chose them: `group`, `metric`, `span` (the period in words) and `show` (`hub`, `jobs`, `lost`), `open` (the brokers expanded into their runners) and `toggle` (called with a broker name when its row is clicked). */
+  function whyBlock(report) {
+    var rows = (report.runners || []).filter(function (r) { return r.only_here != null; });
+    if (!rows.length) return null;
+    return block("why", "Why the skew: orders that fit only one runner", [
+      table(["runner", "broker", "fit only this runner", "could go to any runner"],
+        rows.map(function (r) { return [r.name, r.broker || "", r.only_here, r.any || 0]; })),
+      hint("An order that fits only one runner waits for that runner, however free the others " +
+        "are; an order that could go to any runner goes to the first free one."),
+      hint("The verdict is computed from the stored requirements of the orders against the " +
+        "runners as they are now, not as they were then.")
+    ]);
+  }
+  /** Draws the blocks of the Stats tab into `root` from `report` (the JSON of a load report) as `ask` chose them: `group`, `metric`, `span` (the period in words) and `show` (`hub`, `jobs`, `lost`, `why`; the `why` block is left out when no runner row carries `only_here`, as from an older broker), `open` (the brokers expanded into their runners) and `toggle` (called with a broker name when its row is clicked). */
   function render(root, report, ask) {
     var rows = report[ask.group + "s"] || [], kids = [];
     if ((report.without_load || []).length) kids.push(el("p", { cls: "note", text: "No statistics from: " + report.without_load.join(", ") + "." }));
@@ -121,6 +133,7 @@ var LRLoad = (function () {
     if (ask.show.hub) kids.push(hubBlock(report));
     if (ask.show.jobs) kids.push(jobsBlock(rows, ask));
     if (ask.show.lost) kids.push(lostBlock(report));
+    if (ask.show.why) { var why = whyBlock(report); if (why) kids.push(why); }
     root.replaceChildren.apply(root, kids);
   }
   return { render: render };

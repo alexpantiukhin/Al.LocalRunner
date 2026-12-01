@@ -57,6 +57,13 @@ pub struct GroupReport {
     /// Measured peak as a percentage of the declared memory.
     #[serde(default)]
     pub peak_vs_req_pct: Option<Summary>,
+    /// Runs of the window that fit only this runner; only on runner rows of brokers that count
+    /// them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub only_here: Option<u64>,
+    /// Runs of the window that fit this runner and at least one more; as `only_here`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub any: Option<u64>,
 }
 
 /// The load of the brokers of a hub in one window.

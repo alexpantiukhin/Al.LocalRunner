@@ -78,6 +78,8 @@ impl Acc {
             req_timeout_s: self.req_timeout_s.summary(),
             peak_mem_mb: self.peak_mem_mb.summary(),
             peak_vs_req_pct: self.peak_vs_req_pct.summary(),
+            only_here: None,
+            any: None,
         }
     }
 }
@@ -113,7 +115,11 @@ pub fn load_report(
             group.add_runner(r.mem_mb, r.cpu, period_ms, &r.load);
             let mut row = Acc::default();
             row.add_runner(r.mem_mb, r.cpu, period_ms, &r.load);
-            runners.push(row.report(r.runner.clone(), Some(name.clone()), false));
+            runners.push(GroupReport {
+                only_here: r.fits.map(|f| f.only_here),
+                any: r.fits.map(|f| f.any),
+                ..row.report(r.runner.clone(), Some(name.clone()), false)
+            });
         }
         brokers.push(group.report(name, None, false));
         for c in &view.clients {

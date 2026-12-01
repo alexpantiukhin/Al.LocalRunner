@@ -56,6 +56,18 @@ pub struct RunLoad {
     pub peak_vs_req_pct: Dist,
 }
 
+/// Why a runner takes the load it takes: of the runs of the window whose stored requirements
+/// could be read, judged against the runners as they are now.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FitCount {
+    /// Runs that fit this runner and no other.
+    #[serde(default)]
+    pub only_here: u64,
+    /// Runs that fit this runner and at least one more.
+    #[serde(default)]
+    pub any: u64,
+}
+
 /// Load of one runner with its capacity.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RunnerLoad {
@@ -70,6 +82,10 @@ pub struct RunnerLoad {
     /// Runs on it.
     #[serde(default)]
     pub load: RunLoad,
+    /// The runs of the window this runner alone fits and those it shares with other runners;
+    /// absent from older brokers.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fits: Option<FitCount>,
 }
 
 /// Load of one client.

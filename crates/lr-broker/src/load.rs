@@ -1,9 +1,9 @@
 //! The load of the plan: busy time, wait, run time and declared resources of the stored runs.
 
 use lr_abstractions::JobRecord;
-use lr_core::{JobState, Timestamp};
-use lr_proto::{ClientLoad, LoadFilter, LoadView, RunLoad, RunnerLoad};
-use std::collections::BTreeMap;
+use lr_core::{JobState, Requirements, Timestamp};
+use lr_proto::{ClientLoad, FitCount, LoadFilter, LoadView, RunLoad, RunnerLoad};
+use std::collections::{BTreeMap, HashMap};
 
 const DAY_MS: u64 = 86_400_000;
 
@@ -94,13 +94,47 @@ fn add(load: &mut RunLoad, run: &Run, with_wait: bool) {
     }
 }
 
+type Verdicts = HashMap<String, Option<Vec<String>>>;
+
+fn fitting_of<'a>(
+    rec: &JobRecord,
+    seen: &'a mut Verdicts,
+    fitting: &mut dyn FnMut(&Requirements) -> Vec<String>,
+) -> Option<&'a Vec<String>> {
+    let spec = serde_json::from_str::<serde_json::Value>(&rec.spec.resolved_json).ok()?;
+    let raw = spec.get("requirements")?;
+    seen.entry(raw.to_string())
+        .or_insert_with(|| {
+            serde_json::from_value::<Requirements>(raw.clone())
+                .ok()
+                .map(|req| fitting(&req))
+        })
+        .as_ref()
+}
+
+fn tally(fits: &mut BTreeMap<String, FitCount>, runners: &[String]) {
+    match runners {
+        [] => {}
+        [only] => fits.entry(only.clone()).or_default().only_here += 1,
+        many => {
+            for name in many {
+                fits.entry(name.clone()).or_default().any += 1;
+            }
+        }
+    }
+}
+
 /// The load of `jobs` in the window of `filter`; `capacity` holds memory (MB) and cores per runner.
+/// `fitting` names the runners that fit stored requirements now; it is asked once per distinct
+/// requirements of the runs of the window, and a run whose requirements cannot be read counts
+/// for no runner.
 pub fn compute_load(
     jobs: &[JobRecord],
     filter: &LoadFilter,
     now: Timestamp,
     capacity: &BTreeMap<String, (u64, u32)>,
     truncated: bool,
+    fitting: &mut dyn FnMut(&Requirements) -> Vec<String>,
 ) -> LoadView {
     let since = window_start(filter, now);
     let mut all = RunLoad::default();
@@ -109,11 +143,18 @@ pub fn compute_load(
         .map(|name| (name.clone(), RunLoad::default()))
         .collect();
     let mut clients: BTreeMap<String, (String, RunLoad)> = BTreeMap::new();
+    let mut fits: BTreeMap<String, FitCount> = BTreeMap::new();
+    let mut seen = Verdicts::new();
     for rec in jobs {
         let Some(run) = run_of(rec, since, now) else {
             continue;
         };
         add(&mut all, &run, true);
+        if run.counted {
+            if let Some(names) = fitting_of(rec, &mut seen, fitting) {
+                tally(&mut fits, names);
+            }
+        }
         if let Some(name) = &rec.job.runner {
             add(runners.entry(name.clone()).or_default(), &run, false);
         }
@@ -131,7 +172,9 @@ pub fn compute_load(
             .into_iter()
             .map(|(runner, load)| {
                 let (mem_mb, cpu) = capacity.get(&runner).copied().unwrap_or((0, 0));
+                let fit = fits.get(&runner).copied().unwrap_or_default();
                 RunnerLoad {
+                    fits: Some(fit),
                     runner,
                     mem_mb,
                     cpu,

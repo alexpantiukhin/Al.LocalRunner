@@ -182,7 +182,9 @@ impl Engine {
                 true => ReadReply::Unsubscribed { sub: req },
                 false => not_found_text(format!("followed log {req}")),
             },
-            ReadRequest::Load(f) => self.load(&viewer, f).await,
+            ReadRequest::Load(f) => {
+                self.load(&viewer, &super::fits::client_view(client), f).await
+            }
             ReadRequest::Unknown => ReadReply::Unknown,
         };
         self.send(
