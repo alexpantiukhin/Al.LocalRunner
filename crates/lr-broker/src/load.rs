@@ -14,12 +14,15 @@ pub fn window_start(filter: &LoadFilter, now: Timestamp) -> Timestamp {
         .unwrap_or(Timestamp(now.0.saturating_sub(DAY_MS)))
 }
 
-fn requested(rec: &JobRecord, key: &str) -> Option<u64> {
+fn requirements_of(rec: &JobRecord) -> Option<serde_json::Value> {
     serde_json::from_str::<serde_json::Value>(&rec.spec.resolved_json)
         .ok()?
-        .get("requirements")?
-        .get(key)?
-        .as_u64()
+        .get("requirements")
+        .cloned()
+}
+
+fn requested(raw: Option<&serde_json::Value>, key: &str) -> Option<u64> {
+    raw?.get(key)?.as_u64()
 }
 
 fn overlap_ms(start: Timestamp, end: Timestamp, since: Timestamp, now: Timestamp) -> u64 {
@@ -40,11 +43,16 @@ struct Run {
     peak_mem: Option<u64>,
 }
 
-fn run_of(rec: &JobRecord, since: Timestamp, now: Timestamp) -> Option<Run> {
+fn run_of(
+    rec: &JobRecord,
+    raw: Option<&serde_json::Value>,
+    since: Timestamp,
+    now: Timestamp,
+) -> Option<Run> {
     let job = &rec.job;
     let start = job.started_at?;
     let end = job.finished_at.unwrap_or(now);
-    let req_mem = requested(rec, "mem_mb");
+    let req_mem = requested(raw, "mem_mb");
     Some(Run {
         busy_ms: overlap_ms(start, end, since, now),
         counted: start >= since,
@@ -52,8 +60,8 @@ fn run_of(rec: &JobRecord, since: Timestamp, now: Timestamp) -> Option<Run> {
         wait_ms: start.millis_since(job.queued_at),
         run_ms: job.finished_at.map(|f| f.millis_since(start)),
         req_mem,
-        req_cpu: requested(rec, "cpu"),
-        req_timeout: requested(rec, "timeout_s"),
+        req_cpu: requested(raw, "cpu"),
+        req_timeout: requested(raw, "timeout_s"),
         peak_mem: job.peak_mem_mb,
     })
 }
@@ -145,12 +153,11 @@ pub fn count_rejected(rows: &[JobRecord], since: Timestamp) -> Vec<RejectedCount
 type Verdicts = HashMap<String, Option<Vec<String>>>;
 
 fn fitting_of<'a>(
-    rec: &JobRecord,
+    raw: Option<&serde_json::Value>,
     seen: &'a mut Verdicts,
     fitting: &mut dyn FnMut(&Requirements) -> Vec<String>,
 ) -> Option<&'a Vec<String>> {
-    let spec = serde_json::from_str::<serde_json::Value>(&rec.spec.resolved_json).ok()?;
-    let raw = spec.get("requirements")?;
+    let raw = raw?;
     seen.entry(raw.to_string())
         .or_insert_with(|| {
             serde_json::from_value::<Requirements>(raw.clone())
@@ -194,12 +201,13 @@ pub fn compute_load(
     let mut fits: BTreeMap<String, FitCount> = BTreeMap::new();
     let mut seen = Verdicts::new();
     for rec in jobs {
-        let Some(run) = run_of(rec, since, now) else {
+        let raw = requirements_of(rec);
+        let Some(run) = run_of(rec, raw.as_ref(), since, now) else {
             continue;
         };
         add(&mut all, &run, true);
         if run.counted {
-            if let Some(names) = fitting_of(rec, &mut seen, fitting) {
+            if let Some(names) = fitting_of(raw.as_ref(), &mut seen, fitting) {
                 tally(&mut fits, names);
             }
         }
