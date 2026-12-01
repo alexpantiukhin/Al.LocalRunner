@@ -293,7 +293,7 @@ fn a_valid_file_has_no_warnings() {
 #[test]
 fn unknown_keys_and_sections_are_warnings_not_errors() {
     let c = parse(
-        "taggs = [\"x\"]\n[limit]\nmax_job_timeout_s = 5\n[limits]\nmax_timeout = 5\n\
+        "taggs = [\"x\"]\n[limit]\nmax_secs = 5\n[limits]\nmax_timeout = 5\n\
          [cache]\nmax_size = 1\n[secret.k]\nfrom = \"env:K\"\nextra = 1\n\
          [env]\npath = \"/usr/bin\"\nJAVA_HOME = \"/jdk\"\n",
         None,
