@@ -1,0 +1,220 @@
+use lr_abstractions::{JobKey, JobRecord, JobRow, JobSpecRow, SourceKind};
+use lr_broker::load::compute_load;
+use lr_core::{JobId, JobState, Timestamp};
+use lr_proto::{LoadFilter, LoadView};
+use std::collections::BTreeMap;
+
+const SINCE: u64 = 10_000_000;
+const NOW: u64 = 20_000_000;
+const MIN: u64 = 60_000;
+
+fn filter() -> LoadFilter {
+    LoadFilter {
+        since: Some(Timestamp(SINCE)),
+        ..LoadFilter::default()
+    }
+}
+
+fn run(client: &str, job: &str, runner: Option<&str>, queued: u64, start: Option<u64>, end: Option<u64>) -> JobRecord {
+    JobRecord {
+        job: JobRow {
+            key: JobKey {
+                client: client.into(),
+                job: JobId(job.into()),
+            },
+            project: "p".into(),
+            source: SourceKind::Session,
+            label: "agent".into(),
+            note: None,
+            cwd: "/w".into(),
+            profile: "test".into(),
+            platform: Some("linux".into()),
+            runner: runner.map(str::to_string),
+            client_machine: "m".into(),
+            client_label: format!("label-{client}"),
+            os_user: "u".into(),
+            secrets: Vec::new(),
+            queued_at: Timestamp(queued),
+            started_at: start.map(Timestamp),
+            finished_at: end.map(Timestamp),
+            state: if end.is_some() {
+                JobState::Passed
+            } else if start.is_some() {
+                JobState::Running
+            } else {
+                JobState::Cancelled
+            },
+            exit_code: None,
+            cancelled_by: None,
+            cancel_reason: None,
+            peak_mem_mb: None,
+            peak_disk_mb: None,
+            zone: None,
+            priority: None,
+            rule: None,
+        },
+        steps: Vec::new(),
+        spec: JobSpecRow {
+            resolved_json: "{}".into(),
+        },
+        github: None,
+        log: None,
+    }
+}
+
+fn with_req(mut rec: JobRecord, mem: u64, cpu: u64, timeout: u64) -> JobRecord {
+    rec.spec.resolved_json =
+        format!(r#"{{"requirements":{{"mem_mb":{mem},"cpu":{cpu},"timeout_s":{timeout}}}}}"#);
+    rec
+}
+
+fn caps(list: &[(&str, u64, u32)]) -> BTreeMap<String, (u64, u32)> {
+    list.iter()
+        .map(|(n, m, c)| (n.to_string(), (*m, *c)))
+        .collect()
+}
+
+fn load(jobs: &[JobRecord], capacity: &BTreeMap<String, (u64, u32)>) -> LoadView {
+    compute_load(jobs, &filter(), Timestamp(NOW), capacity, false)
+}
+
+#[test]
+fn busy_time_is_the_overlap_of_a_run_with_the_period() {
+    let before = run("c", "a", Some("r1"), SINCE - 40 * MIN, Some(SINCE - 30 * MIN), Some(SINCE + 10 * MIN));
+    let inside = run("c", "b", Some("r1"), SINCE + 20 * MIN, Some(SINCE + 30 * MIN), Some(SINCE + 50 * MIN));
+    let going = run("c", "c", Some("r1"), NOW - 10 * MIN, Some(NOW - 5 * MIN), None);
+    let v = load(&[before, inside, going], &BTreeMap::new());
+    assert_eq!(v.since, Timestamp(SINCE));
+    assert_eq!(v.now, Timestamp(NOW));
+    assert_eq!(v.all.runs, 2);
+    assert_eq!(v.all.busy_ms, (10 + 20 + 5) * MIN);
+    assert_eq!(v.runners[0].load.busy_ms, (10 + 20 + 5) * MIN);
+    assert_eq!(v.runners[0].load.runs, 2);
+}
+
+#[test]
+fn a_run_that_started_before_the_period_alone_has_no_runs_but_has_busy_time() {
+    let before = run("c", "a", Some("r1"), SINCE - 40 * MIN, Some(SINCE - 30 * MIN), Some(SINCE + 10 * MIN));
+    let v = load(&[before], &BTreeMap::new());
+    assert_eq!(v.all.runs, 0);
+    assert_eq!(v.all.busy_ms, 10 * MIN);
+    assert!(v.all.run_ms.is_empty());
+    assert!(v.all.wait_ms.is_empty());
+}
+
+#[test]
+fn a_run_that_never_started_counts_nowhere() {
+    let cancelled = run("c", "a", None, SINCE + MIN, None, Some(SINCE + 2 * MIN));
+    let rejected = run("c", "b", None, SINCE + 3 * MIN, None, Some(SINCE + 3 * MIN));
+    let v = load(&[cancelled, rejected], &BTreeMap::new());
+    assert_eq!(v.all, Default::default());
+    assert!(v.runners.is_empty());
+    assert!(v.clients.is_empty());
+}
+
+#[test]
+fn wait_is_in_all_and_in_the_client_row_and_never_in_a_runner_row() {
+    let a = run("c", "a", Some("r1"), SINCE + MIN, Some(SINCE + 4 * MIN), Some(SINCE + 9 * MIN));
+    let v = load(&[a], &caps(&[("r1", 8192, 4)]));
+    assert_eq!(v.all.wait_ms.summary().unwrap().max, 3 * MIN);
+    assert_eq!(v.clients[0].load.wait_ms.summary().unwrap().max, 3 * MIN);
+    assert_eq!(v.all.run_ms.summary().unwrap().max, 5 * MIN);
+    assert!(v.runners[0].load.wait_ms.is_empty());
+    assert_eq!(v.runners[0].load.run_ms.summary().unwrap().max, 5 * MIN);
+}
+
+#[test]
+fn requested_resources_come_from_the_stored_requirements_and_an_unreadable_spec_is_skipped() {
+    let good = with_req(
+        run("c", "a", Some("r1"), SINCE, Some(SINCE + MIN), Some(SINCE + 2 * MIN)),
+        2048,
+        3,
+        600,
+    );
+    let mut broken = run("c", "b", Some("r1"), SINCE, Some(SINCE + MIN), Some(SINCE + 2 * MIN));
+    broken.spec.resolved_json = "{".into();
+    let v = load(&[good, broken], &BTreeMap::new());
+    assert_eq!(v.all.runs, 2);
+    let mem = v.all.req_mem_mb.summary().unwrap();
+    assert_eq!((mem.count, mem.max), (1, 2048));
+    assert_eq!(v.all.req_cpu.summary().unwrap().max, 3);
+    assert_eq!(v.all.req_timeout_s.summary().unwrap().max, 600);
+    assert_eq!(v.all.run_ms.summary().unwrap().count, 2);
+}
+
+#[test]
+fn mem_and_cpu_time_are_the_request_times_the_overlap() {
+    let a = with_req(
+        run("c", "a", Some("r1"), SINCE - MIN, Some(SINCE - 5 * MIN), Some(SINCE + 5 * MIN)),
+        1000,
+        2,
+        60,
+    );
+    let b = run("c", "b", Some("r1"), SINCE, Some(SINCE), Some(SINCE + MIN));
+    let v = load(&[a, b], &BTreeMap::new());
+    assert_eq!(v.all.busy_ms, 6 * MIN);
+    assert_eq!(v.all.mem_mb_ms, 1000 * 5 * MIN);
+    assert_eq!(v.all.cpu_ms, 2 * 5 * MIN);
+}
+
+#[test]
+fn peak_against_request_is_a_percent_of_the_request() {
+    let mut a = with_req(run("c", "a", Some("r1"), SINCE, Some(SINCE), Some(SINCE + MIN)), 2000, 1, 60);
+    a.job.peak_mem_mb = Some(500);
+    let mut zero = with_req(run("c", "b", Some("r1"), SINCE, Some(SINCE), Some(SINCE + MIN)), 0, 1, 60);
+    zero.job.peak_mem_mb = Some(500);
+    let mut unknown = run("c", "c", Some("r1"), SINCE, Some(SINCE), Some(SINCE + MIN));
+    unknown.job.peak_mem_mb = Some(700);
+    let v = load(&[a, zero, unknown], &BTreeMap::new());
+    assert_eq!(v.all.peak_mem_mb.summary().unwrap().count, 3);
+    let pct = v.all.peak_vs_req_pct.summary().unwrap();
+    assert_eq!((pct.count, pct.min, pct.max), (1, 25, 25));
+}
+
+#[test]
+fn a_runner_without_runs_is_listed_and_a_removed_runner_has_zero_capacity() {
+    let a = run("c", "a", Some("gone"), SINCE, Some(SINCE), Some(SINCE + MIN));
+    let v = load(&[a], &caps(&[("idle", 4096, 2)]));
+    let names: Vec<(&str, u64, u32, u64)> = v
+        .runners
+        .iter()
+        .map(|r| (r.runner.as_str(), r.mem_mb, r.cpu, r.load.runs))
+        .collect();
+    assert_eq!(names, vec![("gone", 0, 0, 1), ("idle", 4096, 2, 0)]);
+}
+
+#[test]
+fn clients_are_rows_with_their_labels() {
+    let a = run("c1", "a", Some("r1"), SINCE, Some(SINCE), Some(SINCE + MIN));
+    let b = run("c2", "b", Some("r1"), SINCE, Some(SINCE), Some(SINCE + MIN));
+    let c = run("c2", "c", Some("r1"), SINCE, Some(SINCE), Some(SINCE + MIN));
+    let v = load(&[a, b, c], &BTreeMap::new());
+    let rows: Vec<(&str, &str, u64)> = v
+        .clients
+        .iter()
+        .map(|c| (c.client.as_str(), c.label.as_str(), c.load.runs))
+        .collect();
+    assert_eq!(rows, vec![("c1", "label-c1", 1), ("c2", "label-c2", 2)]);
+    assert_eq!(v.all.runs, 3);
+}
+
+#[test]
+fn a_lost_run_of_the_period_is_counted() {
+    let mut a = run("c", "a", Some("r1"), SINCE, Some(SINCE), Some(SINCE + MIN));
+    a.job.state = JobState::Lost;
+    let v = load(&[a], &BTreeMap::new());
+    assert_eq!((v.all.runs, v.all.lost), (1, 1));
+}
+
+#[test]
+fn the_default_window_is_a_day_before_now() {
+    let v = compute_load(&[], &LoadFilter::default(), Timestamp(NOW), &BTreeMap::new(), false);
+    assert_eq!(v.since, Timestamp(NOW - 86_400_000));
+}
+
+#[test]
+fn the_scan_limit_marks_the_answer_truncated() {
+    let v = compute_load(&[], &filter(), Timestamp(NOW), &BTreeMap::new(), true);
+    assert!(v.truncated);
+    assert!(!load(&[], &BTreeMap::new()).truncated);
+}

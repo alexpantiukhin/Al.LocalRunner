@@ -1,0 +1,151 @@
+//! The load of the plan: busy time, wait, run time and declared resources of the stored runs.
+
+use lr_abstractions::JobRecord;
+use lr_core::{JobState, Timestamp};
+use lr_proto::{ClientLoad, LoadFilter, LoadView, RunLoad, RunnerLoad};
+use std::collections::BTreeMap;
+
+const DAY_MS: u64 = 86_400_000;
+
+/// Start of the window of `filter`: its `since`, or a day before `now`.
+pub fn window_start(filter: &LoadFilter, now: Timestamp) -> Timestamp {
+    filter
+        .since
+        .unwrap_or(Timestamp(now.0.saturating_sub(DAY_MS)))
+}
+
+fn requested(rec: &JobRecord, key: &str) -> Option<u64> {
+    serde_json::from_str::<serde_json::Value>(&rec.spec.resolved_json)
+        .ok()?
+        .get("requirements")?
+        .get(key)?
+        .as_u64()
+}
+
+fn overlap_ms(start: Timestamp, end: Timestamp, since: Timestamp, now: Timestamp) -> u64 {
+    let from = start.0.max(since.0);
+    let to = end.0.min(now.0);
+    to.saturating_sub(from)
+}
+
+struct Run {
+    busy_ms: u64,
+    counted: bool,
+    lost: bool,
+    wait_ms: u64,
+    run_ms: Option<u64>,
+    req_mem: Option<u64>,
+    req_cpu: Option<u64>,
+    req_timeout: Option<u64>,
+    peak_mem: Option<u64>,
+}
+
+fn run_of(rec: &JobRecord, since: Timestamp, now: Timestamp) -> Option<Run> {
+    let job = &rec.job;
+    let start = job.started_at?;
+    let end = job.finished_at.unwrap_or(now);
+    let req_mem = requested(rec, "mem_mb");
+    Some(Run {
+        busy_ms: overlap_ms(start, end, since, now),
+        counted: start >= since,
+        lost: job.state == JobState::Lost,
+        wait_ms: start.millis_since(job.queued_at),
+        run_ms: job.finished_at.map(|f| f.millis_since(start)),
+        req_mem,
+        req_cpu: requested(rec, "cpu"),
+        req_timeout: requested(rec, "timeout_s"),
+        peak_mem: job.peak_mem_mb,
+    })
+}
+
+fn add(load: &mut RunLoad, run: &Run, with_wait: bool) {
+    load.busy_ms = load.busy_ms.saturating_add(run.busy_ms);
+    load.mem_mb_ms = load
+        .mem_mb_ms
+        .saturating_add(run.req_mem.unwrap_or(0).saturating_mul(run.busy_ms));
+    load.cpu_ms = load
+        .cpu_ms
+        .saturating_add(run.req_cpu.unwrap_or(0).saturating_mul(run.busy_ms));
+    if !run.counted {
+        return;
+    }
+    load.runs += 1;
+    load.lost += u64::from(run.lost);
+    if with_wait {
+        load.wait_ms.record(run.wait_ms);
+    }
+    if let Some(ms) = run.run_ms {
+        load.run_ms.record(ms);
+    }
+    if let Some(v) = run.req_mem {
+        load.req_mem_mb.record(v);
+    }
+    if let Some(v) = run.req_cpu {
+        load.req_cpu.record(v);
+    }
+    if let Some(v) = run.req_timeout {
+        load.req_timeout_s.record(v);
+    }
+    if let Some(v) = run.peak_mem {
+        load.peak_mem_mb.record(v);
+        if let Some(req) = run.req_mem.filter(|r| *r > 0) {
+            load.peak_vs_req_pct.record(v.saturating_mul(100) / req);
+        }
+    }
+}
+
+/// The load of `jobs` in the window of `filter`; `capacity` holds memory (MB) and cores per runner.
+pub fn compute_load(
+    jobs: &[JobRecord],
+    filter: &LoadFilter,
+    now: Timestamp,
+    capacity: &BTreeMap<String, (u64, u32)>,
+    truncated: bool,
+) -> LoadView {
+    let since = window_start(filter, now);
+    let mut all = RunLoad::default();
+    let mut runners: BTreeMap<String, RunLoad> = capacity
+        .keys()
+        .map(|name| (name.clone(), RunLoad::default()))
+        .collect();
+    let mut clients: BTreeMap<String, (String, RunLoad)> = BTreeMap::new();
+    for rec in jobs {
+        let Some(run) = run_of(rec, since, now) else {
+            continue;
+        };
+        add(&mut all, &run, true);
+        if let Some(name) = &rec.job.runner {
+            add(runners.entry(name.clone()).or_default(), &run, false);
+        }
+        let row = clients
+            .entry(rec.job.key.client.clone())
+            .or_insert_with(|| (rec.job.client_label.clone(), RunLoad::default()));
+        add(&mut row.1, &run, true);
+    }
+    LoadView {
+        now,
+        since,
+        truncated,
+        all,
+        runners: runners
+            .into_iter()
+            .map(|(runner, load)| {
+                let (mem_mb, cpu) = capacity.get(&runner).copied().unwrap_or((0, 0));
+                RunnerLoad {
+                    runner,
+                    mem_mb,
+                    cpu,
+                    load,
+                }
+            })
+            .collect(),
+        clients: clients
+            .into_iter()
+            .map(|(client, (label, load))| ClientLoad {
+                client,
+                label,
+                load,
+            })
+            .collect(),
+    }
+}

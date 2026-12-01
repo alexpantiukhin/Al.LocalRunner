@@ -2,6 +2,7 @@
 
 pub mod api;
 pub mod engine;
+pub mod load;
 pub mod policy;
 
 pub use engine::{

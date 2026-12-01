@@ -16,6 +16,7 @@ mod history;
 mod idle_free;
 mod inspect;
 mod journal;
+mod load;
 mod local;
 mod lost;
 mod metrics;
