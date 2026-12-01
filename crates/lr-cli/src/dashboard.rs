@@ -188,10 +188,7 @@ fn rows_of(broker: &str, fits: Vec<RunnerFit>) -> Vec<FitRow> {
 /// its own runners by them. When the requirements are not given (an older broker, or this hub
 /// may not see the fields of the order) or no broker answers the judgement, the verdict is the
 /// one the broker that has the job gives, `None` when it gives none.
-pub async fn fits_of(
-    client: &IpcClient,
-    job: &JobId,
-) -> Result<Option<Vec<FitRow>>, DataError> {
+pub async fn fits_of(client: &IpcClient, job: &JobId) -> Result<Option<Vec<FitRow>>, DataError> {
     let brokers = known_brokers(client).await.map_err(unavailable)?;
     let reachable: Vec<&lr_proto::BrokerStatus> = brokers.iter().filter(|b| b.available).collect();
     let mut holder = None;

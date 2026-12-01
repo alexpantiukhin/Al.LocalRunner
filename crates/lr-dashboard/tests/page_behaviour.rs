@@ -1338,7 +1338,10 @@ fn the_runners_tab_lists_fits_and_does_not_fit_with_reasons_and_states() {
         "{out}"
     );
     assert_eq!(out["after"]["tab"], "runners", "{out}");
-    assert_eq!(out["note"], "The runners of every broker, as they are now.", "{out}");
+    assert_eq!(
+        out["note"], "The runners of every broker, as they are now.",
+        "{out}"
+    );
     assert_eq!(
         out["rows"],
         serde_json::json!([

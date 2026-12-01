@@ -734,22 +734,18 @@ async fn the_verdict_of_a_job_covers_the_runners_of_every_broker() {
         CliRequest::Read(r) => {
             let name = r.broker.clone().unwrap();
             let reply = match (&r.request, name.as_str()) {
-                (ReadRequest::Explain { job, .. }, "home") if job.0 == "j1" => {
-                    ReadReply::Explain {
-                        job: job.clone(),
-                        text: "waits".into(),
-                        detail: None,
-                        fits: Some(vec![fit_of("r-home", true)]),
-                    }
-                }
-                (ReadRequest::Explain { job, .. }, "old") if job.0 == "j2" => {
-                    ReadReply::Explain {
-                        job: job.clone(),
-                        text: "waits".into(),
-                        detail: None,
-                        fits: None,
-                    }
-                }
+                (ReadRequest::Explain { job, .. }, "home") if job.0 == "j1" => ReadReply::Explain {
+                    job: job.clone(),
+                    text: "waits".into(),
+                    detail: None,
+                    fits: Some(vec![fit_of("r-home", true)]),
+                },
+                (ReadRequest::Explain { job, .. }, "old") if job.0 == "j2" => ReadReply::Explain {
+                    job: job.clone(),
+                    text: "waits".into(),
+                    detail: None,
+                    fits: None,
+                },
                 (ReadRequest::HistoryShow { job, .. }, "home") if job.0 == "j1" => {
                     let mut detail = detail_of_job(job.0.as_str());
                     detail.needs = Some(needs_of_a_job());
