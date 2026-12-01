@@ -1,6 +1,7 @@
 mod common;
 
 use common::harness::*;
+use lr_abstractions::Clock;
 use lr_broker::BusEvent;
 use lr_core::{JobId, JobState, Zone};
 use lr_proto::*;
