@@ -68,3 +68,17 @@ fn a_dist_survives_json() {
     let empty = serde_json::to_string(&Dist::default()).unwrap();
     assert!(!empty.contains("buckets"), "{empty}");
 }
+
+#[test]
+fn a_bucket_index_of_a_peer_beyond_the_scheme_is_clamped_and_does_not_panic() {
+    let wild: Dist =
+        serde_json::from_str(r#"{"count":2,"sum":10,"min":4,"max":6,"buckets":[[200,1],[65535,1]]}"#)
+            .unwrap();
+    let alone = wild.summary().unwrap();
+    assert_eq!(alone.p95, 6);
+    let mut merged = of([5]);
+    merged.merge(&wild);
+    let s = merged.summary().unwrap();
+    assert_eq!(s.count, 3);
+    assert_eq!(s.max, 6);
+}

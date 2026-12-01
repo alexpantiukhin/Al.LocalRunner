@@ -5,6 +5,7 @@ use std::sync::OnceLock;
 use serde::{Deserialize, Serialize};
 
 const BUCKETS: usize = 200;
+const LAST: u16 = (BUCKETS - 1) as u16;
 
 fn bounds() -> &'static [u64; BUCKETS] {
     static BOUNDS: OnceLock<[u64; BUCKETS]> = OnceLock::new();
@@ -25,6 +26,8 @@ fn bucket_of(v: u64) -> u16 {
 }
 
 /// A distribution that records values into fixed logarithmic buckets and merges with another one.
+/// The bucket scheme is frozen on the wire: a change of it needs a new field, not a new meaning
+/// of the bucket indexes.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Dist {
     count: u64,
@@ -83,7 +86,7 @@ impl Dist {
         self.count = self.count.saturating_add(other.count);
         self.sum = self.sum.saturating_add(other.sum);
         for &(idx, n) in &other.buckets {
-            self.add_bucket(idx, n);
+            self.add_bucket(idx.min(LAST), n);
         }
     }
 
@@ -98,7 +101,7 @@ impl Dist {
         for &(idx, n) in &self.buckets {
             seen += u128::from(n);
             if seen >= rank {
-                return bounds()[usize::from(idx)].clamp(self.min, self.max);
+                return bounds()[usize::from(idx).min(BUCKETS - 1)].clamp(self.min, self.max);
             }
         }
         self.max
