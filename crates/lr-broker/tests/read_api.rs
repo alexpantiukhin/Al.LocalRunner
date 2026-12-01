@@ -384,6 +384,7 @@ async fn finished_runs(h: &Harness, r: &mut Conn, who: &mut [(&mut Conn, &str)])
         hub.accepted().await;
         r.assign().await;
         r.send(&started(job, 1)).await;
+        while !matches!(hub.hub().await, BrokerToHub::Started(_)) {}
         h.clock.advance(std::time::Duration::from_secs(3));
         r.send(&result(job, 2, JobState::Passed, 0)).await;
         r.acked(2).await;
