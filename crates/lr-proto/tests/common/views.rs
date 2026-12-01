@@ -54,6 +54,11 @@ pub fn read_requests() -> Vec<ReadRequest> {
             profile: None,
             since: None,
         }),
+        ReadRequest::Load(LoadFilter {
+            client: Some("c".into()),
+            runner: Some("r".into()),
+            since: Some(lr_core::Timestamp(3)),
+        }),
         ReadRequest::Runners,
         ReadRequest::Subscribe {
             topics: vec![Topic::Queue, Topic::Runners],
@@ -156,6 +161,23 @@ pub fn read_replies() -> Vec<ReadReply> {
             }],
         },
         ReadReply::Stats(stats()),
+        ReadReply::Load(LoadView {
+            now: lr_core::Timestamp(9),
+            since: lr_core::Timestamp(1),
+            truncated: true,
+            all: RunLoad::default(),
+            runners: vec![RunnerLoad {
+                runner: "r".into(),
+                mem_mb: 8192,
+                cpu: 4,
+                load: RunLoad::default(),
+            }],
+            clients: vec![ClientLoad {
+                client: "c".into(),
+                label: "l".into(),
+                load: RunLoad::default(),
+            }],
+        }),
         ReadReply::Runners {
             runners: vec![runner_info()],
             pools: vec![],

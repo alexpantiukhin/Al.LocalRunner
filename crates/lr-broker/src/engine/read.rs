@@ -182,7 +182,7 @@ impl Engine {
                 true => ReadReply::Unsubscribed { sub: req },
                 false => not_found_text(format!("followed log {req}")),
             },
-            ReadRequest::Unknown => ReadReply::Unknown,
+            ReadRequest::Load(_) | ReadRequest::Unknown => ReadReply::Unknown,
         };
         self.send(
             conn,

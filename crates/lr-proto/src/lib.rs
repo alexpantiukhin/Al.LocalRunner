@@ -11,6 +11,7 @@ mod frame;
 mod hub;
 mod ipc;
 mod job;
+mod load_view;
 mod reason;
 mod runner;
 mod seq;
@@ -30,6 +31,7 @@ pub use frame::{
 pub use hub::*;
 pub use ipc::*;
 pub use job::*;
+pub use load_view::*;
 pub use reason::{ReasonCode, RejectReason};
 pub use runner::{BrokerToRunner, DrainReason, RunnerToBroker};
 pub use seq::{classify_seq, DedupKey, Direction, SeqCheck, SeqStream, Sequenced};
