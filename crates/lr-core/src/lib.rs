@@ -2,6 +2,7 @@
 
 pub mod admission;
 mod condition;
+pub mod dist;
 pub mod error;
 pub mod identity;
 pub mod matching;
@@ -24,6 +25,7 @@ pub use admission::{
     same_host, Admission, ForeignLoadMode, LoadResource, MachineLoad, DEFAULT_MEM_HEADROOM_MB,
 };
 pub use condition::{glob_match, Condition, NumAttr, NumTest, StrAttr, StrTest, Term};
+pub use dist::{Dist, Summary};
 pub use error::ProfileError;
 pub use identity::{
     identity_from_session, may_cancel, normalize_origin, project_name, validate_label,
