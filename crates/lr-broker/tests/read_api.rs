@@ -384,7 +384,7 @@ async fn finished_runs(h: &Harness, r: &mut Conn, who: &mut [(&mut Conn, &str)])
         hub.accepted().await;
         r.assign().await;
         r.send(&started(job, 1)).await;
-        h.clock.advance(std::time::Duration::from_secs(30));
+        h.clock.advance(std::time::Duration::from_secs(3));
         r.send(&result(job, 2, JobState::Passed, 0)).await;
         r.acked(2).await;
         hub.sync().await;
@@ -397,7 +397,7 @@ async fn load_is_answered_with_the_clock_of_the_broker() {
     let mut r = h.member_runner("r1", "10.0.0.7", linux()).await;
     let mut alex = h.local_hub("alex").await;
     finished_runs(&h, &mut r, &mut [(&mut alex, "a1")]).await;
-    h.clock.advance(std::time::Duration::from_secs(60));
+    h.clock.advance(std::time::Duration::from_secs(2));
     let ReadReply::Load(v) = alex.read(ReadRequest::Load(LoadFilter::default())).await else {
         panic!("load")
     };
@@ -405,7 +405,7 @@ async fn load_is_answered_with_the_clock_of_the_broker() {
     assert_eq!(v.since, lr_core::Timestamp(v.now.0 - 86_400_000));
     assert!(!v.truncated);
     assert_eq!(v.all.runs, 1);
-    assert_eq!(v.all.busy_ms, 30_000);
+    assert_eq!(v.all.busy_ms, 3_000);
     assert_eq!(v.runners.len(), 1);
     assert_eq!(v.runners[0].runner, "r1");
     assert_eq!((v.runners[0].mem_mb, v.runners[0].cpu), (16384, 8));
