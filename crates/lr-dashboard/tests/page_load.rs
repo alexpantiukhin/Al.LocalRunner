@@ -650,3 +650,77 @@ fn an_older_broker_without_fits_hides_the_why_block() {
     assert!(shown.contains("home (2 runners)"), "{shown}");
     assert!(!shown.to_lowercase().contains("error"), "{shown}");
 }
+
+#[test]
+fn the_rejected_block_lists_reasons_and_says_the_hub_own_refusals_are_not_here() {
+    let mut r = report();
+    r["rejected"] = json!([
+        {"code": "rejected_pool_memory", "orders": 3, "example": "needs 9 MB, the pool has 4 MB",
+         "clients": ["alex@laptop", "key-7"]},
+        {"code": "rejected_no_matching_runner", "orders": 1, "example": "no runner has tag gpu",
+         "clients": ["key-7"]}
+    ]);
+    serde_json::from_value::<lr_proto::LoadReport>(r.clone()).expect("a LoadReport");
+    let out = run_with(
+        LIVE,
+        &r,
+        r##"
+  var saved = {};
+  localStorage.setItem = function (k, v) { saved[k] = v; };
+  localStorage.getItem = function (k) { return saved[k] == null ? null : saved[k]; };
+  press("g"); press("s"); await tick();
+  out.rejected = block("rejected");
+  $("ld-show-rejected").checked = false; $("ld-show-rejected").fire("change");
+  out.hidden = block("rejected");
+  out.stored = JSON.parse(saved["lr.load"]).show.rejected;
+  location.hash = "#tab=stats"; handlers.hashchange(); await tick();
+  out.restored = { box: $("ld-show-rejected").checked, block: block("rejected") };
+"##,
+        "the_rejected_block_lists_reasons",
+    );
+    let block = text(&out, "rejected");
+    for want in [
+        "Rejected orders",
+        "rejected_pool_memory",
+        "3",
+        "needs 9 MB, the pool has 4 MB",
+        "alex@laptop, key-7",
+        "rejected_no_matching_runner",
+        "no runner has tag gpu",
+        "Refusals made by the hub itself are not counted here.",
+    ] {
+        assert!(block.contains(want), "{want} in {block}");
+    }
+    assert_eq!(out["hidden"], Value::Null, "{out}");
+    assert_eq!(out["stored"], false, "{out}");
+    assert_eq!(
+        out["restored"],
+        json!({"box": false, "block": null}),
+        "{out}"
+    );
+}
+
+#[test]
+fn a_report_without_the_rejected_field_hides_the_block_and_an_empty_list_says_none() {
+    let out = run(
+        r##"
+  press("g"); press("s"); await tick();
+  out.block = block("rejected");
+  out.box = $("ld-show-rejected").checked;
+"##,
+        "a_report_without_the_rejected_field",
+    );
+    assert_eq!(out["block"], Value::Null, "{out}");
+    assert_eq!(out["box"], true, "{out}");
+    let mut r = report();
+    r["rejected"] = json!([]);
+    let out = run_with(
+        LIVE,
+        &r,
+        r##"press("g"); press("s"); await tick(); out.block = block("rejected");"##,
+        "an_empty_rejected_list",
+    );
+    let block = text(&out, "block");
+    assert!(block.contains("No order was rejected"), "{block}");
+    assert!(block.contains("not counted here"), "{block}");
+}

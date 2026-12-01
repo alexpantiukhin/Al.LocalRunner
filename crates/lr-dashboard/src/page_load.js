@@ -126,11 +126,23 @@ var LRLoad = (function () {
         "sent an order other runners may fit.")
     ]);
   }
+  function rejectedBlock(report) {
+    if (!report.rejected) return null;
+    var hubNote = hint("Refusals made by the hub itself are not counted here.");
+    if (!report.rejected.length) return block("rejected", "Rejected orders", [el("p", { text: "No order was rejected by a broker in this period." }), hubNote]);
+    return block("rejected", "Rejected orders", [
+      table(["reason", "orders", "example", "clients"],
+        report.rejected.map(function (r) { return [r.code, r.orders, r.example || "", (r.clients || []).join(", ")]; })),
+      hint("Orders a broker refused at intake. They never ran, so they are in no other figure on this tab."),
+      hubNote
+    ]);
+  }
   /**
    * Draws the blocks of the Stats tab into `root` from `report` (the JSON of a load report) as
    * `ask` chose them: `group`, `metric`, `span` (the period in words) and `show` (`hub`,
-   * `jobs`, `lost`, `why`; the `why` block is left out when no runner row carries
-   * `only_here`, as from an older broker), `open` (the brokers expanded into their runners)
+   * `jobs`, `lost`, `why`, `rejected`; the `why` block is left out when no runner row
+   * carries `only_here`, and the `rejected` block when the report has no `rejected`, as from
+   * older brokers), `open` (the brokers expanded into their runners)
    * and `toggle` (called with a broker name when its row is clicked).
    */
   function render(root, report, ask) {
@@ -142,6 +154,7 @@ var LRLoad = (function () {
     if (ask.show.jobs) kids.push(jobsBlock(rows, ask));
     if (ask.show.lost) kids.push(lostBlock(report));
     if (ask.show.why) { var why = whyBlock(report); if (why) kids.push(why); }
+    if (ask.show.rejected) { var rej = rejectedBlock(report); if (rej) kids.push(rej); }
     root.replaceChildren.apply(root, kids);
   }
   return { render: render };

@@ -483,6 +483,36 @@ async fn the_fit_counts_of_load_are_judged_for_the_client_that_asks() {
 }
 
 #[tokio::test]
+async fn load_counts_the_refused_orders_of_the_viewer_and_no_run_for_them() {
+    let h = Harness::start("");
+    let mut r = h.member_runner("r1", "10.0.0.7", linux()).await;
+    let mut alex = h.local_hub("alex").await;
+    let mut bob = h.local_hub("bob").await;
+    finished_runs(&h, &mut r, &mut [(&mut alex, "a1")]).await;
+    for (hub, job) in [(&mut alex, "a2"), (&mut bob, "b1")] {
+        hub.send(&order(job, req(10_000_000, 1, 60))).await;
+        assert_eq!(hub.rejected().await.code.as_str(), "rejected_pool_memory");
+    }
+    let ReadReply::Load(mine) = alex.read(ReadRequest::Load(LoadFilter::default())).await else {
+        panic!("load")
+    };
+    let rejected = mine.rejected.expect("a new broker counts the refusals");
+    assert_eq!(rejected.len(), 1);
+    assert_eq!(rejected[0].code, "rejected_pool_memory");
+    assert_eq!(rejected[0].orders, 1, "alex sees only its own refusal");
+    assert!(rejected[0].example.contains("10000000 MB"), "{rejected:?}");
+    assert_eq!(mine.all.runs, 1, "a refused order is not a run");
+    assert_eq!(mine.all.busy_ms, 3_000);
+    assert!(mine.clients.iter().all(|c| c.load.runs == 1));
+    let mut root = h.local_hub("root").await;
+    let ReadReply::Load(all) = root.read(ReadRequest::Load(LoadFilter::default())).await else {
+        panic!("load")
+    };
+    assert_eq!(all.rejected.expect("counted")[0].orders, 2);
+    assert_eq!(all.all.runs, 1);
+}
+
+#[tokio::test]
 async fn load_of_a_client_covers_only_its_own_runs() {
     let h = Harness::start("");
     let mut r = h.member_runner("r1", "10.0.0.7", linux()).await;

@@ -4,7 +4,9 @@ use crate::commands::view::{known_brokers, read};
 use crate::ipc_client::IpcClient;
 use lr_abstractions::LoadQuery;
 use lr_core::{Dist, Timestamp};
-use lr_proto::{GroupReport, LoadFilter, LoadReport, LoadView, ReadReply, ReadRequest, RunLoad};
+use lr_proto::{
+    GroupReport, LoadFilter, LoadReport, LoadView, ReadReply, ReadRequest, RejectedCount, RunLoad,
+};
 use std::collections::BTreeMap;
 
 #[derive(Default)]
@@ -82,6 +84,23 @@ impl Acc {
     }
 }
 
+fn merge_rejected(into: &mut Vec<RejectedCount>, from: &[RejectedCount]) {
+    for r in from {
+        match into.iter_mut().find(|x| x.code == r.code) {
+            Some(row) => {
+                row.orders = row.orders.saturating_add(r.orders);
+                for who in &r.clients {
+                    if !row.clients.contains(who) {
+                        row.clients.push(who.clone());
+                    }
+                }
+                row.clients.sort();
+            }
+            None => into.push(r.clone()),
+        }
+    }
+}
+
 fn fill(used: u128, capacity: u128) -> Option<u32> {
     if capacity == 0 {
         return None;
@@ -102,12 +121,16 @@ pub fn load_report(
     let mut clients: BTreeMap<String, (String, Acc)> = BTreeMap::new();
     let mut wait = Dist::default();
     let mut truncated = false;
+    let mut rejected: Option<Vec<RejectedCount>> = None;
     let mut since: Option<Timestamp> = None;
     for (name, view) in per_broker {
         truncated |= view.truncated;
         since = Some(since.map_or(view.since, |s| s.min(view.since)));
         let period_ms = view.now.0.saturating_sub(view.since.0);
         wait.merge(&view.all.wait_ms);
+        if let Some(list) = &view.rejected {
+            merge_rejected(rejected.get_or_insert_with(Vec::new), list);
+        }
         let mut group = Acc::default();
         for r in &view.runners {
             group.add_runner(r.mem_mb, r.cpu, period_ms, &r.load);
@@ -148,6 +171,10 @@ pub fn load_report(
             .collect(),
         wait_ms: wait.summary(),
         without_load,
+        rejected: rejected.map(|mut rows| {
+            rows.sort_by(|a, b| b.orders.cmp(&a.orders).then_with(|| a.code.cmp(&b.code)));
+            rows
+        }),
     }
 }
 

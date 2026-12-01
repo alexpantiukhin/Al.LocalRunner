@@ -1,9 +1,9 @@
 use super::read::SCAN_LIMIT;
 use super::Engine;
 use crate::api::Viewer;
-use crate::load::{compute_load, window_start};
+use crate::load::{compute_load, count_rejected, window_start};
 use lr_abstractions::JobFilter;
-use lr_core::{ClientView, Requirements};
+use lr_core::{ClientView, JobState, Requirements};
 use lr_proto::{LoadFilter, ReadReply};
 use std::collections::BTreeMap;
 
@@ -15,16 +15,34 @@ impl Engine {
         f: LoadFilter,
     ) -> ReadReply {
         let now = self.now();
+        let since = window_start(&f, now);
+        let client = if viewer.owner {
+            f.client.clone()
+        } else {
+            Some(viewer.key.clone())
+        };
         let query = JobFilter {
-            client: if viewer.owner {
-                f.client.clone()
-            } else {
-                Some(viewer.key.clone())
-            },
+            client: client.clone(),
             runner: f.runner.clone(),
-            ran_since: Some(window_start(&f, now)),
+            ran_since: Some(since),
             limit: Some(SCAN_LIMIT),
             ..JobFilter::default()
+        };
+        let refused = JobFilter {
+            client,
+            runner: f.runner.clone(),
+            state: Some(JobState::Cancelled),
+            since: Some(since),
+            limit: Some(SCAN_LIMIT),
+            ..JobFilter::default()
+        };
+        let rejected = match self.store.jobs(&refused).await {
+            Ok(rows) => count_rejected(&rows, since),
+            Err(e) => {
+                return ReadReply::Failed {
+                    message: e.to_string(),
+                }
+            }
         };
         match self.store.jobs(&query).await {
             Ok(jobs) => {
@@ -41,7 +59,8 @@ impl Engine {
                         .map(|fit| fit.runner)
                         .collect()
                 };
-                let view = compute_load(&jobs, &f, now, &capacity, truncated, &mut fitting);
+                let mut view = compute_load(&jobs, &f, now, &capacity, truncated, &mut fitting);
+                view.rejected = Some(rejected);
                 ReadReply::Load(Box::new(view))
             }
             Err(e) => ReadReply::Failed {

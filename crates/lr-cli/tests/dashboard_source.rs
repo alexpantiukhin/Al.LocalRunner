@@ -207,6 +207,7 @@ fn hub(
                         fits: None,
                     }],
                     clients: Vec::new(),
+                    rejected: None,
                 })),
                 _ => ReadReply::NotFound { what: name.clone() },
             };

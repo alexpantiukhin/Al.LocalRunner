@@ -7,7 +7,7 @@ use lr_cli::load_model::{build_load, load_report};
 use lr_core::{Dist, Endpoint, Timestamp, Zone};
 use lr_proto::{
     BrokerStatus, CliReply, CliRequest, ClientLoad, FitCount, IpcChannel, IpcOpenReply, LoadFilter,
-    LoadView, ReadReply, ReadRequest, RunLoad, RunnerLoad, PROTOCOL_VERSION,
+    LoadView, ReadReply, ReadRequest, RejectedCount, RunLoad, RunnerLoad, PROTOCOL_VERSION,
 };
 use std::sync::{Arc, Mutex};
 
@@ -101,6 +101,7 @@ fn view(runners: Vec<RunnerLoad>, clients: Vec<ClientLoad>, all: RunLoad) -> Loa
         all,
         runners,
         clients,
+        rejected: None,
     }
 }
 
@@ -213,6 +214,64 @@ fn truncated_is_true_if_any_broker_is() {
     );
     assert!(report.truncated);
     assert_eq!(report.since, Timestamp(1_000));
+}
+
+fn refusals(list: &[(&str, u64, &str, &[&str])]) -> Option<Vec<RejectedCount>> {
+    Some(
+        list.iter()
+            .map(|(code, orders, example, who)| RejectedCount {
+                code: code.to_string(),
+                orders: *orders,
+                example: example.to_string(),
+                clients: who.iter().map(|w| w.to_string()).collect(),
+            })
+            .collect(),
+    )
+}
+
+#[test]
+fn refusals_of_the_brokers_are_merged_by_reason_and_an_older_broker_adds_none() {
+    let mut a = view(Vec::new(), Vec::new(), load(0, 0, 0, &[]));
+    a.rejected = refusals(&[("rejected_pool_memory", 2, "needs 9 MB", &["laptop"])]);
+    let mut b = view(Vec::new(), Vec::new(), load(0, 0, 0, &[]));
+    b.rejected = refusals(&[
+        ("rejected_pool_memory", 1, "needs 7 MB", &["ci", "laptop"]),
+        ("rejected_no_matching_runner", 4, "no gpu", &["ci"]),
+    ]);
+    let old = view(Vec::new(), Vec::new(), load(0, 0, 0, &[]));
+    let report = load_report(
+        vec![
+            ("a".into(), a.clone()),
+            ("b".into(), b),
+            ("old".into(), old.clone()),
+        ],
+        Vec::new(),
+        Timestamp(11_000),
+    );
+    let rows = report.rejected.expect("two brokers count them");
+    let shown: Vec<(&str, u64, &str, Vec<&str>)> = rows
+        .iter()
+        .map(|r| {
+            let who = r.clients.iter().map(String::as_str).collect();
+            (r.code.as_str(), r.orders, r.example.as_str(), who)
+        })
+        .collect();
+    assert_eq!(
+        shown,
+        vec![
+            ("rejected_no_matching_runner", 4, "no gpu", vec!["ci"]),
+            (
+                "rejected_pool_memory",
+                3,
+                "needs 9 MB",
+                vec!["ci", "laptop"]
+            ),
+        ]
+    );
+    let none = load_report(vec![("old".into(), old)], Vec::new(), Timestamp(11_000));
+    assert_eq!(none.rejected, None);
+    let empty = load_report(vec![("a".into(), a)], Vec::new(), Timestamp(11_000));
+    assert_eq!(empty.rejected.map(|r| r.len()), Some(1));
 }
 
 #[test]

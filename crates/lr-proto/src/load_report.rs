@@ -1,3 +1,4 @@
+use crate::RejectedCount;
 use lr_core::{Summary, Timestamp};
 use serde::{Deserialize, Serialize};
 
@@ -91,4 +92,8 @@ pub struct LoadReport {
     /// Brokers that could not answer the load request.
     #[serde(default)]
     pub without_load: Vec<String>,
+    /// Orders the brokers refused, by reason, merged across brokers; absent when no broker
+    /// counts them. Refusals made by the hub itself are not stored and not counted.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rejected: Option<Vec<RejectedCount>>,
 }

@@ -101,6 +101,22 @@ pub struct ClientLoad {
     pub load: RunLoad,
 }
 
+/// Orders the broker refused at intake for one reason.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RejectedCount {
+    /// Reason code, `rejected_*`.
+    pub code: String,
+    /// Orders refused for it.
+    #[serde(default)]
+    pub orders: u64,
+    /// The explanation stored with the first of them.
+    #[serde(default)]
+    pub example: String,
+    /// Labels (or keys) of the clients whose orders were refused.
+    #[serde(default)]
+    pub clients: Vec<String>,
+}
+
 /// Answer to `load`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LoadView {
@@ -120,4 +136,8 @@ pub struct LoadView {
     /// By client.
     #[serde(default)]
     pub clients: Vec<ClientLoad>,
+    /// Orders the broker refused in the window, by reason; they count in no other figure.
+    /// Absent from older brokers.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rejected: Option<Vec<RejectedCount>>,
 }

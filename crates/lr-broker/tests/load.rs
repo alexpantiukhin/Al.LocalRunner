@@ -1,5 +1,5 @@
 use lr_abstractions::{JobKey, JobRecord, JobRow, JobSpecRow, SourceKind};
-use lr_broker::load::compute_load;
+use lr_broker::load::{compute_load, count_rejected};
 use lr_core::{JobId, JobState, Requirements, Timestamp};
 use lr_proto::{FitCount, LoadFilter, LoadView};
 use std::collections::BTreeMap;
@@ -402,4 +402,95 @@ fn a_run_with_an_unreadable_spec_counts_for_neither() {
     assert_eq!(fits_of(&v), vec![("r1", count(0, 0))]);
     assert!(asked.is_empty(), "{asked:?}");
     assert_eq!(v.all.runs, 2);
+}
+
+fn refused(client: &str, job: &str, queued: u64, reason: &str) -> JobRecord {
+    let mut rec = run(client, job, None, queued, None, None);
+    rec.job.cancel_reason = Some(reason.into());
+    rec.job.cancelled_by = Some("broker".into());
+    rec
+}
+
+#[test]
+fn rejected_orders_are_counted_by_reason_with_one_example_and_their_clients() {
+    let rows = [
+        refused(
+            "c2",
+            "a",
+            SINCE + MIN,
+            "rejected_pool_memory: needs 9 MB, the pool has 4 MB",
+        ),
+        refused(
+            "c1",
+            "b",
+            SINCE + 2 * MIN,
+            "rejected_pool_memory: needs 7 MB, the pool has 4 MB",
+        ),
+        refused(
+            "c1",
+            "c",
+            SINCE + 3 * MIN,
+            "rejected_pool_memory: needs 8 MB, the pool has 4 MB",
+        ),
+        refused(
+            "c1",
+            "d",
+            SINCE + 4 * MIN,
+            "rejected_no_matching_runner: no runner has tag gpu",
+        ),
+        refused(
+            "c1",
+            "e",
+            SINCE - MIN,
+            "rejected_pool_memory: queued before the period",
+        ),
+        refused("c1", "f", SINCE + MIN, "moved: not a rejection"),
+    ];
+    let counted = count_rejected(&rows, Timestamp(SINCE));
+    let shown: Vec<(&str, u64, &str, Vec<&str>)> = counted
+        .iter()
+        .map(|r| {
+            let who = r.clients.iter().map(String::as_str).collect();
+            (r.code.as_str(), r.orders, r.example.as_str(), who)
+        })
+        .collect();
+    assert_eq!(
+        shown,
+        vec![
+            (
+                "rejected_pool_memory",
+                3,
+                "needs 9 MB, the pool has 4 MB",
+                vec!["label-c1", "label-c2"]
+            ),
+            (
+                "rejected_no_matching_runner",
+                1,
+                "no runner has tag gpu",
+                vec!["label-c1"]
+            ),
+        ]
+    );
+}
+
+#[test]
+fn a_rejected_order_is_in_no_other_figure() {
+    let rows = [
+        refused("c", "a", SINCE + MIN, "rejected_pool_memory: too big"),
+        refused(
+            "c",
+            "b",
+            SINCE + 2 * MIN,
+            "rejected_no_matching_runner: none",
+        ),
+    ];
+    let v = load(&rows, &caps(&[("r1", 8192, 4)]));
+    assert_eq!(v.all, Default::default());
+    assert_eq!(v.runners[0].load, Default::default());
+    assert!(v.clients.is_empty());
+    assert_eq!(
+        v.rejected, None,
+        "compute_load leaves the refusals to the engine"
+    );
+    assert_eq!(count_rejected(&rows, Timestamp(SINCE)).len(), 2);
 }

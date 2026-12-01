@@ -2,7 +2,7 @@
 
 use lr_abstractions::JobRecord;
 use lr_core::{JobState, Requirements, Timestamp};
-use lr_proto::{ClientLoad, FitCount, LoadFilter, LoadView, RunLoad, RunnerLoad};
+use lr_proto::{ClientLoad, FitCount, LoadFilter, LoadView, RejectedCount, RunLoad, RunnerLoad};
 use std::collections::{BTreeMap, HashMap};
 
 const DAY_MS: u64 = 86_400_000;
@@ -94,6 +94,49 @@ fn add(load: &mut RunLoad, run: &Run, with_wait: bool) {
     }
 }
 
+/// The orders of `rows` that the broker refused at intake (cancelled, never started, a
+/// `rejected_*` reason) and were queued from `since` on, counted by reason, the most refused
+/// first. They are in no figure of `compute_load`.
+pub fn count_rejected(rows: &[JobRecord], since: Timestamp) -> Vec<RejectedCount> {
+    let mut by_code: BTreeMap<String, RejectedCount> = BTreeMap::new();
+    for rec in rows {
+        let job = &rec.job;
+        if job.state != JobState::Cancelled || job.started_at.is_some() || job.queued_at < since {
+            continue;
+        }
+        let Some(text) = job.cancel_reason.as_deref() else {
+            continue;
+        };
+        if !crate::api::reason_of(Some(text)).is_some_and(|code| code.is_rejection()) {
+            continue;
+        }
+        let (code, example) = text.split_once(": ").unwrap_or((text, ""));
+        let row = by_code
+            .entry(code.to_string())
+            .or_insert_with(|| RejectedCount {
+                code: code.to_string(),
+                orders: 0,
+                example: example.to_string(),
+                clients: Vec::new(),
+            });
+        row.orders += 1;
+        let who = if job.client_label.is_empty() {
+            &job.key.client
+        } else {
+            &job.client_label
+        };
+        if !row.clients.contains(who) {
+            row.clients.push(who.clone());
+        }
+    }
+    let mut rows: Vec<RejectedCount> = by_code.into_values().collect();
+    for row in &mut rows {
+        row.clients.sort();
+    }
+    rows.sort_by(|a, b| b.orders.cmp(&a.orders));
+    rows
+}
+
 type Verdicts = HashMap<String, Option<Vec<String>>>;
 
 fn fitting_of<'a>(
@@ -164,6 +207,7 @@ pub fn compute_load(
         add(&mut row.1, &run, true);
     }
     LoadView {
+        rejected: None,
         now,
         since,
         truncated,
