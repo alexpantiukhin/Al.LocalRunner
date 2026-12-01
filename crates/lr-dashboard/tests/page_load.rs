@@ -62,7 +62,7 @@ fn report() -> Value {
     v
 }
 
-const HELP: &str = r#"
+const HELP: &str = r##"
   var asks = function () { return urls.filter(function (u) { return u.indexOf("/api/load") === 0; }); };
   var press = function (k) { handlers["doc:keydown"]({ key: k, target: { tagName: "BODY" }, preventDefault: function () {} }); };
   var find = function (root, pred, acc) { acc = acc || []; if (pred(root)) acc.push(root); (root.children || []).forEach(function (c) { find(c, pred, acc); }); return acc; };
@@ -71,7 +71,7 @@ const HELP: &str = r#"
   var set = function (id, value) { $(id).value = value; $(id).fire("change"); };
   var later = [], plainTimeout = setTimeout;
   globalThis.setTimeout = function (f, ms) { if (ms === 300) { later.push(f); return 0; } return plainTimeout(f, ms); };
-"#;
+"##;
 
 fn run_with(config: &str, report: &Value, scenario: &str, test: &str) -> Value {
     let first = serde_json::to_string(&common::snapshot()).unwrap();
@@ -95,7 +95,7 @@ fn text(out: &Value, key: &str) -> String {
 #[test]
 fn opening_the_stats_tab_asks_for_the_load_once_and_a_snapshot_refresh_does_not_ask_again() {
     let out = run(
-        r#"
+        r##"
   sources[0].onopen(); await tick();
   out.before = asks().length;
   press("g"); press("s"); await tick();
@@ -106,7 +106,7 @@ fn opening_the_stats_tab_asks_for_the_load_once_and_a_snapshot_refresh_does_not_
   sources[0].onopen(); await tick();
   out.after = asks().length;
   out.again = shown();
-"#,
+"##,
         "opening_the_stats_tab_asks_once",
     );
     assert_eq!(out["before"], 0, "{out}");
@@ -120,7 +120,7 @@ fn opening_the_stats_tab_asks_for_the_load_once_and_a_snapshot_refresh_does_not_
 #[test]
 fn refresh_asks_again_and_changing_a_control_asks_again() {
     let out = run(
-        r#"
+        r##"
   press("g"); press("s"); await tick();
   $("ld-refresh").fire("click"); await tick();
   out.refreshed = asks().length;
@@ -129,7 +129,7 @@ fn refresh_asks_again_and_changing_a_control_asks_again() {
   $("ld-show-hub").checked = false; $("ld-show-hub").fire("change"); await tick();
   out.toggled = asks().length;
   out.stamp = $("ld-stamp").textContent;
-"#,
+"##,
         "refresh_asks_again",
     );
     assert_eq!(out["refreshed"], 2, "{out}");
@@ -145,7 +145,7 @@ fn refresh_asks_again_and_changing_a_control_asks_again() {
 #[test]
 fn the_ask_carries_period_and_filters() {
     let out = run(
-        r#"
+        r##"
   press("g"); press("s"); await tick();
   set("ld-period", "3600"); await tick();
   set("ld-broker", "vps"); await tick();
@@ -157,7 +157,7 @@ fn the_ask_carries_period_and_filters() {
   set("ld-hours", "2"); await tick();
   out.custom = asks().pop();
   out.brokers = $("ld-broker").children.map(function (o) { return o.attrs.value; });
-"#,
+"##,
         "the_ask_carries_period_and_filters",
     );
     assert_eq!(out["broker"], "/api/load?period=3600&broker=vps", "{out}");
@@ -175,7 +175,7 @@ fn the_ask_carries_period_and_filters() {
 #[test]
 fn grouping_by_runner_or_client_redraws_without_a_new_ask() {
     let out = run(
-        r#"
+        r##"
   press("g"); press("s"); await tick();
   out.broker = block("group");
   set("ld-group", "runner"); await tick();
@@ -186,7 +186,7 @@ fn grouping_by_runner_or_client_redraws_without_a_new_ask() {
   set("ld-metric", "runs"); await tick();
   out.runs = block("group");
   out.asks = asks().length;
-"#,
+"##,
         "grouping_redraws_without_a_new_ask",
     );
     let broker = text(&out, "broker");
@@ -197,7 +197,7 @@ fn grouping_by_runner_or_client_redraws_without_a_new_ask() {
         runner.contains("box-1") && runner.contains("vps-1") && !runner.contains("home (2 runners)"),
         "{runner}"
     );
-    assert!(text(&out, "runnerJobs").contains("box-2 — 5 jobs"), "{out}");
+    assert!(text(&out, "runnerJobs").contains("box-2 · home — 5 jobs"), "{out}");
     let client = text(&out, "client");
     assert!(
         client.contains("key-7"),
@@ -210,7 +210,7 @@ fn grouping_by_runner_or_client_redraws_without_a_new_ask() {
 #[test]
 fn the_fill_metric_is_available_for_brokers_only_and_a_switch_away_resets_it_to_busy() {
     let out = run(
-        r#"
+        r##"
   press("g"); press("s"); await tick();
   out.enabled = !$("ld-metric-fill").disabled;
   set("ld-metric", "fill"); await tick();
@@ -221,7 +221,7 @@ fn the_fill_metric_is_available_for_brokers_only_and_a_switch_away_resets_it_to_
   out.runner = block("group");
   set("ld-group", "broker"); await tick();
   out.back = { metric: $("ld-metric").value, disabled: $("ld-metric-fill").disabled };
-"#,
+"##,
         "the_fill_metric_is_for_brokers_only",
     );
     assert_eq!(out["enabled"], true, "{out}");
@@ -238,7 +238,7 @@ fn the_fill_metric_is_available_for_brokers_only_and_a_switch_away_resets_it_to_
 #[test]
 fn wait_is_in_the_hub_block_and_in_no_group_row() {
     let out = run(
-        r#"
+        r##"
   press("g"); press("s"); await tick();
   out.hub = block("hub");
   out.groups = [];
@@ -249,7 +249,7 @@ fn wait_is_in_the_hub_block_and_in_no_group_row() {
   out.jobs = block("jobs");
   $("ld-show-hub").checked = false; $("ld-show-hub").fire("change");
   out.hidden = block("hub");
-"#,
+"##,
         "wait_is_in_the_hub_block",
     );
     let hub = text(&out, "hub");
@@ -274,7 +274,7 @@ fn a_broker_without_load_is_named_in_a_note() {
     let out = run_with(
         LIVE,
         &r,
-        r#"press("g"); press("s"); await tick(); out.text = shown();"#,
+        r##"press("g"); press("s"); await tick(); out.text = shown();"##,
         "a_broker_without_load",
     );
     let shown = text(&out, "text");
@@ -289,7 +289,7 @@ fn a_truncated_report_shows_its_note() {
     let out = run_with(
         LIVE,
         &r,
-        r#"press("g"); press("s"); await tick(); out.text = shown();"#,
+        r##"press("g"); press("s"); await tick(); out.text = shown();"##,
         "a_truncated_report",
     );
     let shown = text(&out, "text");
@@ -305,14 +305,14 @@ fn a_static_snapshot_says_statistics_are_live_only_and_asks_nothing() {
     let out = run_with(
         "{ live: false, logs: {} }",
         &report(),
-        r#"
+        r##"
   press("g"); press("s"); await tick();
   location.hash = "#tab=stats&ld_period=3600"; handlers.hashchange(); await tick();
   out.text = shown();
   out.controls = $("ld-controls").hidden;
   out.asks = asks().length;
   out.fetches = fetches.length;
-"#,
+"##,
         "a_static_snapshot_asks_nothing",
     );
     assert_eq!(
@@ -328,7 +328,7 @@ fn a_static_snapshot_says_statistics_are_live_only_and_asks_nothing() {
 #[test]
 fn the_choice_is_kept_in_the_address_and_restored() {
     let out = run(
-        r#"
+        r##"
   var saved = {};
   localStorage.setItem = function (k, v) { saved[k] = v; };
   localStorage.getItem = function (k) { return saved[k] == null ? null : saved[k]; };
@@ -348,7 +348,7 @@ fn the_choice_is_kept_in_the_address_and_restored() {
   location.hash = "#tab=stats";
   handlers.hashchange(); await tick();
   out.fromStore = { group: $("ld-group").value, metric: $("ld-metric").value, ask: asks().pop(), hub: block("hub") };
-"#,
+"##,
         "the_choice_is_kept_in_the_address",
     );
     assert_eq!(out["plain"], "#tab=stats", "defaults stay out of the address: {out}");
@@ -379,14 +379,14 @@ fn there_is_no_profile_on_the_tab() {
     assert!(markup.contains("id=\"ld-group\""), "{markup}");
     assert!(!markup.to_lowercase().contains("profile"), "{markup}");
     let out = run(
-        r#"
+        r##"
   location.hash = "#tab=stats&profile=zzz"; handlers.hashchange(); await tick();
   out.texts = [];
   ["broker", "runner", "client"].forEach(function (g) {
     set("ld-group", g);
     ["busy", "runs"].forEach(function (m) { set("ld-metric", m); out.texts.push(shown()); });
   });
-"#,
+"##,
         "there_is_no_profile_on_the_tab",
     );
     let texts = out["texts"].as_array().unwrap();
@@ -402,12 +402,12 @@ fn there_is_no_profile_on_the_tab() {
 #[test]
 fn an_error_from_the_route_shows_its_text_and_keeps_the_last_report() {
     let out = run(
-        r#"
+        r##"
   press("g"); press("s"); await tick();
   loadFail = { status: 503, text: "statistics are not served by this source" };
   $("ld-refresh").fire("click"); await tick();
   out.text = shown();
-"#,
+"##,
         "an_error_from_the_route",
     );
     let shown = text(&out, "text");
@@ -421,7 +421,7 @@ fn an_error_from_the_route_shows_its_text_and_keeps_the_last_report() {
 #[test]
 fn the_export_of_the_stats_tab_is_the_rows_of_the_report() {
     let out = run(
-        r#"
+        r##"
   var blobs = [];
   globalThis.Blob = function (parts) { this.text = parts.join(""); };
   globalThis.URL = { createObjectURL: function (b) { blobs.push(b.text); return "blob:x"; }, revokeObjectURL: function () {} };
@@ -434,7 +434,7 @@ fn the_export_of_the_stats_tab_is_the_rows_of_the_report() {
   $("export-json").fire("click");
   $("export-csv").fire("click");
   out.blobs = blobs;
-"#,
+"##,
         "the_export_of_the_stats_tab",
     );
     let blobs = out["blobs"].as_array().unwrap();
