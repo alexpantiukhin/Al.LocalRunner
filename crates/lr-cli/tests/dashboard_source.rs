@@ -204,6 +204,7 @@ fn hub(
                         mem_mb: 2048,
                         cpu: 2,
                         load: RunLoad::default(),
+                        fits: None,
                     }],
                     clients: Vec::new(),
                 }),

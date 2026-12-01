@@ -1,7 +1,7 @@
 use lr_abstractions::{JobKey, JobRecord, JobRow, JobSpecRow, SourceKind};
 use lr_broker::load::compute_load;
-use lr_core::{JobId, JobState, Timestamp};
-use lr_proto::{LoadFilter, LoadView};
+use lr_core::{JobId, JobState, Requirements, Timestamp};
+use lr_proto::{FitCount, LoadFilter, LoadView};
 use std::collections::BTreeMap;
 
 const SINCE: u64 = 10_000_000;
@@ -75,7 +75,7 @@ fn caps(list: &[(&str, u64, u32)]) -> BTreeMap<String, (u64, u32)> {
 }
 
 fn load(jobs: &[JobRecord], capacity: &BTreeMap<String, (u64, u32)>) -> LoadView {
-    compute_load(jobs, &filter(), Timestamp(NOW), capacity, false)
+    compute_load(jobs, &filter(), Timestamp(NOW), capacity, false, &mut |_| Vec::new())
 }
 
 #[test]
@@ -209,13 +209,78 @@ fn a_lost_run_of_the_period_is_counted() {
 #[test]
 fn the_default_window_is_a_day_before_now() {
     let now = 200_000_000;
-    let v = compute_load(&[], &LoadFilter::default(), Timestamp(now), &BTreeMap::new(), false);
+    let none = &mut |_: &Requirements| Vec::<String>::new();
+    let v = compute_load(&[], &LoadFilter::default(), Timestamp(now), &BTreeMap::new(), false, none);
     assert_eq!(v.since, Timestamp(now - 86_400_000));
 }
 
 #[test]
 fn the_scan_limit_marks_the_answer_truncated() {
-    let v = compute_load(&[], &filter(), Timestamp(NOW), &BTreeMap::new(), true);
+    let none = &mut |_: &Requirements| Vec::<String>::new();
+    let v = compute_load(&[], &filter(), Timestamp(NOW), &BTreeMap::new(), true, none);
     assert!(v.truncated);
     assert!(!load(&[], &BTreeMap::new()).truncated);
+}
+
+fn with_spec(mut rec: JobRecord, mem: u64) -> JobRecord {
+    rec.spec.resolved_json = format!(
+        r#"{{"requirements":{{"platform":null,"timeout_s":60,"mem_mb":{mem},"cpu":1,"disk_mb":0,
+        "programs":[],"tags":[],"exclusive":[],"services":[],"secrets":[],"cache":[]}}}}"#
+    );
+    rec
+}
+
+fn judged(jobs: &[JobRecord], capacity: &BTreeMap<String, (u64, u32)>) -> (LoadView, Vec<u64>) {
+    let mut asked = Vec::new();
+    let mut judge = |req: &Requirements| {
+        asked.push(req.mem_mb);
+        match req.mem_mb {
+            1 => vec!["r1".to_string()],
+            2 => vec!["r1".to_string(), "r2".to_string()],
+            _ => Vec::new(),
+        }
+    };
+    let v = compute_load(jobs, &filter(), Timestamp(NOW), capacity, false, &mut judge);
+    (v, asked)
+}
+
+fn fits_of(v: &LoadView) -> Vec<(&str, Option<FitCount>)> {
+    v.runners.iter().map(|r| (r.runner.as_str(), r.fits)).collect()
+}
+
+fn count(only_here: u64, any: u64) -> Option<FitCount> {
+    Some(FitCount { only_here, any })
+}
+
+#[test]
+fn a_run_that_fits_one_runner_counts_for_only_here_of_that_runner() {
+    let a = with_spec(run("c", "a", Some("r1"), SINCE, Some(SINCE), Some(SINCE + MIN)), 1);
+    let b = with_spec(run("c", "b", Some("r1"), SINCE, Some(SINCE), Some(SINCE + MIN)), 1);
+    let (v, asked) = judged(&[a, b], &caps(&[("r1", 8192, 4), ("r2", 8192, 4)]));
+    assert_eq!(fits_of(&v), vec![("r1", count(2, 0)), ("r2", count(0, 0))]);
+    assert_eq!(asked, vec![1], "the verdict is computed once per distinct requirements");
+}
+
+#[test]
+fn a_run_that_fits_two_runners_counts_as_any_for_both() {
+    let a = with_spec(run("c", "a", Some("r2"), SINCE, Some(SINCE), Some(SINCE + MIN)), 2);
+    let one = with_spec(run("c", "b", Some("r1"), SINCE, Some(SINCE), Some(SINCE + MIN)), 1);
+    let (v, asked) = judged(&[a, one], &caps(&[("r1", 8192, 4), ("r2", 8192, 4)]));
+    assert_eq!(fits_of(&v), vec![("r1", count(1, 1)), ("r2", count(0, 1))]);
+    assert_eq!(asked, vec![2, 1]);
+}
+
+#[test]
+fn a_run_with_an_unreadable_spec_counts_for_neither() {
+    let mut broken = run("c", "a", Some("r1"), SINCE, Some(SINCE), Some(SINCE + MIN));
+    broken.spec.resolved_json = "{".into();
+    let bare = with_req(run("c", "b", Some("r1"), SINCE, Some(SINCE), Some(SINCE + MIN)), 1, 1, 60);
+    let before = with_spec(
+        run("c", "c", Some("r1"), SINCE - 9 * MIN, Some(SINCE - 5 * MIN), Some(SINCE + MIN)),
+        1,
+    );
+    let (v, asked) = judged(&[broken, bare, before], &caps(&[("r1", 8192, 4)]));
+    assert_eq!(fits_of(&v), vec![("r1", count(0, 0))]);
+    assert!(asked.is_empty(), "{asked:?}");
+    assert_eq!(v.all.runs, 2);
 }

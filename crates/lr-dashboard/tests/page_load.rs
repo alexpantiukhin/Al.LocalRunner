@@ -550,3 +550,64 @@ fn a_late_answer_of_an_older_ask_is_dropped() {
     assert!(!text.contains("older"), "{text}");
     assert_eq!(out["asks"], 2, "{out}");
 }
+
+#[test]
+fn the_why_block_shows_only_here_and_any_and_the_as_of_now_note() {
+    let mut r = report();
+    r["runners"][0]["only_here"] = json!(17);
+    r["runners"][0]["any"] = json!(8);
+    r["runners"][1]["only_here"] = json!(0);
+    r["runners"][1]["any"] = json!(5);
+    let out = run_with(
+        LIVE,
+        &r,
+        r##"
+  var saved = {};
+  localStorage.setItem = function (k, v) { saved[k] = v; };
+  localStorage.getItem = function (k) { return saved[k] == null ? null : saved[k]; };
+  press("g"); press("s"); await tick();
+  out.why = block("why");
+  $("ld-show-why").checked = false; $("ld-show-why").fire("change");
+  out.hidden = block("why");
+  out.stored = JSON.parse(saved["lr.load"]).show.why;
+  location.hash = "#tab=stats"; handlers.hashchange(); await tick();
+  out.restored = { box: $("ld-show-why").checked, why: block("why") };
+"##,
+        "the_why_block_shows_only_here_and_any",
+    );
+    let why = text(&out, "why");
+    for want in [
+        "box-1",
+        "17",
+        "8",
+        "box-2",
+        "fit only this runner",
+        "could go to any runner",
+        "The verdict is computed from the stored requirements of the orders against the \
+         runners as they are now, not as they were then.",
+    ] {
+        assert!(why.contains(want), "{want} in {why}");
+    }
+    assert!(!why.contains("vps-1"), "a runner without the counts is not listed: {why}");
+    assert_eq!(out["hidden"], Value::Null, "{out}");
+    assert_eq!(out["stored"], false, "{out}");
+    assert_eq!(out["restored"], json!({"box": false, "why": null}), "{out}");
+}
+
+#[test]
+fn an_older_broker_without_fits_hides_the_why_block() {
+    let out = run(
+        r##"
+  press("g"); press("s"); await tick();
+  out.why = block("why");
+  out.box = $("ld-show-why").checked;
+  out.text = shown();
+"##,
+        "an_older_broker_without_fits",
+    );
+    assert_eq!(out["why"], Value::Null, "{out}");
+    assert_eq!(out["box"], true, "{out}");
+    let shown = text(&out, "text");
+    assert!(shown.contains("home (2 runners)"), "{shown}");
+    assert!(!shown.to_lowercase().contains("error"), "{shown}");
+}

@@ -171,6 +171,10 @@ pub fn read_replies() -> Vec<ReadReply> {
                 mem_mb: 8192,
                 cpu: 4,
                 load: RunLoad::default(),
+                fits: Some(lr_proto::FitCount {
+                    only_here: 1,
+                    any: 2,
+                }),
             }],
             clients: vec![ClientLoad {
                 client: "c".into(),

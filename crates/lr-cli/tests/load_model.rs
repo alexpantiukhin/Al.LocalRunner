@@ -7,7 +7,7 @@ use lr_cli::load_model::{build_load, load_report};
 use lr_core::{Dist, Endpoint, Timestamp, Zone};
 use lr_proto::{
     BrokerStatus, CliReply, CliRequest, ClientLoad, IpcChannel, IpcOpenReply, LoadFilter,
-    LoadView, ReadReply, ReadRequest, RunLoad, RunnerLoad, PROTOCOL_VERSION,
+    FitCount, LoadView, ReadReply, ReadRequest, RunLoad, RunnerLoad, PROTOCOL_VERSION,
 };
 use std::sync::{Arc, Mutex};
 
@@ -81,6 +81,7 @@ fn runner(name: &str, mem_mb: u64, cpu: u32, load: RunLoad) -> RunnerLoad {
         mem_mb,
         cpu,
         load,
+        fits: None,
     }
 }
 
@@ -212,6 +213,34 @@ fn truncated_is_true_if_any_broker_is() {
     );
     assert!(report.truncated);
     assert_eq!(report.since, Timestamp(1_000));
+}
+
+#[test]
+fn runner_rows_carry_the_fit_counts_and_an_older_broker_leaves_them_out() {
+    let mut fitted = runner("r1", 1000, 2, load(3, 0, 0, &[]));
+    fitted.fits = Some(FitCount {
+        only_here: 2,
+        any: 1,
+    });
+    let a = view(vec![fitted], Vec::new(), load(3, 0, 0, &[]));
+    let b = view(
+        vec![runner("old", 1000, 2, load(1, 0, 0, &[]))],
+        vec![client("c1", "laptop", load(1, 0, 0, &[5]))],
+        load(1, 0, 0, &[5]),
+    );
+    let report = load_report(
+        vec![("a".into(), a), ("b".into(), b)],
+        Vec::new(),
+        Timestamp(11_000),
+    );
+    let rows: Vec<(&str, Option<u64>, Option<u64>)> = report
+        .runners
+        .iter()
+        .map(|r| (r.name.as_str(), r.only_here, r.any))
+        .collect();
+    assert_eq!(rows, vec![("r1", Some(2), Some(1)), ("old", None, None)]);
+    assert!(report.brokers.iter().all(|b| b.only_here.is_none() && b.any.is_none()));
+    assert!(report.clients.iter().all(|c| c.only_here.is_none() && c.any.is_none()));
 }
 
 fn hub_with(views: Vec<(&'static str, ReadReply)>, down: &'static [&'static str]) -> Answer {
