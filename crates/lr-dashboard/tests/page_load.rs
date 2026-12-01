@@ -194,10 +194,15 @@ fn grouping_by_runner_or_client_redraws_without_a_new_ask() {
     assert!(broker.contains("10h0m · 75% of all busy time"), "{broker}");
     let runner = text(&out, "runner");
     assert!(
-        runner.contains("box-1") && runner.contains("vps-1") && !runner.contains("home (2 runners)"),
+        runner.contains("box-1")
+            && runner.contains("vps-1")
+            && !runner.contains("home (2 runners)"),
         "{runner}"
     );
-    assert!(text(&out, "runnerJobs").contains("box-2 · home — 5 jobs"), "{out}");
+    assert!(
+        text(&out, "runnerJobs").contains("box-2 · home — 5 jobs"),
+        "{out}"
+    );
     let client = text(&out, "client");
     assert!(
         client.contains("key-7"),
@@ -232,7 +237,11 @@ fn the_fill_metric_is_available_for_brokers_only_and_a_switch_away_resets_it_to_
     assert_eq!(out["metric"], "busy", "{out}");
     assert_eq!(out["disabled"], true, "{out}");
     assert!(!text(&out, "runner").contains("on average"), "{out}");
-    assert_eq!(out["back"], json!({"metric": "busy", "disabled": false}), "{out}");
+    assert_eq!(
+        out["back"],
+        json!({"metric": "busy", "disabled": false}),
+        "{out}"
+    );
 }
 
 #[test]
@@ -253,7 +262,14 @@ fn wait_is_in_the_hub_block_and_in_no_group_row() {
         "wait_is_in_the_hub_block",
     );
     let hub = text(&out, "hub");
-    for want in ["all orders", "1h10m", "by client: key-7", "20m34s", "by client: alex@laptop", "30s"] {
+    for want in [
+        "all orders",
+        "1h10m",
+        "by client: key-7",
+        "20m34s",
+        "by client: alex@laptop",
+        "30s",
+    ] {
         assert!(hub.contains(want), "{want} in {hub}");
     }
     for g in out["groups"].as_array().unwrap() {
@@ -278,7 +294,10 @@ fn a_broker_without_load_is_named_in_a_note() {
         "a_broker_without_load",
     );
     let shown = text(&out, "text");
-    assert!(shown.contains("No statistics from: ci-box, old."), "{shown}");
+    assert!(
+        shown.contains("No statistics from: ci-box, old."),
+        "{shown}"
+    );
     assert!(!shown.contains("oldest are left out"), "{shown}");
 }
 
@@ -351,9 +370,18 @@ fn the_choice_is_kept_in_the_address_and_restored() {
 "##,
         "the_choice_is_kept_in_the_address",
     );
-    assert_eq!(out["plain"], "#tab=stats", "defaults stay out of the address: {out}");
+    assert_eq!(
+        out["plain"], "#tab=stats",
+        "defaults stay out of the address: {out}"
+    );
     let hash = text(&out, "hash");
-    for want in ["tab=stats", "ld_group=client", "ld_metric=runs", "ld_period=604800", "ld_broker=vps"] {
+    for want in [
+        "tab=stats",
+        "ld_group=client",
+        "ld_metric=runs",
+        "ld_period=604800",
+        "ld_broker=vps",
+    ] {
         assert!(hash.contains(want), "{want} in {hash}");
     }
     assert_eq!(out["stored"]["group"], "client", "{out}");
@@ -395,7 +423,10 @@ fn there_is_no_profile_on_the_tab() {
         "the profile filter does not hide the load: {out}"
     );
     for t in texts {
-        assert!(!t.as_str().unwrap().to_lowercase().contains("profile"), "{t}");
+        assert!(
+            !t.as_str().unwrap().to_lowercase().contains("profile"),
+            "{t}"
+        );
     }
 }
 
@@ -415,7 +446,10 @@ fn an_error_from_the_route_shows_its_text_and_keeps_the_last_report() {
         shown.contains("503 statistics are not served by this source"),
         "{shown}"
     );
-    assert!(shown.contains("home (2 runners)"), "the last report stays: {shown}");
+    assert!(
+        shown.contains("home (2 runners)"),
+        "the last report stays: {shown}"
+    );
 }
 
 #[test]
@@ -588,7 +622,10 @@ fn the_why_block_shows_only_here_and_any_and_the_as_of_now_note() {
     ] {
         assert!(why.contains(want), "{want} in {why}");
     }
-    assert!(!why.contains("vps-1"), "a runner without the counts is not listed: {why}");
+    assert!(
+        !why.contains("vps-1"),
+        "a runner without the counts is not listed: {why}"
+    );
     assert_eq!(out["hidden"], Value::Null, "{out}");
     assert_eq!(out["stored"], false, "{out}");
     assert_eq!(out["restored"], json!({"box": false, "why": null}), "{out}");

@@ -4,9 +4,7 @@ use crate::commands::view::{known_brokers, read};
 use crate::ipc_client::IpcClient;
 use lr_abstractions::LoadQuery;
 use lr_core::{Dist, Timestamp};
-use lr_proto::{
-    GroupReport, LoadFilter, LoadReport, LoadView, ReadReply, ReadRequest, RunLoad,
-};
+use lr_proto::{GroupReport, LoadFilter, LoadReport, LoadView, ReadReply, ReadRequest, RunLoad};
 use std::collections::BTreeMap;
 
 #[derive(Default)]
@@ -124,7 +122,11 @@ pub fn load_report(
         brokers.push(group.report(name, None, false));
         for c in &view.clients {
             let entry = clients.entry(c.client.clone()).or_insert_with(|| {
-                let shown = if c.label.is_empty() { &c.client } else { &c.label };
+                let shown = if c.label.is_empty() {
+                    &c.client
+                } else {
+                    &c.label
+                };
                 (shown.clone(), Acc::default())
             });
             entry.1.add_load(&c.load);

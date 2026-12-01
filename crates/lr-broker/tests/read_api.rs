@@ -417,7 +417,11 @@ async fn load_is_answered_with_the_clock_of_the_broker() {
         only_here: 1,
         any: 0,
     };
-    assert_eq!(v.runners[0].fits, Some(alone), "the one runner is the only one that fits");
+    assert_eq!(
+        v.runners[0].fits,
+        Some(alone),
+        "the one runner is the only one that fits"
+    );
 }
 
 #[tokio::test]

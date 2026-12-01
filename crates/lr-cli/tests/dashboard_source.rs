@@ -831,7 +831,9 @@ async fn hub_source_load_returns_a_report_with_each_broker_in_a_group() {
         period_s: 3600,
         ..lr_abstractions::LoadQuery::default()
     };
-    let report = lr_cli::load_model::build_load(&client, &query).await.unwrap();
+    let report = lr_cli::load_model::build_load(&client, &query)
+        .await
+        .unwrap();
     let json = serde_json::to_value(&report).unwrap();
     let names: Vec<&str> = json["brokers"]
         .as_array()

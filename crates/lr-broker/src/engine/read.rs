@@ -183,7 +183,8 @@ impl Engine {
                 false => not_found_text(format!("followed log {req}")),
             },
             ReadRequest::Load(f) => {
-                self.load(&viewer, &super::fits::client_view(client), f).await
+                self.load(&viewer, &super::fits::client_view(client), f)
+                    .await
             }
             ReadRequest::Unknown => ReadReply::Unknown,
         };

@@ -6,8 +6,8 @@ use lr_cli::ipc_client::IpcClient;
 use lr_cli::load_model::{build_load, load_report};
 use lr_core::{Dist, Endpoint, Timestamp, Zone};
 use lr_proto::{
-    BrokerStatus, CliReply, CliRequest, ClientLoad, IpcChannel, IpcOpenReply, LoadFilter,
-    FitCount, LoadView, ReadReply, ReadRequest, RunLoad, RunnerLoad, PROTOCOL_VERSION,
+    BrokerStatus, CliReply, CliRequest, ClientLoad, FitCount, IpcChannel, IpcOpenReply, LoadFilter,
+    LoadView, ReadReply, ReadRequest, RunLoad, RunnerLoad, PROTOCOL_VERSION,
 };
 use std::sync::{Arc, Mutex};
 
@@ -239,8 +239,14 @@ fn runner_rows_carry_the_fit_counts_and_an_older_broker_leaves_them_out() {
         .map(|r| (r.name.as_str(), r.only_here, r.any))
         .collect();
     assert_eq!(rows, vec![("r1", Some(2), Some(1)), ("old", None, None)]);
-    assert!(report.brokers.iter().all(|b| b.only_here.is_none() && b.any.is_none()));
-    assert!(report.clients.iter().all(|c| c.only_here.is_none() && c.any.is_none()));
+    assert!(report
+        .brokers
+        .iter()
+        .all(|b| b.only_here.is_none() && b.any.is_none()));
+    assert!(report
+        .clients
+        .iter()
+        .all(|c| c.only_here.is_none() && c.any.is_none()));
 }
 
 fn hub_with(views: Vec<(&'static str, ReadReply)>, down: &'static [&'static str]) -> Answer {
@@ -301,7 +307,10 @@ async fn an_older_broker_goes_to_without_load_and_the_rest_still_show() {
     ];
     let (client, _seen) = fake_hub(hub_with(answers, &[])).await;
     let report = build_load(&client, &query(3600)).await.expect("a report");
-    assert_eq!(report.without_load, vec!["old".to_string(), "failing".into()]);
+    assert_eq!(
+        report.without_load,
+        vec!["old".to_string(), "failing".into()]
+    );
     assert_eq!(report.brokers.len(), 1);
     assert_eq!(report.brokers[0].name, "new");
 }

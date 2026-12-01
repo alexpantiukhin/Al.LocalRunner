@@ -15,7 +15,14 @@ fn filter() -> LoadFilter {
     }
 }
 
-fn run(client: &str, job: &str, runner: Option<&str>, queued: u64, start: Option<u64>, end: Option<u64>) -> JobRecord {
+fn run(
+    client: &str,
+    job: &str,
+    runner: Option<&str>,
+    queued: u64,
+    start: Option<u64>,
+    end: Option<u64>,
+) -> JobRecord {
     JobRecord {
         job: JobRow {
             key: JobKey {
@@ -75,14 +82,42 @@ fn caps(list: &[(&str, u64, u32)]) -> BTreeMap<String, (u64, u32)> {
 }
 
 fn load(jobs: &[JobRecord], capacity: &BTreeMap<String, (u64, u32)>) -> LoadView {
-    compute_load(jobs, &filter(), Timestamp(NOW), capacity, false, &mut |_| Vec::new())
+    compute_load(
+        jobs,
+        &filter(),
+        Timestamp(NOW),
+        capacity,
+        false,
+        &mut |_| Vec::new(),
+    )
 }
 
 #[test]
 fn busy_time_is_the_overlap_of_a_run_with_the_period() {
-    let before = run("c", "a", Some("r1"), SINCE - 40 * MIN, Some(SINCE - 30 * MIN), Some(SINCE + 10 * MIN));
-    let inside = run("c", "b", Some("r1"), SINCE + 20 * MIN, Some(SINCE + 30 * MIN), Some(SINCE + 50 * MIN));
-    let going = run("c", "c", Some("r1"), NOW - 10 * MIN, Some(NOW - 5 * MIN), None);
+    let before = run(
+        "c",
+        "a",
+        Some("r1"),
+        SINCE - 40 * MIN,
+        Some(SINCE - 30 * MIN),
+        Some(SINCE + 10 * MIN),
+    );
+    let inside = run(
+        "c",
+        "b",
+        Some("r1"),
+        SINCE + 20 * MIN,
+        Some(SINCE + 30 * MIN),
+        Some(SINCE + 50 * MIN),
+    );
+    let going = run(
+        "c",
+        "c",
+        Some("r1"),
+        NOW - 10 * MIN,
+        Some(NOW - 5 * MIN),
+        None,
+    );
     let v = load(&[before, inside, going], &BTreeMap::new());
     assert_eq!(v.since, Timestamp(SINCE));
     assert_eq!(v.now, Timestamp(NOW));
@@ -94,7 +129,14 @@ fn busy_time_is_the_overlap_of_a_run_with_the_period() {
 
 #[test]
 fn a_run_that_started_before_the_period_alone_has_no_runs_but_has_busy_time() {
-    let before = run("c", "a", Some("r1"), SINCE - 40 * MIN, Some(SINCE - 30 * MIN), Some(SINCE + 10 * MIN));
+    let before = run(
+        "c",
+        "a",
+        Some("r1"),
+        SINCE - 40 * MIN,
+        Some(SINCE - 30 * MIN),
+        Some(SINCE + 10 * MIN),
+    );
     let v = load(&[before], &BTreeMap::new());
     assert_eq!(v.all.runs, 0);
     assert_eq!(v.all.busy_ms, 10 * MIN);
@@ -114,7 +156,14 @@ fn a_run_that_never_started_counts_nowhere() {
 
 #[test]
 fn wait_is_in_all_and_in_the_client_row_and_never_in_a_runner_row() {
-    let a = run("c", "a", Some("r1"), SINCE + MIN, Some(SINCE + 4 * MIN), Some(SINCE + 9 * MIN));
+    let a = run(
+        "c",
+        "a",
+        Some("r1"),
+        SINCE + MIN,
+        Some(SINCE + 4 * MIN),
+        Some(SINCE + 9 * MIN),
+    );
     let v = load(&[a], &caps(&[("r1", 8192, 4)]));
     assert_eq!(v.all.wait_ms.summary().unwrap().max, 3 * MIN);
     assert_eq!(v.clients[0].load.wait_ms.summary().unwrap().max, 3 * MIN);
@@ -126,12 +175,26 @@ fn wait_is_in_all_and_in_the_client_row_and_never_in_a_runner_row() {
 #[test]
 fn requested_resources_come_from_the_stored_requirements_and_an_unreadable_spec_is_skipped() {
     let good = with_req(
-        run("c", "a", Some("r1"), SINCE, Some(SINCE + MIN), Some(SINCE + 2 * MIN)),
+        run(
+            "c",
+            "a",
+            Some("r1"),
+            SINCE,
+            Some(SINCE + MIN),
+            Some(SINCE + 2 * MIN),
+        ),
         2048,
         3,
         600,
     );
-    let mut broken = run("c", "b", Some("r1"), SINCE, Some(SINCE + MIN), Some(SINCE + 2 * MIN));
+    let mut broken = run(
+        "c",
+        "b",
+        Some("r1"),
+        SINCE,
+        Some(SINCE + MIN),
+        Some(SINCE + 2 * MIN),
+    );
     broken.spec.resolved_json = "{".into();
     let v = load(&[good, broken], &BTreeMap::new());
     assert_eq!(v.all.runs, 2);
@@ -145,7 +208,14 @@ fn requested_resources_come_from_the_stored_requirements_and_an_unreadable_spec_
 #[test]
 fn mem_and_cpu_time_are_the_request_times_the_overlap() {
     let a = with_req(
-        run("c", "a", Some("r1"), SINCE - MIN, Some(SINCE - 5 * MIN), Some(SINCE + 5 * MIN)),
+        run(
+            "c",
+            "a",
+            Some("r1"),
+            SINCE - MIN,
+            Some(SINCE - 5 * MIN),
+            Some(SINCE + 5 * MIN),
+        ),
         1000,
         2,
         60,
@@ -159,9 +229,19 @@ fn mem_and_cpu_time_are_the_request_times_the_overlap() {
 
 #[test]
 fn peak_against_request_is_a_percent_of_the_request() {
-    let mut a = with_req(run("c", "a", Some("r1"), SINCE, Some(SINCE), Some(SINCE + MIN)), 2000, 1, 60);
+    let mut a = with_req(
+        run("c", "a", Some("r1"), SINCE, Some(SINCE), Some(SINCE + MIN)),
+        2000,
+        1,
+        60,
+    );
     a.job.peak_mem_mb = Some(500);
-    let mut zero = with_req(run("c", "b", Some("r1"), SINCE, Some(SINCE), Some(SINCE + MIN)), 0, 1, 60);
+    let mut zero = with_req(
+        run("c", "b", Some("r1"), SINCE, Some(SINCE), Some(SINCE + MIN)),
+        0,
+        1,
+        60,
+    );
     zero.job.peak_mem_mb = Some(500);
     let mut unknown = run("c", "c", Some("r1"), SINCE, Some(SINCE), Some(SINCE + MIN));
     unknown.job.peak_mem_mb = Some(700);
@@ -173,7 +253,14 @@ fn peak_against_request_is_a_percent_of_the_request() {
 
 #[test]
 fn a_runner_without_runs_is_listed_and_a_removed_runner_has_zero_capacity() {
-    let a = run("c", "a", Some("gone"), SINCE, Some(SINCE), Some(SINCE + MIN));
+    let a = run(
+        "c",
+        "a",
+        Some("gone"),
+        SINCE,
+        Some(SINCE),
+        Some(SINCE + MIN),
+    );
     let v = load(&[a], &caps(&[("idle", 4096, 2)]));
     let names: Vec<(&str, u64, u32, u64)> = v
         .runners
@@ -246,7 +333,10 @@ fn judged(jobs: &[JobRecord], capacity: &BTreeMap<String, (u64, u32)>) -> (LoadV
 }
 
 fn fits_of(v: &LoadView) -> Vec<(&str, Option<FitCount>)> {
-    v.runners.iter().map(|r| (r.runner.as_str(), r.fits)).collect()
+    v.runners
+        .iter()
+        .map(|r| (r.runner.as_str(), r.fits))
+        .collect()
 }
 
 fn count(only_here: u64, any: u64) -> Option<FitCount> {
@@ -255,17 +345,33 @@ fn count(only_here: u64, any: u64) -> Option<FitCount> {
 
 #[test]
 fn a_run_that_fits_one_runner_counts_for_only_here_of_that_runner() {
-    let a = with_spec(run("c", "a", Some("r1"), SINCE, Some(SINCE), Some(SINCE + MIN)), 1);
-    let b = with_spec(run("c", "b", Some("r1"), SINCE, Some(SINCE), Some(SINCE + MIN)), 1);
+    let a = with_spec(
+        run("c", "a", Some("r1"), SINCE, Some(SINCE), Some(SINCE + MIN)),
+        1,
+    );
+    let b = with_spec(
+        run("c", "b", Some("r1"), SINCE, Some(SINCE), Some(SINCE + MIN)),
+        1,
+    );
     let (v, asked) = judged(&[a, b], &caps(&[("r1", 8192, 4), ("r2", 8192, 4)]));
     assert_eq!(fits_of(&v), vec![("r1", count(2, 0)), ("r2", count(0, 0))]);
-    assert_eq!(asked, vec![1], "the verdict is computed once per distinct requirements");
+    assert_eq!(
+        asked,
+        vec![1],
+        "the verdict is computed once per distinct requirements"
+    );
 }
 
 #[test]
 fn a_run_that_fits_two_runners_counts_as_any_for_both() {
-    let a = with_spec(run("c", "a", Some("r2"), SINCE, Some(SINCE), Some(SINCE + MIN)), 2);
-    let one = with_spec(run("c", "b", Some("r1"), SINCE, Some(SINCE), Some(SINCE + MIN)), 1);
+    let a = with_spec(
+        run("c", "a", Some("r2"), SINCE, Some(SINCE), Some(SINCE + MIN)),
+        2,
+    );
+    let one = with_spec(
+        run("c", "b", Some("r1"), SINCE, Some(SINCE), Some(SINCE + MIN)),
+        1,
+    );
     let (v, asked) = judged(&[a, one], &caps(&[("r1", 8192, 4), ("r2", 8192, 4)]));
     assert_eq!(fits_of(&v), vec![("r1", count(1, 1)), ("r2", count(0, 1))]);
     assert_eq!(asked, vec![2, 1]);
@@ -275,9 +381,21 @@ fn a_run_that_fits_two_runners_counts_as_any_for_both() {
 fn a_run_with_an_unreadable_spec_counts_for_neither() {
     let mut broken = run("c", "a", Some("r1"), SINCE, Some(SINCE), Some(SINCE + MIN));
     broken.spec.resolved_json = "{".into();
-    let bare = with_req(run("c", "b", Some("r1"), SINCE, Some(SINCE), Some(SINCE + MIN)), 1, 1, 60);
+    let bare = with_req(
+        run("c", "b", Some("r1"), SINCE, Some(SINCE), Some(SINCE + MIN)),
+        1,
+        1,
+        60,
+    );
     let before = with_spec(
-        run("c", "c", Some("r1"), SINCE - 9 * MIN, Some(SINCE - 5 * MIN), Some(SINCE + MIN)),
+        run(
+            "c",
+            "c",
+            Some("r1"),
+            SINCE - 9 * MIN,
+            Some(SINCE - 5 * MIN),
+            Some(SINCE + MIN),
+        ),
         1,
     );
     let (v, asked) = judged(&[broken, bare, before], &caps(&[("r1", 8192, 4)]));
