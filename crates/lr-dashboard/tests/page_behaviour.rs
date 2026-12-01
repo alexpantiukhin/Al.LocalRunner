@@ -1655,7 +1655,7 @@ fn the_runner_card_links_its_jobs_and_the_holder_of_a_tag() {
     );
     assert_eq!(
         out["labels"],
-        serde_json::json!(["name", "machine", "tag held", "job"]),
+        serde_json::json!(["name", "machine", "zone", "tag held", "job"]),
         "{out}"
     );
     assert_eq!(
