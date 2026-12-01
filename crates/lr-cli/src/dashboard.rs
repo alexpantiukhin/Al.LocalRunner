@@ -164,21 +164,68 @@ pub async fn log_copy(
     Ok(masked_tail(&bytes, redactor))
 }
 
-/// The verdict of every runner on `job` from the first reachable broker that has the job;
-/// `None` when that broker gives none (an older broker, or this hub may not see the fields of
-/// the order).
-pub async fn fits_of(client: &IpcClient, job: &JobId) -> Result<Option<Vec<RunnerFit>>, DataError> {
+/// The verdict of one runner on a job, with the broker that judged it.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct FitRow {
+    /// The broker whose runner this is.
+    pub broker: String,
+    /// The verdict.
+    #[serde(flatten)]
+    pub fit: RunnerFit,
+}
+
+fn rows_of(broker: &str, fits: Vec<RunnerFit>) -> Vec<FitRow> {
+    fits.into_iter()
+        .map(|fit| FitRow {
+            broker: broker.to_string(),
+            fit,
+        })
+        .collect()
+}
+
+/// The verdict of every runner of every reachable broker, in every zone, on `job`: the first
+/// reachable broker that has the job gives its requirements, and every reachable broker judges
+/// its own runners by them. When the requirements are not given (an older broker, or this hub
+/// may not see the fields of the order) or no broker answers the judgement, the verdict is the
+/// one the broker that has the job gives, `None` when it gives none.
+pub async fn fits_of(client: &IpcClient, job: &JobId) -> Result<Option<Vec<FitRow>>, DataError> {
     let brokers = known_brokers(client).await.map_err(unavailable)?;
-    for b in brokers.iter().filter(|b| b.available) {
+    let reachable: Vec<&lr_proto::BrokerStatus> = brokers.iter().filter(|b| b.available).collect();
+    let mut holder = None;
+    for b in &reachable {
         let req = ReadRequest::Explain {
             job: job.clone(),
             client: None,
         };
         if let Ok(ReadReply::Explain { fits, .. }) = read(client, &b.name, req).await {
-            return Ok(fits);
+            holder = Some((b.name.clone(), fits));
+            break;
         }
     }
-    Err(DataError::NotFound)
+    let Some((holder, own)) = holder else {
+        return Err(DataError::NotFound);
+    };
+    let shown = ReadRequest::HistoryShow {
+        job: job.clone(),
+        client: None,
+    };
+    if let Ok(ReadReply::Job(detail)) = read(client, &holder, shown).await {
+        if let Some(needs) = detail.needs {
+            let mut rows = Vec::new();
+            for b in &reachable {
+                let req = ReadRequest::Fits {
+                    needs: needs.clone(),
+                };
+                if let Ok(ReadReply::Fits { fits }) = read(client, &b.name, req).await {
+                    rows.extend(rows_of(&b.name, fits));
+                }
+            }
+            if !rows.is_empty() {
+                return Ok(Some(rows));
+            }
+        }
+    }
+    Ok(own.map(|fits| rows_of(&holder, fits)))
 }
 
 fn clean_absolute(path: &std::path::Path) -> bool {
@@ -195,7 +242,7 @@ fn clean_absolute(path: &std::path::Path) -> bool {
 impl DataSource for HubSource {
     type Snapshot = DashboardSnapshot;
     type Event = DashboardEvent;
-    type Verdict = RunnerFit;
+    type Verdict = FitRow;
 
     async fn snapshot(&self) -> Result<DashboardSnapshot, DataError> {
         self.snapshot_page(HistoryWindow::default()).await
@@ -225,7 +272,7 @@ impl DataSource for HubSource {
         copy
     }
 
-    async fn explain(&self, job: &JobId) -> Result<Option<Vec<RunnerFit>>, DataError> {
+    async fn explain(&self, job: &JobId) -> Result<Option<Vec<FitRow>>, DataError> {
         let client = hub(&self.layout).await.map_err(unavailable)?;
         let fits = fits_of(&client, job).await;
         client.close().await;

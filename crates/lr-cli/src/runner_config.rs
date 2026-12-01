@@ -149,6 +149,12 @@ impl RunnerConfig {
                     .into(),
             ));
         }
+        if settings.max_job_timeout_s.is_none() {
+            return Err(SettingsError(
+                "runner.toml has no [limits] max_job_timeout_s: a runner states the longest job it takes, in seconds; set [limits] max_job_timeout_s (for example 3600)"
+                    .into(),
+            ));
+        }
         settings.mem_mb = mem_mb;
         settings.cpu = u32::try_from(cpu).unwrap_or(u32::MAX);
         let secrets = extra

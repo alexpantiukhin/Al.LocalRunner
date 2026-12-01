@@ -13,7 +13,7 @@ fn layout(dir: &TempDir, secret_toml: &str) -> lr_cli::paths::Layout {
     let layout = with_runner(dir);
     std::fs::write(
         layout.runner_dir("r1").join("runner.toml"),
-        format!("mem_mb = 1024\n[env]\npath = \"/bin\"\n{secret_toml}"),
+        format!("mem_mb = 1024\n[env]\npath = \"/bin\"\n\n[limits]\nmax_job_timeout_s = 3600\n{secret_toml}"),
     )
     .unwrap();
     layout

@@ -157,7 +157,7 @@ fn validate_hub_and_logging_reject_garbage() {
     assert!(validate(&Target::Logging, "no_such_key = 1\n", &layout).is_err());
 }
 
-const RUNNER: &str = "[env]\npath = \"/usr/bin\"\n";
+const RUNNER: &str = "[env]\npath = \"/usr/bin\"\n\n[limits]\nmax_job_timeout_s = 3600\n";
 
 #[test]
 fn validate_runner_refuses_a_new_unknown_key() {

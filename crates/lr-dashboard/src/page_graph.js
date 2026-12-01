@@ -81,6 +81,7 @@ function graphMachine(name, entry, jobs, showAll) {
     pool: graphPool(group && group.pool),
     queue: jobs.filter(function (j) { return j.list === "queued" && j.broker === name; }).length,
     outbox: status && typeof status.outbox === "number" ? status.outbox : null,
+    version: status && status.version ? status.version : null,
     diskFreeMb: null,
     os: null,
     containerOs: null,

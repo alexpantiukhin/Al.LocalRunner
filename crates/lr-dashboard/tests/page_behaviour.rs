@@ -1271,6 +1271,7 @@ fn cards_snapshot() -> String {
             {"label": "name", "value": "box-1", "tone": "plain"},
             {"label": "jobs", "value": "the row of the model", "tone": "plain"},
             {"label": "machine", "value": "home-pc", "tone": "plain"},
+            {"label": "zone", "value": "local", "tone": "plain"},
             {"label": "tag held", "value": "gradle by j-run (exclusive)", "tone": "plain"}
         ]}
     ]);
@@ -1281,8 +1282,8 @@ const NAV: &str = r##"
   var find = function (root, pred, out) { out = out || []; if (pred(root)) out.push(root); (root.children || []).forEach(function (c) { find(c, pred, out); }); return out; };
   var lnk = function (root, text) { return find(root, function (n) { return n.className === "lnk" && n.textContent === text; })[0]; };
   routes["/api/explain/"] = { body: { fits: [
-    { runner: "box-1", fits: true, state: "online" },
-    { runner: "mac-1", fits: false, reasons: ["android-emulator not found", "needs a timeout of 1800 s, the runner ceiling is 900 s"], state: "offline" }
+    { broker: "home", runner: "box-1", fits: true, state: "online" },
+    { broker: "vps", runner: "mac-1", fits: false, reasons: ["android-emulator not found", "needs a timeout of 1800 s, the runner ceiling is 900 s"], state: "offline" }
   ] } };
   var explains = function () { return fetches.filter(function (u) { return u.indexOf("/api/explain/") === 0; }); };
   var tabOf = function () { return ["details", "runners", "log"].filter(function (t) { return !$("card-" + t).hidden; }).join(); };
@@ -1293,8 +1294,8 @@ const NAV: &str = r##"
   };
   var verdicts = function () {
     return find($("card-runners"), function (n) { return n.tagName === "TR" && n.attrs["data-runner"]; }).map(function (tr) {
-      return [tr.children[0].children[0].textContent, tr.children[0].children[2].textContent, tr.children[1].textContent, tr.children[1].className,
-        tr.children[2].children.map(function (d) { return d.textContent; })];
+      return [tr.children[0].children[0].textContent, tr.children[0].children[2].textContent, tr.children[1].textContent, tr.children[2].textContent, tr.children[2].className,
+        tr.children[3].children.map(function (d) { return d.textContent; })];
     });
   };
   var graphRow = function (name) { return find($("tab-nodes"), function (n) { return n.attrs && n.attrs["data-runner"] === name; })[0]; };
@@ -1337,14 +1338,18 @@ fn the_runners_tab_lists_fits_and_does_not_fit_with_reasons_and_states() {
         "{out}"
     );
     assert_eq!(out["after"]["tab"], "runners", "{out}");
-    assert_eq!(out["note"], "The runners as they are now.", "{out}");
+    assert_eq!(
+        out["note"], "The runners of every broker, as they are now.",
+        "{out}"
+    );
     assert_eq!(
         out["rows"],
         serde_json::json!([
-            ["box-1", "online", "fits", "state-passed", []],
+            ["box-1", "online", "local", "fits", "state-passed", []],
             [
                 "mac-1",
                 "offline",
+                "",
                 "does not fit",
                 "state-failed",
                 [
@@ -1428,12 +1433,16 @@ fn opening_the_tab_asks_for_one_job_only() {
 }
 
 #[test]
-fn an_older_broker_with_no_fits_hides_the_tab() {
+fn an_older_broker_with_no_fits_keeps_the_tab_and_says_why() {
+    let mut v: Value = serde_json::from_str(&cards_snapshot()).unwrap();
+    v["brokers"][0]["version"] = "0.16.0".into();
     let scenario = r#"
   $("queue-body").children[0].fire("click"); await tick();
   $("card-tab-runners").fire("click"); await tick();
   out.hidden = $("card-tab-runners").hidden;
   out.view = view();
+  out.text = $("card-runners").text();
+  out.rows = verdicts().length;
 "#;
     for (answer, test) in [
         (
@@ -1449,9 +1458,20 @@ fn an_older_broker_with_no_fits_hides_the_tab() {
             "not_found",
         ),
     ] {
-        let out = nav(&format!("{answer}\n{scenario}"), test);
-        assert_eq!(out["hidden"], true, "{test}: {out}");
-        assert_eq!(out["view"]["tab"], "details", "{test}: {out}");
+        let out = run_snapshot(
+            "{ live: true, logs: {} }",
+            &v.to_string(),
+            &format!("{NAV}\n  sources[0].onopen(); await tick();\n{answer}\n{scenario}"),
+            test,
+        );
+        assert_eq!(out["hidden"], false, "{test}: {out}");
+        assert_eq!(out["view"]["tab"], "runners", "{test}: {out}");
+        assert_eq!(out["rows"], 0, "{test}: {out}");
+        assert_eq!(
+            out["text"],
+            "The broker home (version 0.16.0) gives no runner verdicts for this job: it may be older than this hub; upgrade it with `localrunner upgrade`.",
+            "{test}: {out}"
+        );
     }
     let saved = run_snapshot(
         "{ live: false, logs: {}, with_logs: false }",
@@ -1535,7 +1555,7 @@ fn close_clears_the_history() {
   toNodes();
   graphRow("box-1").fire("click");
   out.after = view();
-  lnk($("node-card-fields"), "j-done-6").fire("click"); await tick();
+  lnk($("node-card-fields"), "j-run").fire("click"); await tick();
   out.job = view();
   $("card-back").fire("click");
   out.home = view();
@@ -1618,13 +1638,14 @@ fn the_runner_card_links_its_jobs_and_the_holder_of_a_tag() {
   out.labels = cells.filter(function (c) { return c.tagName === "DT"; }).map(function (c) { return c.textContent; });
   var jobs = cells.filter(function (c) { return c.className === "jobs"; })[0];
   out.jobs = jobs.children.map(function (d) { return d.text(); });
-  out.held = cells[cells.length - 1].text();
-  out.heldLink = lnk(cells[cells.length - 1], "j-run") != null;
+  var heldCell = cells[cells.map(function (c) { return c.textContent; }).indexOf("tag held") + 1];
+  out.held = heldCell.text();
+  out.heldLink = lnk(heldCell, "j-run") != null;
   out.model = $("node-card-fields").text().indexOf("the row of the model") >= 0;
-  lnk(jobs, "j-done-6").fire("click"); await tick();
+  lnk(jobs, "j-run").fire("click"); await tick();
   out.job = view();
   $("card-back").fire("click");
-  lnk($("node-card-fields"), "j-run").fire("click"); await tick();
+  lnk(heldCell, "j-run").fire("click"); await tick();
   out.holder = view();
   toNodes();
   find($("tab-nodes"), function (n) { return n.attrs && n.attrs["data-node"] === "home"; })[0].fire("click");
@@ -1637,25 +1658,18 @@ fn the_runner_card_links_its_jobs_and_the_holder_of_a_tag() {
     );
     assert_eq!(
         out["labels"],
-        serde_json::json!(["name", "jobs", "machine", "tag held"]),
+        serde_json::json!(["name", "machine", "zone", "tag held", "job"]),
         "{out}"
     );
     assert_eq!(
         out["jobs"],
-        serde_json::json!([
-            "j-run running (unit)",
-            "j-done-6 passed (unit)",
-            "j-done-5 passed (unit)",
-            "j-done-4 passed (unit)",
-            "j-done-3 passed (unit)",
-            "j-done-2 passed (unit)"
-        ]),
-        "running first, then the last five finished: {out}"
+        serde_json::json!(["j-run running (unit)"]),
+        "only the active job, and it is the last field: {out}"
     );
     assert_eq!(out["model"], false, "{out}");
     assert_eq!(out["held"], "gradle by j-run (exclusive)", "{out}");
     assert_eq!(out["heldLink"], true, "{out}");
-    assert_eq!(out["job"]["title"], "j-done-6 · passed", "{out}");
+    assert_eq!(out["job"]["title"], "j-run · running", "{out}");
     assert_eq!(out["job"]["back"], "← Back to runner box-1", "{out}");
     assert_eq!(out["holder"]["title"], "j-run · running", "{out}");
     assert_eq!(out["holder"]["back"], "← Back to runner box-1", "{out}");
@@ -1698,4 +1712,70 @@ fn a_runner_of_the_graph_opens_its_card_from_the_keyboard() {
         assert_eq!(out[key]["view"]["runner"], true, "{out}");
         assert_eq!(out[key]["view"]["back"], Value::Null, "{out}");
     }
+}
+
+#[test]
+fn the_selection_of_a_row_follows_the_job_that_was_clicked() {
+    let mut without: Value = serde_json::from_str(&cards_snapshot()).unwrap();
+    without["jobs"].as_array_mut().unwrap().remove(0);
+    let scenario = format!(
+        r#"
+  var marks = function () {{ return $("queue-body").children.map(function (tr) {{ return tr.classList.contains("sel"); }}); }};
+  var first = $("queue-body").children[0], second = $("queue-body").children[1];
+  out.start = marks();
+  first.fire("click"); await tick();
+  out.first = marks();
+  second.fire("click"); await tick();
+  out.second = marks();
+  nextData = {without}; sources[0].onopen(); await tick();
+  out.shifted = {{ marks: marks(), title: $("card-title").textContent }};
+"#
+    );
+    let out = nav(&scenario, "the_selection_follows_the_job");
+    assert_eq!(out["start"][0], false, "{out}");
+    assert_eq!(out["first"][0], true, "{out}");
+    assert_eq!(out["first"][1], false, "{out}");
+    assert_eq!(
+        out["second"][0], false,
+        "the old row is not left marked: {out}"
+    );
+    assert_eq!(out["second"][1], true, "{out}");
+    assert_eq!(
+        out["shifted"]["marks"][0], true,
+        "the mark moved with the job: {out}"
+    );
+    assert_eq!(out["shifted"]["title"], "j-queued · queued", "{out}");
+}
+
+#[test]
+fn the_graph_shows_the_version_of_a_broker_and_of_its_runners() {
+    let mut v: Value = serde_json::from_str(&nodes_snapshot()).unwrap();
+    v["brokers"][0]["version"] = "0.18.0".into();
+    v["runners"][0]["runners"][0]["caps"]["os"] = "Windows 11".into();
+    v["runners"][0]["runners"][0]["caps"]["version"] = "0.17.0".into();
+    let scenario = format!(
+        r##"{WALK}
+  location.hash = "#tab=nodes";
+  handlers.hashchange();
+  var texts = function (cls) {{ return find($("tab-nodes"), function (n) {{ return n.className === cls; }}).map(function (n) {{ return n.textContent; }}); }};
+  out.lines = texts("node-line");
+  out.caps = texts("rn-cap");
+  find($("tab-nodes"), function (n) {{ return n.attrs && n.attrs["data-node"] === "home"; }})[0].fire("click");
+  out.card = $("node-card-fields").text();
+"##
+    );
+    let out = run_snapshot(
+        "{ live: true, logs: {} }",
+        &v.to_string(),
+        &scenario,
+        "the_graph_shows_the_version",
+    );
+    let lines = out["lines"].to_string();
+    assert!(lines.contains("Windows 11 · localrunner 0.18.0"), "{out}");
+    let caps = out["caps"].to_string();
+    assert!(caps.contains("· 0.17.0"), "{out}");
+    assert!(
+        out["card"].as_str().unwrap().contains("Version0.18.0"),
+        "{out}"
+    );
 }

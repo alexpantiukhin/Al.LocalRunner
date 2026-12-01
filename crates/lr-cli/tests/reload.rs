@@ -60,7 +60,7 @@ fn diff_names_the_settings_that_need_a_restart() {
         mem_mb: 4096,
         cpu: 4,
     };
-    let text = "allow_elevated = true\n[env]\npath = \"x\"\n";
+    let text = "allow_elevated = true\n[env]\npath = \"x\"\n\n[limits]\nmax_job_timeout_s = 3600\n";
     let parse = |name: &str, text: &str| {
         RunnerConfig::parse(text, Some(name), name, "/state".into(), host).unwrap()
     };

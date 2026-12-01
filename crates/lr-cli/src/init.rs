@@ -159,8 +159,8 @@ pub fn runner_template_for(path: Option<&str>, home: Option<&str>, windows: bool
          # [programs]                     # looked up in [env] path\n\
          # git = {{}}\n\
          \n\
-         # [limits]\n\
-         # max_job_timeout_s = 3600\n\
+         [limits]                       # required: the longest job this runner takes\n\
+         max_job_timeout_s = 3600\n\
          \n\
          {section}"
     )

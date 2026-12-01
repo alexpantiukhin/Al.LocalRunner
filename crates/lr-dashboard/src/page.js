@@ -90,9 +90,22 @@
     return sorted(rows);
   }
 
+  function rowKey(r) { return r.broker + "/" + r.job; }
+  function setSel(i) {
+    S.sel = i;
+    S.selKey = i >= 0 && S.rows && S.rows[i] ? rowKey(S.rows[i]) : null;
+  }
+  function markSel(body) {
+    Array.prototype.forEach.call(body.children, function (tr, i) { tr.classList.toggle("sel", i === S.sel); });
+  }
   function renderTable(body, cols) {
     var rows = visible();
     S.rows = rows;
+    if (S.selKey != null) {
+      S.sel = -1;
+      rows.forEach(function (r, i) { if (S.sel < 0 && rowKey(r) === S.selKey) S.sel = i; });
+      if (S.sel < 0) S.selKey = null;
+    }
     S.waitCells = [];
     body.replaceChildren.apply(body, rows.map(function (r, i) {
       var tr = el("tr", { "data-job": r.job, tabindex: "-1" }, cols.map(function (c) {
@@ -108,7 +121,7 @@
       if (S.as && r.client_label === S.as) tr.classList.add("pinned");
       if (r.j.stale) tr.classList.add("stale");
       if (i === S.sel) tr.classList.add("sel");
-      tr.addEventListener("click", function () { S.sel = i; openJob(r.j, false); });
+      tr.addEventListener("click", function () { setSel(i); markSel(body); openJob(r.j, false); });
       return tr;
     }));
   }
@@ -164,7 +177,7 @@
       el("span", { cls: "dot " + r.state }),
       el("span", { cls: "rn-name" }, [r.name, r.warn ? el("span", { cls: "rn-warn", title: "programs not found or unmet", text: " ⚠" }) : null]),
       el("span", { cls: "rn-state", text: r.working ? "working" : idle }),
-      el("span", { cls: "rn-cap", text: capacity(r) }),
+      el("span", { cls: "rn-cap", text: capacity(r) + (r.version ? " · " + r.version : "") }),
       el("span", { cls: "rn-tags", text: r.tagsText })
     ]);
     row.setAttribute("tabindex", "0");
@@ -192,7 +205,7 @@
         el("strong", { text: m.broker }),
         el("span", { cls: "chips" }, m.roles.map(function (r) { return el("span", { cls: "chip", text: r }); }))
       ]),
-      el("div", { cls: "node-line", text: down ? "no connection · last known values" : m.os || "OS unknown" }),
+      el("div", { cls: "node-line", text: down ? "no connection · last known values" : (m.os || "OS unknown") + (m.version ? " · localrunner " + m.version : "") }),
       el("div", { cls: "node-line", text: "disk free " + gb(m.diskFreeMb) }),
       el("div", { cls: "node-line", text: poolText(m.pool) }),
       el("div", { cls: "node-line", text: "queue " + m.queue + (m.queue === 1 ? " order" : " orders") })
@@ -265,7 +278,7 @@
     showTab();
   }
   function showTab() {
-    var c = S.cur, can = !!config.live && c.fits !== null;
+    var c = S.cur, can = !!config.live;
     $("card-tab-runners").hidden = !can;
     if (c.tab === "runners" && !can) c.tab = "details";
     CARD_TABS.forEach(function (t) {
@@ -283,28 +296,37 @@
       .then(function (d) { c.fits = d && Array.isArray(d.fits) ? d.fits : null; }, function () { c.fits = null; })
       .then(function () { if (S.cur === c) showTab(); });
   }
+  function noVerdicts(broker) {
+    var b = ((S.data && S.data.brokers) || []).filter(function (x) { return x.name === broker; })[0];
+    var name = broker ? "The broker " + broker + (b && b.version ? " (version " + b.version + ")" : "") : "The broker";
+    return name + " gives no runner verdicts for this job" + (b && b.version ? ": it may be older than this hub; upgrade it with `localrunner upgrade`." : ".");
+  }
   function renderFits(c) {
-    var pane = $("card-runners"), note = el("p", { cls: "note", text: "The runners as they are now." });
+    var pane = $("card-runners"), note = el("p", { cls: "note", text: "The runners of every broker, as they are now." });
     if (c.fits === undefined) { pane.replaceChildren(note, el("p", { cls: "note", text: "Asking the broker…" })); return; }
+    if (c.fits === null) { pane.replaceChildren(el("p", { cls: "note", text: noVerdicts(c.broker) })); return; }
     var rows = c.fits.map(function (f) {
+      var broker = f.broker || c.broker;
       return el("tr", { "data-runner": f.runner }, [
-        el("td", {}, [link(f.runner, function () { openRunner(c.broker, f.runner, true); }), " ", el("span", { cls: "chip", text: f.state })]),
+        el("td", {}, [link(f.runner, function () { openRunner(broker, f.runner, true); }), " ", el("span", { cls: "chip", text: f.state })]),
+        el("td", { text: zoneOf(broker, f.runner) }),
         el("td", { cls: f.fits ? "state-passed" : "state-failed", text: f.fits ? "fits" : "does not fit" }),
         el("td", {}, (f.reasons || []).map(function (x) { return el("div", { text: x }); }))
       ]);
     });
     var table = el("table", { cls: "fits" }, [
-      el("thead", {}, [el("tr", {}, ["Runner", "Verdict", "Why not"].map(function (h) { return el("th", { text: h }); }))]),
+      el("thead", {}, [el("tr", {}, ["Runner", "Zone", "Verdict", "Why not"].map(function (h) { return el("th", { text: h }); }))]),
       el("tbody", { id: "card-fits" }, rows)
     ]);
     pane.replaceChildren(note, rows.length ? el("div", { cls: "scroll" }, [table]) : el("p", { cls: "note", text: "The broker knows no runner." }));
   }
+  function zoneOf(broker, name) {
+    var card = cardOf(broker, name), row = card && card.rows.filter(function (r) { return r.label === "zone"; })[0];
+    return row ? row.value : "";
+  }
   function jobsOf(broker, name) {
     var mine = S.data.jobs.filter(function (j) { return j.broker === broker && j.detail.summary.runner === name; });
-    var live = mine.filter(function (j) { var st = j.detail.summary.state; return FINAL.indexOf(st) < 0 && st !== "queued"; });
-    var done = mine.filter(function (j) { return FINAL.indexOf(j.detail.summary.state) >= 0; })
-      .sort(function (a, b) { return (b.detail.summary.finished_at || 0) - (a.detail.summary.finished_at || 0); }).slice(0, 5);
-    return live.concat(done);
+    return mine.filter(function (j) { var st = j.detail.summary.state; return FINAL.indexOf(st) < 0 && st !== "queued"; }).slice(0, 1);
   }
   function jobsCell(broker, name) {
     var kids = [];
@@ -331,11 +353,11 @@
       dl.appendChild(el("dd", { text: "This snapshot carries no card for this runner." }));
     } else {
       var jobs = jobsCell(broker, name), rows = card.rows.filter(function (r) { return r.label !== "jobs"; });
-      rows.forEach(function (r, i) {
+      rows.forEach(function (r) {
         dl.appendChild(el("dt", { text: r.label }));
         dl.appendChild(r.label === "tag held" ? heldCell(r) : el("dd", { cls: r.tone && r.tone !== "plain" ? "tone-" + r.tone : "", text: r.value }));
-        if (i === 0 && jobs) { dl.appendChild(el("dt", { text: "jobs" })); dl.appendChild(jobs); }
       });
+      if (jobs) { dl.appendChild(el("dt", { text: "job" })); dl.appendChild(jobs); }
     }
     $("node-card").hidden = false;
   }
@@ -346,7 +368,7 @@
       S.nodeRunner = null;
     }
     $("node-card-title").textContent = m.broker;
-    var f = [["Zone", m.zone], ["State", m.state === "online" ? "online" : "no connection"], ["Roles", m.roles.join(", ")], ["OS", m.os], ["Disk free", m.diskFreeMb == null ? null : gb(m.diskFreeMb)], ["Pool", m.pool ? poolText(m.pool) : null], ["Queue", m.queue + (m.queue === 1 ? " order" : " orders")],
+    var f = [["Zone", m.zone], ["State", m.state === "online" ? "online" : "no connection"], ["Roles", m.roles.join(", ")], ["OS", m.os], ["Version", m.version], ["Disk free", m.diskFreeMb == null ? null : gb(m.diskFreeMb)], ["Pool", m.pool ? poolText(m.pool) : null], ["Queue", m.queue + (m.queue === 1 ? " order" : " orders")],
       ["Orders in outbox", m.outbox == null ? null : String(m.outbox)]];
     var dl = $("node-card-fields");
     dl.replaceChildren();
@@ -426,7 +448,7 @@
   }
   function pageTo(offset, limit) {
     S.hp = { offset: Math.max(0, offset), limit: limit };
-    S.sel = -1;
+    setSel(-1);
     refresh(true);
   }
 
@@ -653,7 +675,7 @@
   function move(delta) {
     var n = (S.rows || []).length;
     if (!n) return;
-    S.sel = Math.max(0, Math.min(n - 1, S.sel + delta));
+    setSel(Math.max(0, Math.min(n - 1, S.sel + delta)));
     render();
     var tr = document.querySelector("tbody tr.sel");
     if (tr) tr.focus();
@@ -666,17 +688,17 @@
     if (pendingG) {
       pendingG = false;
       var tab = { q: "queue", h: "history", s: "stats", n: "nodes" }[e.key];
-      if (tab) { S.tab = tab; S.sel = -1; saveState(); render(); }
+      if (tab) { S.tab = tab; setSel(-1); saveState(); render(); }
       return;
     }
     if (e.key === "/") { e.preventDefault(); $("f-text").focus(); } else if (e.key === "j") { move(1); } else if (e.key === "k") { move(-1); } else if (e.key === "g") { pendingG = true; } else if (e.key === "?") { $("help-dialog").showModal(); } else if (e.key === "Enter" && S.rows && S.rows[S.sel]) { openJob(S.rows[S.sel].j, false); }
   });
 
-  document.querySelectorAll(".tabs button[data-tab]").forEach(function (b) { b.addEventListener("click", function () { S.tab = b.dataset.tab; S.sel = -1; saveState(); render(); }); });
+  document.querySelectorAll(".tabs button[data-tab]").forEach(function (b) { b.addEventListener("click", function () { S.tab = b.dataset.tab; setSel(-1); saveState(); render(); }); });
   document.querySelectorAll("th[data-sort]").forEach(function (th) {
     th.addEventListener("click", function () { var c = th.dataset.sort; S.sort = { col: c, dir: S.sort.col === c ? -S.sort.dir : 1 }; saveState(); render(); });
   });
-  FILTERS.forEach(function (k) { $("f-" + k).addEventListener("input", function (e) { S.filters[k] = e.target.value; S.sel = -1; saveState(); render(); }); });
+  FILTERS.forEach(function (k) { $("f-" + k).addEventListener("input", function (e) { S.filters[k] = e.target.value; setSel(-1); saveState(); render(); }); });
   $("hp-prev").addEventListener("click", function () { pageTo(S.hp.offset - S.hp.limit, S.hp.limit); });
   $("hp-next").addEventListener("click", function () { pageTo(S.hp.offset + S.hp.limit, S.hp.limit); });
   $("hp-size").addEventListener("change", function (e) { pageTo(0, Number(e.target.value) || 100); });
@@ -710,7 +732,7 @@
     if (!S.paused) { S.missed = 0; refresh(); }
   });
 
-  window.addEventListener("hashchange", function () { restoreState(); S.sel = -1; render(); });
+  window.addEventListener("hashchange", function () { restoreState(); setSel(-1); render(); });
   if (!config.live) document.querySelectorAll(".live-only").forEach(function (n) { n.classList.add("hidden-mode"); });
   restoreState();
   render();

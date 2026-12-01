@@ -419,7 +419,7 @@ android-emulator = { check = "emulator -list-avds" }   # a capability name: the 
 min_mem_mb = 8192              # a reserve for heavy orders
 
 [limits]
-max_job_timeout_s = 3600       # ceiling of a job's timeout on this runner
+max_job_timeout_s = 3600       # required: the ceiling of a job's timeout on this runner
 enforce       = "kill"        # optional: off | warn | limit | kill; replaces the broker's mode
 mem_headroom  = 1.25          # optional: factor of the declared mem_mb (1.0 to 100.0)
 disk_headroom = 1.5           # optional: factor of the declared disk_mb (1.0 to 100.0)
@@ -761,7 +761,7 @@ Flags of `submit` and `run`: `--note`, `--platform`, `--timeout <s>` (lowers the
 
 ## Releasing
 
-1. Put one version `X.Y.Z` everywhere: `version` of every `crates/*/Cargo.toml`, `image: al-localrunner:X.Y.Z` in `install/compose.yaml`, `version` of `plugin/.claude-plugin/plugin.json` and `plugin/.codex-plugin/plugin.json`. Run `cargo build` so `Cargo.lock` follows (CI and the release build use `--locked`). A pre-release carries the suffix in all of them, for example `0.2.0-rc1`.
+1. Put one version `X.Y.Z` everywhere: `version` of every `crates/*/Cargo.toml`, `image: al-localrunner:X.Y.Z` and `COPY --from=ghcr.io/alexpantiukhin/al.localrunner:X.Y.Z` in `install/compose.yaml`, `version` of `plugin/.claude-plugin/plugin.json` and `plugin/.codex-plugin/plugin.json`. Run `cargo build` so `Cargo.lock` follows (CI and the release build use `--locked`). A pre-release carries the suffix in all of them, for example `0.2.0-rc1`.
 2. Open a pull request and wait for `ci-ok`: it is required for `main`, nothing is merged before it passes. A pull request that changes only these version lines (and the matching `version` entries of `Cargo.lock`), together with `.github/release-notes.md`, skips the `rust` matrix, because the same code was tested before the bump; the cheap `lockfile` job runs `cargo metadata --locked` instead, so a `Cargo.toml` and a `Cargo.lock` that disagree fail before the tag. Any other changed line or file, or a diff that cannot be read, runs the full matrix (`.github/scripts/version_only.py`).
 3. Tag the merge commit `vX.Y.Z` and push the tag after the merge, on the merge commit: the first job of the `release` workflow fails at once when the tagged commit is not reachable from `main`. The workflow then builds the archives for five platforms and fails when `localrunner --version` differs from the tag, then (environment `release`, which may wait for approval) signs `SHA256SUMS` with the release key and publishes the archives with `install.sh` and `install.ps1`. `latest` does not point to a pre-release.
 4. Check the release on one machine with `install.sh --upgrade --version X.Y.Z` (or `install.ps1`), then `localrunner doctor`. The broker OS service keeps its own copy of the binary and is updated by hand (see "Autostart, stop, update, uninstall"); other machines follow one by one, the broker first unless the major protocol version changes.
