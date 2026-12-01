@@ -8,7 +8,7 @@ use lr_cli::commands::secret_cmd::{
 use lr_cli::paths::Layout;
 use std::io::Cursor;
 
-const RUNNER: &str = "mem_mb = 1024\ncpu = 1\n\n[env]\npath = \"/bin\"\n";
+const RUNNER: &str = "mem_mb = 1024\ncpu = 1\n\n[env]\npath = \"/bin\"\n\n[limits]\nmax_job_timeout_s = 3600\n";
 
 fn layout(dir: &TempDir) -> Layout {
     let layout = with_runner(dir);

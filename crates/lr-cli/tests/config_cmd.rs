@@ -63,8 +63,9 @@ async fn run(
     }
 }
 
-const ENV: &str = "\n[env]\npath = \"/bin\"\n";
-const RUNNER: &str = "# my runner\nmem_mb = 1024\ncpu = 1\n\n[env]\npath = \"/bin\"\n";
+const ENV: &str = "\n[env]\npath = \"/bin\"\n\n[limits]\nmax_job_timeout_s = 3600\n";
+const RUNNER: &str =
+    "# my runner\nmem_mb = 1024\ncpu = 1\n\n[env]\npath = \"/bin\"\n\n[limits]\nmax_job_timeout_s = 3600\n";
 
 #[tokio::test]
 async fn set_writes_file_and_reloads_running_role() {

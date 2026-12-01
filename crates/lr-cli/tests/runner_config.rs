@@ -18,11 +18,18 @@ const HOST: HostResources = HostResources {
 const ENV_PATH: &str = "[env]\npath = \"/usr/bin\"\n";
 
 fn with_path(text: &str) -> String {
-    if text.contains("[env]") {
-        text.to_string()
-    } else {
-        format!("{text}\n{ENV_PATH}")
+    let mut out = text.to_string();
+    if !out.contains("[env]") {
+        out = format!("{out}\n{ENV_PATH}");
     }
+    if !out.contains("max_job_timeout_s") {
+        if out.contains("[limits]") {
+            out = out.replacen("[limits]\n", "[limits]\nmax_job_timeout_s = 3600\n", 1);
+        } else {
+            out = format!("{out}\n[limits]\nmax_job_timeout_s = 3600\n");
+        }
+    }
+    out
 }
 
 fn parse(text: &str, name: Option<&str>) -> RunnerConfig {
@@ -577,4 +584,20 @@ fn doctor_notes_name_missing_inherited_variables_and_cargo_on_windows_without_ms
     assert!(ok.env_notes(true, |_| Some("v".to_string())).is_empty());
     let plain = parse("", Some("r"));
     assert!(plain.env_notes(true, none).is_empty());
+}
+
+#[test]
+fn a_runner_without_a_timeout_ceiling_is_refused_naming_the_key() {
+    let e = RunnerConfig::parse(
+        "name = \"box\"\n[env]\npath = \"/usr/bin\"\n",
+        None,
+        "host-pc",
+        std::path::PathBuf::from("state"),
+        HOST,
+    )
+    .err()
+    .expect("a runner states the longest job it takes")
+    .to_string();
+    assert!(e.contains("[limits] max_job_timeout_s"), "{e}");
+    assert!(e.contains("3600"), "{e}");
 }

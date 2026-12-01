@@ -102,7 +102,7 @@ fn widens_lists_allow_elevated() {
     let (layout, dir) = scratch("widens");
     std::fs::write(
         dir.join("runner.toml"),
-        "name = \"ci\"\n[env]\npath = \"/bin\"\n",
+        "name = \"ci\"\n[env]\npath = \"/bin\"\n\n[limits]\nmax_job_timeout_s = 3600\n",
     )
     .unwrap();
     let c = plan(&layout, &Target::Runner("ci".into()), |d| {
@@ -206,7 +206,7 @@ fn widens_lists_same_user_and_skips_already_true() {
     let (layout, dir) = scratch("widens2");
     std::fs::write(
         dir.join("runner.toml"),
-        "name = \"ci\"\nallow_elevated = true\n[env]\npath = \"/bin\"\n",
+        "name = \"ci\"\nallow_elevated = true\n[env]\npath = \"/bin\"\n\n[limits]\nmax_job_timeout_s = 3600\n",
     )
     .unwrap();
     let c = plan(&layout, &Target::Runner("ci".into()), |d| {

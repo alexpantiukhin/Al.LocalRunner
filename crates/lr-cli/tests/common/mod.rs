@@ -14,7 +14,10 @@ const NULL_DEVICE: &str = "/dev/null";
 /// `[env] path` is the only source of `PATH` of a job.
 pub fn env_path_toml() -> String {
     let path = std::env::var("PATH").expect("the test process has PATH");
-    format!("[env]\npath = {}\n", toml::Value::String(path))
+    format!(
+        "[env]\npath = {}\n\n[limits]\nmax_job_timeout_s = 3600\n",
+        toml::Value::String(path)
+    )
 }
 
 fn base_dir() -> PathBuf {
