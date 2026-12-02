@@ -58,14 +58,9 @@ fn resolve(specs: &[ArgSpec], given: &[(String, String)]) -> Result<Values, Prof
     let mut by_name: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
     for (name, value) in given {
         let Some(spec) = specs.iter().find(|s| &s.name == name) else {
-            let declared: Vec<&str> = specs.iter().map(|s| s.name.as_str()).collect();
-            let list = if declared.is_empty() {
-                "none".to_string()
-            } else {
-                declared.join(", ")
-            };
             return Err(args_err(format!(
-                "unknown argument `{name}`; the profile declares: {list}"
+                "unknown argument `{name}`; the profile declares: {}",
+                crate::profile_args::declared_list(specs)
             )));
         };
         if value.is_empty() {
@@ -122,7 +117,8 @@ fn check_value(spec: &ArgSpec, value: &str) -> Result<(), ProfileError> {
 fn render_top(text: &str, specs: &[ArgSpec], values: &Values) -> Result<String, ProfileError> {
     render(text, specs, values).map_err(|name| {
         args_err(format!(
-            "argument `{name}` is required: pass --arg {name}=VALUE or declare a default"
+            "argument `{name}` is required: pass --arg {name}=VALUE or declare a default; the profile takes: {}",
+            crate::profile_args::declared_list(specs)
         ))
     })
 }

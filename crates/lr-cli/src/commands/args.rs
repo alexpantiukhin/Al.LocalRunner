@@ -493,6 +493,19 @@ pub enum ProfileAction {
         #[arg(long)]
         json: bool,
     },
+    /// Show what one profile takes: its arguments with whether each is required, its default,
+    /// what it accepts (`one_of` or `pattern`) and whether it may repeat. A script reads this
+    /// before `submit --arg`; `--json` has the same as a list of objects.
+    Show {
+        /// The profile.
+        profile: String,
+        /// The profiles file. Default: `.localrunner/profiles.toml`.
+        #[arg(long)]
+        file: Option<PathBuf>,
+        /// Print JSON.
+        #[arg(long)]
+        json: bool,
+    },
 }
 
 /// `client ...`.

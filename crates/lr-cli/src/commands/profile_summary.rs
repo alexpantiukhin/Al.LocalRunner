@@ -40,6 +40,67 @@ pub struct VariantSummary {
     pub steps: Vec<StepSummary>,
 }
 
+/// One argument of a profile: what `profile show` prints and `profile check --json` carries.
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+pub struct ArgSummary {
+    /// The name, the `{name}` of the command templates.
+    pub name: String,
+    /// The submitter must pass it: the profile gives no default.
+    pub required: bool,
+    /// The value used when none is given.
+    pub default: Option<String>,
+    /// The regular expression a whole value must match.
+    pub pattern: Option<String>,
+    /// The allowed values.
+    pub one_of: Option<Vec<String>>,
+    /// May be given several times.
+    pub many: bool,
+}
+
+impl ArgSummary {
+    /// The summary of one declaration.
+    pub fn of(a: &lr_core::ArgSpec) -> ArgSummary {
+        ArgSummary {
+            name: a.name.clone(),
+            required: a.required(),
+            default: a.default.clone(),
+            pattern: a.pattern.clone(),
+            one_of: a.one_of.clone(),
+            many: a.many,
+        }
+    }
+
+    /// What the argument accepts: `one of a|b`, `pattern ...` or `any`.
+    pub fn accepts(&self) -> String {
+        match (&self.one_of, &self.pattern) {
+            (Some(list), _) => format!("one of {}", list.join("|")),
+            (None, Some(p)) => format!("pattern {p}"),
+            (None, None) => "any".to_string(),
+        }
+    }
+}
+
+/// The lines of `profile show`: the arguments of `p` as a table, or one sentence when it takes
+/// none.
+pub fn arg_lines(name: &str, args: &[ArgSummary], out: &crate::render::Out) -> Vec<String> {
+    if args.is_empty() {
+        return vec![format!("profile {name} takes no arguments: `--arg` is refused for it")];
+    }
+    let mut table = crate::render::Table::new(&["NAME", "REQUIRED", "DEFAULT", "ACCEPTS", "MANY"]);
+    for a in args {
+        table.row(vec![
+            crate::render::Cell::plain(a.name.clone()),
+            crate::render::Cell::plain(if a.required { "yes" } else { "no" }),
+            crate::render::Cell::plain(a.default.clone().unwrap_or_else(|| "-".into())),
+            crate::render::Cell::plain(a.accepts()),
+            crate::render::Cell::plain(if a.many { "yes" } else { "no" }),
+        ]);
+    }
+    let mut lines = vec![format!("profile {name}: arguments (`--arg NAME=VALUE`)")];
+    lines.extend(table.lines(out));
+    lines
+}
+
 /// One profile as shown by `profile check`.
 #[derive(Debug, Clone, Serialize)]
 pub struct ProfileSummary {
@@ -79,6 +140,8 @@ pub struct ProfileSummary {
     pub allowed_zones: Vec<String>,
     /// Names of the arguments.
     pub args: Vec<String>,
+    /// The arguments with what each one accepts, for a script that fills them in.
+    pub arg_specs: Vec<ArgSummary>,
     /// Labels of the profile, sorted; the policy can match them.
     pub labels: Vec<String>,
     /// The commands the profile expands to with every argument given and with none given;
@@ -247,6 +310,7 @@ pub fn summarize(p: &Profile) -> ProfileSummary {
             .map(|z| z.iter().map(ToString::to_string).collect())
             .unwrap_or_default(),
         args: p.args.iter().map(|a| a.name.clone()).collect(),
+        arg_specs: p.args.iter().map(ArgSummary::of).collect(),
         labels: p.labels.clone(),
         expansions: expansions(p),
     }

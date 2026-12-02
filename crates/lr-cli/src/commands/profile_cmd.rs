@@ -248,9 +248,43 @@ pub async fn hub_fits(
     Ok(out)
 }
 
+/// `profile show <name>`: the arguments the profile takes.
+pub fn show(profile: &str, file: Option<&Path>, json: bool) -> Result<i32, String> {
+    let default = Path::new(".localrunner").join("profiles.toml");
+    let path = file.unwrap_or(&default);
+    let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let parsed = lr_core::parse_profile_file(&text).map_err(|e| e.to_string())?;
+    if let Some(b) = parsed.broken.iter().find(|b| b.name == profile) {
+        return Err(b.error.to_string());
+    }
+    let found = parsed
+        .profiles
+        .iter()
+        .find(|p| p.name == profile)
+        .ok_or_else(|| format!("no profile {profile} in {}", path.display()))?;
+    let specs: Vec<super::profile_summary::ArgSummary> = found
+        .args
+        .iter()
+        .map(super::profile_summary::ArgSummary::of)
+        .collect();
+    if json {
+        println!("{}", serde_json::json!({ "profile": profile, "args": specs }));
+        return Ok(0);
+    }
+    for line in super::profile_summary::arg_lines(profile, &specs, &crate::render::Out::detect()) {
+        println!("{line}");
+    }
+    Ok(0)
+}
+
 /// `profile check ...`: dispatches the action.
 pub async fn run(layout: &Layout, action: ProfileAction) -> Result<i32, String> {
     match action {
+        ProfileAction::Show {
+            profile,
+            file,
+            json,
+        } => show(&profile, file.as_deref(), json),
         ProfileAction::Check {
             profile,
             label,
