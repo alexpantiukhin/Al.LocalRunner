@@ -49,3 +49,7 @@ required-features = ["test-support"]
 [[test]]
 name = "store_hub_runner"
 required-features = ["test-support"]
+
+[[test]]
+name = "load"
+required-features = ["test-support"]
