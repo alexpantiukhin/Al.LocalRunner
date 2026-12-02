@@ -230,7 +230,9 @@ async fn run(case: Case) -> Outcome {
         out,
         said: roles.said(),
         service_starts,
-        dashboard_starts: roles.dashboard_starts.load(std::sync::atomic::Ordering::SeqCst),
+        dashboard_starts: roles
+            .dashboard_starts
+            .load(std::sync::atomic::Ordering::SeqCst),
     }
 }
 
@@ -274,7 +276,9 @@ async fn a_running_dashboard_is_named_in_the_plan_and_started_again_with_its_lin
     assert!(o.result.is_ok(), "{:?}", o.result);
     assert_eq!(o.dashboard_starts, 1);
     assert!(
-        o.said.iter().any(|l| l.contains("dashboard: started again: http://127.0.0.1:50000/?token=t")),
+        o.said
+            .iter()
+            .any(|l| l.contains("dashboard: started again: http://127.0.0.1:50000/?token=t")),
         "{:?}",
         o.said
     );
@@ -288,8 +292,10 @@ async fn a_dashboard_that_cannot_start_again_is_a_warning_with_the_command() {
     let o = run(c).await;
     assert!(o.result.is_ok(), "{:?}", o.result);
     assert!(
-        o.said.iter().any(|l| l.contains("dashboard: not started again (the port is busy)")
-            && l.contains("localrunner dashboard")),
+        o.said.iter().any(
+            |l| l.contains("dashboard: not started again (the port is busy)")
+                && l.contains("localrunner dashboard")
+        ),
         "{:?}",
         o.said
     );

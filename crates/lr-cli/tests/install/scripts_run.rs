@@ -377,11 +377,27 @@ mod sh {
     fn a_missing_tool_names_the_package_of_the_detected_system() {
         let tmp = TempDir::new("install-os-release");
         for (release, tool, want) in [
-            ("ID=alpine\n", "ssh-keygen", "install it with: apk add openssh-client"),
-            ("ID=ubuntu\nID_LIKE=debian\n", "ssh-keygen", "install it with: apt-get install openssh-client"),
-            ("ID=\"rocky\"\nID_LIKE=\"rhel centos fedora\"\n", "ssh-keygen", "install it with: dnf install openssh-clients"),
+            (
+                "ID=alpine\n",
+                "ssh-keygen",
+                "install it with: apk add openssh-client",
+            ),
+            (
+                "ID=ubuntu\nID_LIKE=debian\n",
+                "ssh-keygen",
+                "install it with: apt-get install openssh-client",
+            ),
+            (
+                "ID=\"rocky\"\nID_LIKE=\"rhel centos fedora\"\n",
+                "ssh-keygen",
+                "install it with: dnf install openssh-clients",
+            ),
             ("ID=debian\n", "tar", "install it with: apt-get install tar"),
-            ("ID=plan9\n", "curl", "install the package that provides curl"),
+            (
+                "ID=plan9\n",
+                "curl",
+                "install the package that provides curl",
+            ),
         ] {
             let file = tmp.path().join("os-release");
             std::fs::write(&file, release).unwrap();

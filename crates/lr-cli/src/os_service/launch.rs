@@ -58,8 +58,8 @@ pub fn launch_mode(os: Os, argv: &[String], probe: &dyn ServiceProbe) -> LaunchM
             }
         }
         Os::Windows => {
-            let service = runner_name(argv)
-                .map(|n| super::runner_service::service_name(Os::Windows, n));
+            let service =
+                runner_name(argv).map(|n| super::runner_service::service_name(Os::Windows, n));
             match service {
                 Some(name) if probe.windows_service_exists(&name) => {
                     LaunchMode::WindowsService(name)
@@ -102,7 +102,11 @@ pub fn system_restart(
     has_terminal: bool,
     passwordless: impl FnOnce(&[String]) -> bool,
 ) -> Restart {
-    let base = ["systemctl".to_string(), "restart".to_string(), unit.to_string()];
+    let base = [
+        "systemctl".to_string(),
+        "restart".to_string(),
+        unit.to_string(),
+    ];
     if is_root {
         return Restart::Run(base.to_vec());
     }
@@ -143,8 +147,7 @@ impl ServiceProbe for SystemProbe {
     }
 
     fn user_unit_exists(&self, unit: &str) -> bool {
-        super::home_dir()
-            .is_ok_and(|h| h.join(".config/systemd/user").join(unit).is_file())
+        super::home_dir().is_ok_and(|h| h.join(".config/systemd/user").join(unit).is_file())
     }
 
     fn windows_service_exists(&self, name: &str) -> bool {
@@ -179,7 +182,12 @@ pub fn restart_system_unit(unit: &str, probe: &dyn ServiceProbe) -> std::io::Res
         unit,
         crate::host::is_elevated(),
         std::io::stdin().is_terminal(),
-        |argv| succeeded(&argv[0], &argv[1..].iter().map(String::as_str).collect::<Vec<_>>()),
+        |argv| {
+            succeeded(
+                &argv[0],
+                &argv[1..].iter().map(String::as_str).collect::<Vec<_>>(),
+            )
+        },
     );
     match plan {
         Restart::Run(argv) => {

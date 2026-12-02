@@ -235,8 +235,16 @@ pub fn ended_json_at(job: &JobId, ended: &Ended, place: &Place) -> serde_json::V
             state,
             exit_code,
             reason,
-        } => (serde_json::json!(state), serde_json::json!(exit_code), serde_json::json!(reason)),
-        _ => (serde_json::Value::Null, serde_json::Value::Null, serde_json::Value::Null),
+        } => (
+            serde_json::json!(state),
+            serde_json::json!(exit_code),
+            serde_json::json!(reason),
+        ),
+        _ => (
+            serde_json::Value::Null,
+            serde_json::Value::Null,
+            serde_json::Value::Null,
+        ),
     };
     serde_json::json!({
         "job": job,
@@ -675,7 +683,8 @@ pub async fn wait_jobs(
                     let ended = match client.send(&CliRequest::Wait { job: job.clone() }).await {
                         Ok(()) => {
                             let mut sink = |_: &str| {};
-                            let run = follow_to_end_with(&client, &job, &redactor, &mut sink, false);
+                            let run =
+                                follow_to_end_with(&client, &job, &redactor, &mut sink, false);
                             match timeout {
                                 Some(limit) => tokio::time::timeout(limit, run)
                                     .await

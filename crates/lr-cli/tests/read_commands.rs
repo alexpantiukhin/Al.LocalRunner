@@ -1680,7 +1680,8 @@ fn status_warns_when_no_runner_is_up_and_says_how_to_start_one() {
     let lines = runners_up_lines(&per);
     assert_eq!(lines.len(), 1, "{lines:?}");
     assert!(
-        lines[0].starts_with("warn: broker local: runners: 0 of 1 up") && lines[0].contains("localrunner up"),
+        lines[0].starts_with("warn: broker local: runners: 0 of 1 up")
+            && lines[0].contains("localrunner up"),
         "{lines:?}"
     );
     assert!(runners_up_lines(&[("local".to_string(), Vec::new())]).is_empty());
@@ -1700,9 +1701,18 @@ fn an_unreachable_broker_has_an_unknown_queue_and_remembered_orders_are_last_kno
         order(Some("local"), true, "j3"),
     ];
     let lines = unknown_queue_lines("local", Some(Timestamp(1_700_000_000_000)), &orders);
-    assert_eq!(lines[0], "broker local: the queue is unknown (the broker is unreachable)");
-    assert!(lines[1].contains("1 order(s)") && lines[1].contains("last known state at"), "{lines:?}");
-    assert!(lines[2].contains("j1") && !lines.iter().any(|l| l.contains("j2") || l.contains("j3")), "{lines:?}");
+    assert_eq!(
+        lines[0],
+        "broker local: the queue is unknown (the broker is unreachable)"
+    );
+    assert!(
+        lines[1].contains("1 order(s)") && lines[1].contains("last known state at"),
+        "{lines:?}"
+    );
+    assert!(
+        lines[2].contains("j1") && !lines.iter().any(|l| l.contains("j2") || l.contains("j3")),
+        "{lines:?}"
+    );
     let none = unknown_queue_lines("local", None, &[]);
     assert_eq!(none.len(), 1, "{none:?}");
 }
@@ -1724,7 +1734,12 @@ fn explain_of_a_waiting_order_names_the_runners_of_the_other_brokers() {
     let rows = vec![
         row("local", "a", false, &["busy"]),
         row("vps", "b", true, &[]),
-        row("lan", "c", false, &["zone remote is not declared by the profile", "no tag x"]),
+        row(
+            "lan",
+            "c",
+            false,
+            &["zone remote is not declared by the profile", "no tag x"],
+        ),
     ];
     let lines = other_broker_lines("local", &rows);
     assert_eq!(

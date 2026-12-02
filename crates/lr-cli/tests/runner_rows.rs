@@ -314,7 +314,9 @@ fn the_jobs_row_has_running_first_then_at_most_five_finished() {
 #[test]
 fn a_runner_that_reports_no_names_says_so_and_a_current_one_says_nothing() {
     let current = runner_rows(&runner(), &[]);
-    assert!(current.iter().all(|r| r.label != "names of secrets and variables"));
+    assert!(current
+        .iter()
+        .all(|r| r.label != "names of secrets and variables"));
     let mut old = runner();
     old.caps.version = Some("0.17.0".into());
     let rows = runner_rows(&old, &[]);

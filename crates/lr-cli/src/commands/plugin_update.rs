@@ -285,7 +285,10 @@ impl Selection {
             Selection::All => true,
             Selection::None => false,
             Selection::Words(words) => words.iter().any(|w| match w.as_str() {
-                "user" => p.scope.as_deref() == Some("user") || (p.scope.is_none() && p.agent == Agent::Codex),
+                "user" => {
+                    p.scope.as_deref() == Some("user")
+                        || (p.scope.is_none() && p.agent == Agent::Codex)
+                }
                 "project" => p.scope.as_deref() == Some("project"),
                 "claude" => p.agent == Agent::Claude,
                 "codex" => p.agent == Agent::Codex,
@@ -335,7 +338,9 @@ pub fn offer_updates_for(
     }
     let (old, left): (Vec<Installed>, Vec<Installed>) = match selection {
         Some(s) => all_old.into_iter().partition(|p| s.takes(p)),
-        None => all_old.into_iter().partition(|p| !is_other_project(p, here)),
+        None => all_old
+            .into_iter()
+            .partition(|p| !is_other_project(p, here)),
     };
     let describe_all = |list: &[Installed]| -> Vec<String> {
         list.iter()

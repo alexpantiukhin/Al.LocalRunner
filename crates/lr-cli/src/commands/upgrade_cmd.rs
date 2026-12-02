@@ -628,8 +628,12 @@ impl Job<'_> {
         let broken: Vec<String> = checked
             .iter()
             .filter_map(|name| {
-                super::upgrade_pool::config_refusal(self.layout, name)
-                    .map(|why| format!("runner {name}: version {} will not start it: {why}", self.new.text))
+                super::upgrade_pool::config_refusal(self.layout, name).map(|why| {
+                    format!(
+                        "runner {name}: version {} will not start it: {why}",
+                        self.new.text
+                    )
+                })
             })
             .collect();
         if !broken.is_empty() {
@@ -697,7 +701,9 @@ impl Job<'_> {
                 Ok(link) => (Level::Info, format!("dashboard: started again: {link}")),
                 Err(e) => (
                     Level::Warn,
-                    format!("dashboard: not started again ({e}); start it with `localrunner dashboard`"),
+                    format!(
+                        "dashboard: not started again ({e}); start it with `localrunner dashboard`"
+                    ),
                 ),
             }),
         };

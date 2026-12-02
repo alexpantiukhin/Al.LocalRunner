@@ -66,7 +66,9 @@ async fn hub_and_runners_join_with_codes_and_keep_the_pinned_broker() {
         vec!["ci-hub".to_string()]
     );
     match admin(&layout, AdminRequest::ClientList).await {
-        AdminReply::Names { labels, .. } => assert_eq!(labels.len(), 1, "a label for each client key"),
+        AdminReply::Names { labels, .. } => {
+            assert_eq!(labels.len(), 1, "a label for each client key")
+        }
         other => panic!("{other:?}"),
     }
     assert!(

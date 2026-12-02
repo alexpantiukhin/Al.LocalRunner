@@ -376,5 +376,8 @@ fn an_argument_only_a_remote_zone_uses_is_not_asked_of_an_order_limited_to_the_z
     assert_eq!(near.zones, Some(local));
     let all = lr_hub::order_needs(fetching(), None, None, &[], run()).unwrap_err();
     let text = format!("{all:?}");
-    assert!(text.contains("ref") && text.contains("zone remote") && text.contains("--zones"), "{text}");
+    assert!(
+        text.contains("ref") && text.contains("zone remote") && text.contains("--zones"),
+        "{text}"
+    );
 }

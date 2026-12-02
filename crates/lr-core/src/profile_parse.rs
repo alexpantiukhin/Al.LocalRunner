@@ -752,7 +752,10 @@ const FIELD_SINCE: &[(&str, &str)] = &[
 
 /// The version that introduced `field`, when the table knows it.
 pub fn field_since(field: &str) -> Option<&'static str> {
-    FIELD_SINCE.iter().find(|(f, _)| *f == field).map(|(_, v)| *v)
+    FIELD_SINCE
+        .iter()
+        .find(|(f, _)| *f == field)
+        .map(|(_, v)| *v)
 }
 
 /// The message of a TOML error; for an unknown field it adds which release brought the field, or

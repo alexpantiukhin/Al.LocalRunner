@@ -172,8 +172,11 @@ pub fn update_service_with(dry_run: bool, elevated: bool, installed: bool) -> Re
 pub fn jobs_line(running: usize) -> String {
     match running {
         0 => "no job runs now".to_string(),
-        1 => "1 job runs now: the broker is down for the restart, see `localrunner status`".to_string(),
-        n => format!("{n} jobs run now: the broker is down for the restart, see `localrunner status`"),
+        1 => "1 job runs now: the broker is down for the restart, see `localrunner status`"
+            .to_string(),
+        n => format!(
+            "{n} jobs run now: the broker is down for the restart, see `localrunner status`"
+        ),
     }
 }
 

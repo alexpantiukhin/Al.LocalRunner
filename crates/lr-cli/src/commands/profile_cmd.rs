@@ -94,7 +94,8 @@ pub fn report_checked(profiles: &[Profile], machine: &Machine) -> (Vec<String>, 
             for (runner, sources) in &machine.runners {
                 match sources.get(&name) {
                     None => {
-                        let text = format!("runner {runner}: no [secret.{name}] in its runner.toml");
+                        let text =
+                            format!("runner {runner}: no [secret.{name}] in its runner.toml");
                         issues.push((text.clone(), text.clone()));
                         out.push(format!("    {text}"));
                     }
@@ -128,7 +129,9 @@ pub fn report_checked(profiles: &[Profile], machine: &Machine) -> (Vec<String>, 
                     }
                     Some(SecretFrom::Keychain(entry)) => {
                         provided += 1;
-                        out.push(format!("    runner {runner}: keychain:{entry} (not read by this check)"));
+                        out.push(format!(
+                            "    runner {runner}: keychain:{entry} (not read by this check)"
+                        ));
                     }
                 }
             }
@@ -302,7 +305,10 @@ pub fn show(profile: &str, file: Option<&Path>, json: bool) -> Result<i32, Strin
         .map(super::profile_summary::ArgSummary::of)
         .collect();
     if json {
-        println!("{}", serde_json::json!({ "profile": profile, "args": specs }));
+        println!(
+            "{}",
+            serde_json::json!({ "profile": profile, "args": specs })
+        );
         return Ok(0);
     }
     for line in super::profile_summary::arg_lines(profile, &specs, &crate::render::Out::detect()) {
@@ -430,14 +436,13 @@ pub async fn check(
     let summaries: Vec<ProfileSummary> = profiles.iter().map(summarize).collect();
     let run_lines = run_warnings(&summaries);
     let mut problems: Vec<Problem> = Vec::new();
-    let finding = |profile: &str, check: &'static str, level: &'static str, message: String| {
-        Problem {
+    let finding =
+        |profile: &str, check: &'static str, level: &'static str, message: String| Problem {
             profile: profile.to_string(),
             check,
             level,
             message,
-        }
-    };
+        };
     for b in &broken {
         problems.push(finding(&b.name, "profile", "error", b.error.to_string()));
     }
@@ -445,7 +450,12 @@ pub async fn check(
         problems.push(finding("", "needs", "error", e.to_string()));
     }
     if profiles.is_empty() && broken.is_empty() && needs.is_empty() {
-        problems.push(finding("", "profile", "error", format!("no profiles in {}", path.display())));
+        problems.push(finding(
+            "",
+            "profile",
+            "error",
+            format!("no profiles in {}", path.display()),
+        ));
     }
     problems.extend(secret_problems);
     for w in &variant_lines {

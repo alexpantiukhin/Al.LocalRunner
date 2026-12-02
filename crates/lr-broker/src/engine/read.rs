@@ -675,7 +675,10 @@ fn finished_text(row: &JobRow, full: bool) -> String {
     let reason = crate::api::reason_of(row.cancel_reason.as_deref());
     let mut text = match (&reason, row.state) {
         (Some(code @ ReasonCode::Rejected(RejectReason::RunnerOffline)), JobState::Cancelled) => {
-            format!("rejected after waiting an hour: {} ({code})", reason_words(code))
+            format!(
+                "rejected after waiting an hour: {} ({code})",
+                reason_words(code)
+            )
         }
         (Some(code), JobState::Cancelled) if code.is_rejection() => {
             format!("rejected at intake: {} ({code})", reason_words(code))

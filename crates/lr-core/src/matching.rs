@@ -190,7 +190,10 @@ impl fmt::Display for MismatchReason {
                 write!(f, "secret {name} is not declared by the runner")
             }
             Self::EnvMissing { name } => {
-                write!(f, "environment variable {name} is not provided by the runner")
+                write!(
+                    f,
+                    "environment variable {name} is not provided by the runner"
+                )
             }
             Self::BelowAccept { needed, min } => {
                 write!(

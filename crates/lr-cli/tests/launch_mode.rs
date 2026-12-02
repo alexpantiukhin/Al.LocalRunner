@@ -49,7 +49,11 @@ fn user_unit_when_no_system_unit() {
         ..Probe::default()
     };
     assert_eq!(
-        launch_mode(Os::Linux, &argv(&["runner", "run", "--name", "box"]), &probe),
+        launch_mode(
+            Os::Linux,
+            &argv(&["runner", "run", "--name", "box"]),
+            &probe
+        ),
         LaunchMode::UserUnit("al-localrunner-runner-box.service".into())
     );
 }
@@ -72,7 +76,11 @@ fn windows_service_of_a_runner_is_found_and_the_hub_stays_manual() {
         windows: vec!["AlLocalRunner-box"],
         ..Probe::default()
     };
-    let mode = launch_mode(Os::Windows, &argv(&["runner", "run", "--name", "box"]), &probe);
+    let mode = launch_mode(
+        Os::Windows,
+        &argv(&["runner", "run", "--name", "box"]),
+        &probe,
+    );
     assert!(matches!(mode, LaunchMode::WindowsService(_)), "{mode:?}");
     assert_eq!(
         launch_mode(Os::Windows, &argv(&["hub", "run"]), &probe),
@@ -90,7 +98,10 @@ fn a_pid_of_zero_is_never_printed() {
         started_line(&argv(&["broker", "run"]), 0),
         "broker run: started (by its service manager)"
     );
-    assert_eq!(started_line(&argv(&["hub", "run"]), 77), "hub run: started (pid 77)");
+    assert_eq!(
+        started_line(&argv(&["hub", "run"]), 77),
+        "hub run: started (pid 77)"
+    );
 }
 
 #[test]
@@ -104,7 +115,9 @@ fn restart_of_a_system_unit_as_root_is_plain() {
 #[test]
 fn restart_with_a_terminal_goes_through_sudo() {
     assert_eq!(
-        system_restart("u.service", false, true, |_| panic!("a terminal needs no probe")),
+        system_restart("u.service", false, true, |_| panic!(
+            "a terminal needs no probe"
+        )),
         Restart::Run(argv(&["sudo", "systemctl", "restart", "u.service"]))
     );
 }
@@ -116,8 +129,14 @@ fn restart_without_a_terminal_uses_sudo_n_when_sudoers_allows() {
         seen = probe.to_vec();
         true
     });
-    assert_eq!(got, Restart::Run(argv(&["sudo", "-n", "systemctl", "restart", "u.service"])));
-    assert_eq!(seen, argv(&["sudo", "-n", "-l", "systemctl", "restart", "u.service"]));
+    assert_eq!(
+        got,
+        Restart::Run(argv(&["sudo", "-n", "systemctl", "restart", "u.service"]))
+    );
+    assert_eq!(
+        seen,
+        argv(&["sudo", "-n", "-l", "systemctl", "restart", "u.service"])
+    );
 }
 
 #[test]

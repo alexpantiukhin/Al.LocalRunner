@@ -46,10 +46,16 @@ fn an_order_given_back_to_be_placed_elsewhere_is_moved_not_cancelled() {
 #[test]
 fn a_moved_record_names_the_broker_that_continues_it() {
     let rows = vec![
-        ("local".to_string(), summary("j1", JobState::Cancelled, Some(ReasonCode::Moved))),
+        (
+            "local".to_string(),
+            summary("j1", JobState::Cancelled, Some(ReasonCode::Moved)),
+        ),
         ("vps".to_string(), summary("j1", JobState::Passed, None)),
     ];
-    assert_eq!(continues_at(&rows, "local", &rows[0].1), Some("vps".to_string()));
+    assert_eq!(
+        continues_at(&rows, "local", &rows[0].1),
+        Some("vps".to_string())
+    );
     assert_eq!(continues_at(&rows, "vps", &rows[1].1), None);
     let alone = vec![rows[0].clone()];
     assert_eq!(continues_at(&alone, "local", &alone[0].1), None);
@@ -57,13 +63,23 @@ fn a_moved_record_names_the_broker_that_continues_it() {
 
 #[test]
 fn the_table_says_moved_in_the_state_column() {
-    let rows = vec![("local".to_string(), summary("j1", JobState::Cancelled, Some(ReasonCode::Moved)))];
+    let rows = vec![(
+        "local".to_string(),
+        summary("j1", JobState::Cancelled, Some(ReasonCode::Moved)),
+    )];
     let lines = history_lines_for(&rows, &Out::plain());
-    assert!(lines[1].split_whitespace().any(|w| w == "moved"), "{}", lines[1]);
+    assert!(
+        lines[1].split_whitespace().any(|w| w == "moved"),
+        "{}",
+        lines[1]
+    );
 }
 
 #[test]
 fn history_takes_wide_and_json() {
     use clap::Parser;
-    assert!(lr_cli::commands::Cli::try_parse_from(["localrunner", "history", "--wide", "--json"]).is_ok());
+    assert!(
+        lr_cli::commands::Cli::try_parse_from(["localrunner", "history", "--wide", "--json"])
+            .is_ok()
+    );
 }

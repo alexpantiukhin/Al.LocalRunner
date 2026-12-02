@@ -53,7 +53,10 @@ fn a_second_file_starts_counting_again() {
 fn compose_files_are_named_as_edited_in_place_and_without_them_nothing_is_said() {
     assert_eq!(compose_note(&[]), "");
     let note = compose_note(&["a/compose.yml".into(), "b.yml".into()]);
-    assert!(note.contains("a/compose.yml, b.yml") && note.contains("in place"), "{note}");
+    assert!(
+        note.contains("a/compose.yml, b.yml") && note.contains("in place"),
+        "{note}"
+    );
     assert!(note.contains("downloaded and verified first"), "{note}");
 }
 

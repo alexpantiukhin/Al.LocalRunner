@@ -141,7 +141,9 @@ fn a_wait_that_stopped_is_told_from_an_order_that_ended() {
     use lr_cli::commands::wait_events::Place;
     use lr_core::JobId;
     let job = JobId("j-2".into());
-    let lost = Ended::Lost { why: "closed".into() };
+    let lost = Ended::Lost {
+        why: "closed".into(),
+    };
     assert_eq!(lost.process_code(), EXIT_LOST);
     assert_eq!(Ended::TimedOut.process_code(), EXIT_TIMED_OUT);
     let json = ended_json_at(&job, &lost, &Place::default());
@@ -153,7 +155,10 @@ fn a_wait_that_stopped_is_told_from_an_order_that_ended() {
         "timeout"
     );
     let text = lost.stop_notice(&job).unwrap();
-    assert!(text.contains("the order may still be running") && text.contains("localrunner wait j-2"), "{text}");
+    assert!(
+        text.contains("the order may still be running") && text.contains("localrunner wait j-2"),
+        "{text}"
+    );
     assert!(Ended::Rejected.finished() && Ended::Rejected.stop_notice(&job).is_none());
 }
 
@@ -165,8 +170,17 @@ fn wait_says_where_the_order_ran_and_that_it_moved() {
     let job = JobId("j-3".into());
     let mut place = Place::default();
     assert_eq!(place.line(&job), None);
-    place.observe(&QueueEvent::JobStarted { job: job.clone(), runner: "vps:vps-1b74".to_string() }, &job);
-    assert_eq!(place.line(&job).unwrap(), "job j-3: ran on runner vps:vps-1b74");
+    place.observe(
+        &QueueEvent::JobStarted {
+            job: job.clone(),
+            runner: "vps:vps-1b74".to_string(),
+        },
+        &job,
+    );
+    assert_eq!(
+        place.line(&job).unwrap(),
+        "job j-3: ran on runner vps:vps-1b74"
+    );
     place.moved = true;
     assert!(place.line(&job).unwrap().contains("moved"));
 }

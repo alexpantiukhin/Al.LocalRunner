@@ -390,7 +390,9 @@ pub fn open_in_browser(url: &str) -> Result<(), String> {
         .stderr(std::process::Stdio::null())
         .spawn()
         .map(|_| ())
-        .map_err(|e| format!("cannot open the browser ({program}: {e}); open the link above by hand"))
+        .map_err(|e| {
+            format!("cannot open the browser ({program}: {e}); open the link above by hand")
+        })
 }
 
 /// `url` as the line is printed: with `hyperlinks` it is an OSC 8 link whose text is the URL
@@ -408,9 +410,14 @@ fn hyperlinks_supported() -> bool {
     let no_color = std::env::var_os("NO_COLOR").is_some_and(|v| !v.is_empty());
     std::io::stdout().is_terminal()
         && !no_color
-        && ["WT_SESSION", "VTE_VERSION", "ITERM_SESSION_ID", "KITTY_WINDOW_ID"]
-            .iter()
-            .any(|v| std::env::var_os(v).is_some())
+        && [
+            "WT_SESSION",
+            "VTE_VERSION",
+            "ITERM_SESSION_ID",
+            "KITTY_WINDOW_ID",
+        ]
+        .iter()
+        .any(|v| std::env::var_os(v).is_some())
 }
 
 async fn serve(layout: &Layout, background: bool, open: bool) -> Result<i32, String> {

@@ -53,7 +53,11 @@ impl ArgSpec {
 pub fn declared_list(specs: &[ArgSpec]) -> String {
     match specs.is_empty() {
         true => "none".to_string(),
-        false => specs.iter().map(ArgSpec::brief).collect::<Vec<_>>().join("; "),
+        false => specs
+            .iter()
+            .map(ArgSpec::brief)
+            .collect::<Vec<_>>()
+            .join("; "),
     }
 }
 

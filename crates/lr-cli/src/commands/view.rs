@@ -293,14 +293,21 @@ pub fn unknown_queue_lines(
     since: Option<Timestamp>,
     orders: &[lr_proto::HubOrder],
 ) -> Vec<String> {
-    let at = since.map_or(String::new(), |t| format!(" at {}", super::timefmt::format_time(t)));
+    let at = since.map_or(String::new(), |t| {
+        format!(" at {}", super::timefmt::format_time(t))
+    });
     let mine: Vec<&lr_proto::HubOrder> = orders
         .iter()
         .filter(|o| o.broker.as_deref() == Some(name) && !o.outbox)
         .collect();
-    let mut lines = vec![format!("broker {name}: the queue is unknown (the broker is unreachable)")];
+    let mut lines = vec![format!(
+        "broker {name}: the queue is unknown (the broker is unreachable)"
+    )];
     if !mine.is_empty() {
-        lines.push(format!("  the hub remembers {} order(s) for it, last known state{at}:", mine.len()));
+        lines.push(format!(
+            "  the hub remembers {} order(s) for it, last known state{at}:",
+            mine.len()
+        ));
         for o in mine {
             lines.push(format!(
                 "    {}  {:?}  {}",

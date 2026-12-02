@@ -50,9 +50,14 @@ fn an_argument_without_a_default_is_required_and_the_rest_say_what_they_accept()
 fn the_table_has_one_row_per_argument_and_a_profile_without_arguments_says_so() {
     let lines = arg_lines("unit", &specs("unit"), &Out::plain());
     assert_eq!(lines.len(), 5, "{lines:?}");
-    assert!(lines[1].contains("NAME") && lines[1].contains("REQUIRED") && lines[1].contains("MANY"));
+    assert!(
+        lines[1].contains("NAME") && lines[1].contains("REQUIRED") && lines[1].contains("MANY")
+    );
     let none = arg_lines("plain", &specs("plain"), &Out::plain());
-    assert_eq!(none, vec!["profile plain takes no arguments: `--arg` is refused for it".to_string()]);
+    assert_eq!(
+        none,
+        vec!["profile plain takes no arguments: `--arg` is refused for it".to_string()]
+    );
 }
 
 #[test]
@@ -60,12 +65,23 @@ fn the_refusals_list_every_argument_the_profile_takes() {
     let parsed = lr_core::parse_profile_file(FILE).unwrap();
     let p = parsed.profiles.iter().find(|p| p.name == "unit").unwrap();
     let list = lr_core::declared_list(&p.args);
-    assert!(list.contains("ref (required, pattern") && list.contains("mode (default debug, one of debug|release)"), "{list}");
+    assert!(
+        list.contains("ref (required, pattern")
+            && list.contains("mode (default debug, one of debug|release)"),
+        "{list}"
+    );
     assert_eq!(lr_core::declared_list(&[]), "none");
 }
 
 #[test]
 fn profile_show_takes_a_name_and_json() {
-    assert!(lr_cli::commands::Cli::try_parse_from(["localrunner", "profile", "show", "unit", "--json"]).is_ok());
+    assert!(lr_cli::commands::Cli::try_parse_from([
+        "localrunner",
+        "profile",
+        "show",
+        "unit",
+        "--json"
+    ])
+    .is_ok());
     assert!(lr_cli::commands::Cli::try_parse_from(["localrunner", "profile", "show"]).is_err());
 }

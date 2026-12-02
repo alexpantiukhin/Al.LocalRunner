@@ -267,7 +267,11 @@ pub(crate) async fn on_cancel(s: &mut Session<'_>, c: RunnerCancel) {
         };
         s.shared
             .outbox
-            .push_once(&c.job, &result_msg(&c.job, f), "job result not stored, dropped")
+            .push_once(
+                &c.job,
+                &result_msg(&c.job, f),
+                "job result not stored, dropped",
+            )
             .await;
         return;
     }

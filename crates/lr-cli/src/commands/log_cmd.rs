@@ -203,7 +203,9 @@ pub fn choose_log(found: Vec<(String, String)>) -> Option<(String, String)> {
 /// groups that do not touch are told apart by a line `--`. Empty when nothing matches.
 pub fn grep_lines(text: &str, needle: &str, around: usize) -> String {
     let lines: Vec<&str> = text.split_inclusive('\n').collect();
-    let hits: Vec<usize> = (0..lines.len()).filter(|i| lines[*i].contains(needle)).collect();
+    let hits: Vec<usize> = (0..lines.len())
+        .filter(|i| lines[*i].contains(needle))
+        .collect();
     let mut out = String::new();
     let mut next = 0usize;
     for hit in hits {

@@ -1,8 +1,16 @@
 #[test]
 fn an_unknown_field_says_it_may_come_from_a_newer_release() {
-    let f = lr_core::parse_profile_file("[profile.a]\ncommand = \"x\"\ntimeout_s = 1\nfuture_key = 1\n").unwrap();
+    let f = lr_core::parse_profile_file(
+        "[profile.a]\ncommand = \"x\"\ntimeout_s = 1\nfuture_key = 1\n",
+    )
+    .unwrap();
     let e = f.broken[0].error.to_string();
-    assert!(e.contains("future_key") && e.contains("newer than this one") && e.contains("upgrade localrunner"), "{e}");
+    assert!(
+        e.contains("future_key")
+            && e.contains("newer than this one")
+            && e.contains("upgrade localrunner"),
+        "{e}"
+    );
 }
 
 #[test]

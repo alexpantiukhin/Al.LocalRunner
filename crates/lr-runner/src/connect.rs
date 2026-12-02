@@ -5,8 +5,8 @@ use crate::settings::MAX_HEARTBEAT_S;
 use lr_abstractions::{Frame, Level, Stop, Transport};
 use lr_core::{Endpoint, JobId};
 use lr_proto::{
-    receive, Ack, BrokerToRunner, Bye, CapabilitiesUpdate, DrainReason, Hello, PeerKind, ProtocolError,
-    ProtocolErrorCode, ReasonCode, Received, Resume, ResumePoint, RunnerToBroker,
+    receive, Ack, BrokerToRunner, Bye, CapabilitiesUpdate, DrainReason, Hello, PeerKind,
+    ProtocolError, ProtocolErrorCode, ReasonCode, Received, Resume, ResumePoint, RunnerToBroker,
     HEARTBEAT_INTERVAL_S, MISSED_HEARTBEATS_OFFLINE, PROTOCOL_VERSION,
 };
 use std::collections::{BTreeSet, VecDeque};

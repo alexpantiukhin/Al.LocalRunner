@@ -59,7 +59,10 @@ async fn below_a_gigabyte_the_wait_reason_shows_megabytes() {
     assert_eq!(disk_text(1024, false), "1 GB");
     assert_eq!(disk_text(2047, false), "1 GB");
     assert_eq!(disk_text(2047, true), "2 GB");
-    let wait = lr_core::scheduler::Wait::LowDisk { free_mb: 44, needed_mb: 60 };
+    let wait = lr_core::scheduler::Wait::LowDisk {
+        free_mb: 44,
+        needed_mb: 60,
+    };
     assert_eq!(wait.to_string(), "low disk: 44 MB free of 60 MB needed");
 }
 

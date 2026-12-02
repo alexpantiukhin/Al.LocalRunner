@@ -276,7 +276,9 @@ fn the_selection_reads_all_none_and_a_list_and_refuses_an_unknown_word() {
         Selection::parse("user, Codex"),
         Ok(Selection::Words(vec!["user".into(), "codex".into()]))
     );
-    assert!(Selection::parse("everything").unwrap_err().contains("everything"));
+    assert!(Selection::parse("everything")
+        .unwrap_err()
+        .contains("everything"));
     assert!(Selection::parse("").is_err());
 }
 
@@ -284,13 +286,24 @@ fn the_selection_reads_all_none_and_a_list_and_refuses_an_unknown_word() {
 fn without_a_selection_a_copy_of_another_project_is_left_alone_and_named_apart() {
     let fake = fresh();
     let lines = quiet(&fake, None, Some("D:\\work\\here"));
-    assert!(lines.iter().any(|l| l.starts_with("ok") && l.contains("in codex")), "{lines:?}");
     assert!(
-        lines.iter().any(|l| l.starts_with("note") && l.contains("another project, left alone")),
+        lines
+            .iter()
+            .any(|l| l.starts_with("ok") && l.contains("in codex")),
         "{lines:?}"
     );
     assert!(
-        !fake.calls.borrow().iter().any(|c| c.contains("--scope project")),
+        lines
+            .iter()
+            .any(|l| l.starts_with("note") && l.contains("another project, left alone")),
+        "{lines:?}"
+    );
+    assert!(
+        !fake
+            .calls
+            .borrow()
+            .iter()
+            .any(|c| c.contains("--scope project")),
         "{:?}",
         fake.calls
     );
@@ -301,16 +314,36 @@ fn a_copy_of_the_current_project_is_updated_without_a_selection() {
     let fake = fresh();
     let lines = quiet(&fake, None, Some("D:\\work\\Al.Tabs"));
     assert!(lines.iter().all(|l| l.starts_with("ok")), "{lines:?}");
-    assert!(fake.calls.borrow().iter().any(|c| c.contains("--scope project")));
+    assert!(fake
+        .calls
+        .borrow()
+        .iter()
+        .any(|c| c.contains("--scope project")));
 }
 
 #[test]
 fn a_selection_is_the_answer_and_only_the_named_copies_change() {
     let fake = fresh();
-    let lines = quiet(&fake, Some(&Selection::parse("codex").unwrap()), Some("D:\\work\\here"));
-    assert!(lines.iter().any(|l| l.starts_with("ok") && l.contains("in codex")), "{lines:?}");
-    assert!(lines.iter().any(|l| l.contains("not in --plugins")), "{lines:?}");
-    assert!(!fake.calls.borrow().iter().any(|c| c.contains("plugin update")));
+    let lines = quiet(
+        &fake,
+        Some(&Selection::parse("codex").unwrap()),
+        Some("D:\\work\\here"),
+    );
+    assert!(
+        lines
+            .iter()
+            .any(|l| l.starts_with("ok") && l.contains("in codex")),
+        "{lines:?}"
+    );
+    assert!(
+        lines.iter().any(|l| l.contains("not in --plugins")),
+        "{lines:?}"
+    );
+    assert!(!fake
+        .calls
+        .borrow()
+        .iter()
+        .any(|c| c.contains("plugin update")));
 }
 
 #[test]
@@ -318,7 +351,11 @@ fn all_takes_other_projects_and_none_changes_nothing() {
     let fake = fresh();
     let lines = quiet(&fake, Some(&Selection::All), Some("D:\\work\\here"));
     assert!(lines.iter().all(|l| l.starts_with("ok")), "{lines:?}");
-    assert!(fake.calls.borrow().iter().any(|c| c.contains("--scope project")));
+    assert!(fake
+        .calls
+        .borrow()
+        .iter()
+        .any(|c| c.contains("--scope project")));
     let fake = fresh();
     let lines = quiet(&fake, Some(&Selection::None), None);
     assert!(lines.iter().all(|l| l.starts_with("note")), "{lines:?}");

@@ -84,7 +84,9 @@ impl ArgSummary {
 /// none.
 pub fn arg_lines(name: &str, args: &[ArgSummary], out: &crate::render::Out) -> Vec<String> {
     if args.is_empty() {
-        return vec![format!("profile {name} takes no arguments: `--arg` is refused for it")];
+        return vec![format!(
+            "profile {name} takes no arguments: `--arg` is refused for it"
+        )];
     }
     let mut table = crate::render::Table::new(&["NAME", "REQUIRED", "DEFAULT", "ACCEPTS", "MANY"]);
     for a in args {

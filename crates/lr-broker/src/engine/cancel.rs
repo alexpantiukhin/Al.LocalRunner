@@ -120,7 +120,11 @@ impl Engine {
         self.diag(
             Level::Info,
             "cancel of an order",
-            &[("job", &key.job.0), ("by", &c.by.label), ("code", &c.code.to_string())],
+            &[
+                ("job", &key.job.0),
+                ("by", &c.by.label),
+                ("code", &c.code.to_string()),
+            ],
         );
         let cancel = Cancel {
             by: c.by.label.clone(),

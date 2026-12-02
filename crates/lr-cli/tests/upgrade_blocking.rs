@@ -11,7 +11,10 @@ fn job(id: &str, runner: &str) -> RunningJob {
 
 fn mixed() -> Activity {
     Activity {
-        running: vec!["j1 on local:r1 (tests)".into(), "j9 on vps:vps-1 (tests)".into()],
+        running: vec![
+            "j1 on local:r1 (tests)".into(),
+            "j9 on vps:vps-1 (tests)".into(),
+        ],
         running_jobs: vec![job("j1", "local:r1"), job("j9", "vps:vps-1")],
         queued: vec!["q1".into()],
         note: None,
@@ -34,7 +37,10 @@ fn only_the_jobs_of_the_runners_this_upgrade_stops_block_it() {
 #[test]
 fn the_wait_counts_only_the_blocking_jobs() {
     let (_, lines) = WaitProgress::start(&mixed().blocking(&local()));
-    assert!(lines[0].starts_with("waiting for 1 job to finish"), "{lines:?}");
+    assert!(
+        lines[0].starts_with("waiting for 1 job to finish"),
+        "{lines:?}"
+    );
     assert_eq!(lines.len(), 2, "{lines:?}");
 }
 
@@ -50,7 +56,10 @@ fn jobs_of_other_runners_are_named_as_not_waited_for() {
 
 #[test]
 fn the_refreshed_job_list_is_cut_to_the_blocking_jobs_too() {
-    let kept = own(vec![job("j1", "local:r1"), job("j9", "vps:vps-1")], &local());
+    let kept = own(
+        vec![job("j1", "local:r1"), job("j9", "vps:vps-1")],
+        &local(),
+    );
     assert_eq!(kept.len(), 1);
     assert_eq!(kept[0].job, "j1");
 }

@@ -83,7 +83,11 @@ impl Place {
     /// The line printed after the result: where the order ran; `None` when that is not known.
     pub fn line(&self, job: &JobId) -> Option<String> {
         let runner = self.runner.as_deref()?;
-        let moved = if self.moved { ", moved from the broker that took it first" } else { "" };
+        let moved = if self.moved {
+            ", moved from the broker that took it first"
+        } else {
+            ""
+        };
         Some(format!("job {job}: ran on runner {runner}{moved}"))
     }
 }

@@ -605,5 +605,7 @@ pub fn label_flag_hint(args: &[String]) -> Option<String> {
     }
     args.iter()
         .any(|a| a == "--label" || a.starts_with("--label="))
-        .then(|| format!("there is no --label on `{command}`: the label is given with `--as <label>`"))
+        .then(|| {
+            format!("there is no --label on `{command}`: the label is given with `--as <label>`")
+        })
 }

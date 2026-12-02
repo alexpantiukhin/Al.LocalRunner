@@ -26,7 +26,11 @@ fn a_runner_whose_file_lacks_a_required_key_is_refused_before_anything_is_replac
 fn a_runner_whose_file_loads_is_not_refused() {
     let dir = TempDir::new("config-refusal-ok");
     let layout = layout(&dir);
-    write_runner(&layout, "r1", &runner_template(Some("/usr/bin"), Some("/home/x")));
+    write_runner(
+        &layout,
+        "r1",
+        &runner_template(Some("/usr/bin"), Some("/home/x")),
+    );
     assert_eq!(config_refusal(&layout, "r1"), None);
 }
 
