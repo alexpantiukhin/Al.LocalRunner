@@ -492,6 +492,10 @@ pub enum ProfileAction {
         /// Print one JSON document instead of text.
         #[arg(long)]
         json: bool,
+        /// Print the commands of every profile, expanded; without it only one profile named on
+        /// the command line shows them, so a file of many profiles stays short.
+        #[arg(long)]
+        verbose: bool,
     },
     /// Show what one profile takes: its arguments with whether each is required, its default,
     /// what it accepts (`one_of` or `pattern`) and whether it may repeat. A script reads this

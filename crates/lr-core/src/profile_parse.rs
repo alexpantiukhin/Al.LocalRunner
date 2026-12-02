@@ -237,7 +237,7 @@ fn build_one(
     check_variant_keys(name, &value)?;
     let raw: RawProfile = value
         .try_into()
-        .map_err(|e: toml::de::Error| ProfileError::invalid(name, "", e.to_string()))?;
+        .map_err(|e: toml::de::Error| ProfileError::invalid(name, "", with_version_hint(&e)))?;
     build(name.to_string(), raw, sets)
 }
 
@@ -734,6 +734,37 @@ fn build_steps(
             })
         })
         .collect()
+}
+
+/// The release that introduced a profile field, for the fields added after 0.4.0; an older
+/// installation that meets one names the release to upgrade to. Add a line for every new field.
+const FIELD_SINCE: &[(&str, &str)] = &[
+    ("labels", "0.5.0"),
+    ("zones", "0.6.0"),
+    ("variant", "0.12.0"),
+    ("full", "0.15.0"),
+];
+
+/// The version that introduced `field`, when the table knows it.
+pub fn field_since(field: &str) -> Option<&'static str> {
+    FIELD_SINCE.iter().find(|(f, _)| *f == field).map(|(_, v)| *v)
+}
+
+/// The message of a TOML error; for an unknown field it adds which release brought the field, or
+/// that a newer release may know it.
+pub(crate) fn with_version_hint(e: &toml::de::Error) -> String {
+    let text = e.to_string();
+    if !e.message().starts_with("unknown field") {
+        return text;
+    }
+    let hint = match field_since(&error_key(e)) {
+        Some(v) => format!("the field is known since localrunner {v}: upgrade localrunner"),
+        None => format!(
+            "a typo, or a field of a release newer than this one ({}): check the name, or upgrade localrunner",
+            env!("CARGO_PKG_VERSION")
+        ),
+    };
+    format!("{text}\n{hint}")
 }
 
 fn error_key(e: &toml::de::Error) -> String {

@@ -44,7 +44,7 @@ pub use profile::{
 pub use profile_args::{declared_list, ArgSpec};
 pub use profile_bind::{bind_args, preview_args};
 pub use profile_parse::{
-    ignored_sections, parse_profile_file, parse_profiles, BrokenProfile, ProfileFile,
+    field_since, ignored_sections, parse_profile_file, parse_profiles, BrokenProfile, ProfileFile,
 };
 pub use queue::{
     Assignment, ClientView, Declared, GroupUsage, Order, QueueEntry, Reservation, RunnerView,

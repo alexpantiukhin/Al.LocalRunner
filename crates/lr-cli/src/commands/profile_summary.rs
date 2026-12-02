@@ -136,6 +136,10 @@ pub struct ProfileSummary {
     pub exclusive: Vec<String>,
     /// Programs the runner must declare.
     pub programs: Vec<String>,
+    /// Runner services the profile needs.
+    pub services: Vec<String>,
+    /// Named caches kept between runs; information, not a condition of matching.
+    pub cache: Vec<String>,
     /// Zones the profile may run in, when it limits them.
     pub allowed_zones: Vec<String>,
     /// Names of the arguments.
@@ -304,6 +308,8 @@ pub fn summarize(p: &Profile) -> ProfileSummary {
         tags: p.tags.clone(),
         exclusive: p.exclusive.clone(),
         programs: p.programs.iter().map(|x| x.name.clone()).collect(),
+        services: p.services.clone(),
+        cache: p.cache.clone(),
         allowed_zones: p
             .zones
             .as_ref()
@@ -316,8 +322,59 @@ pub fn summarize(p: &Profile) -> ProfileSummary {
     }
 }
 
-/// The text lines of the summary, one block per profile.
+/// The text lines of the summary, one block per profile, with the commands.
 pub fn summary_lines(list: &[ProfileSummary]) -> Vec<String> {
+    summary_lines_for(list, true)
+}
+
+/// One finding of `profile check`: which profile, which check and what it says.
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+pub struct Problem {
+    /// The profile; empty for a finding about the file.
+    pub profile: String,
+    /// The check that found it: `profile`, `needs`, `secrets`, `variants` or `run`.
+    pub check: &'static str,
+    /// `error` stops a run, `warning` does not.
+    pub level: &'static str,
+    /// What it says.
+    pub message: String,
+}
+
+/// The totals of a check: profiles, errors and warnings.
+#[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq)]
+pub struct Totals {
+    /// How many profiles were checked.
+    pub profiles: usize,
+    /// How many findings are errors.
+    pub errors: usize,
+    /// How many findings are warnings.
+    pub warnings: usize,
+}
+
+/// The totals of `profiles` checked with `problems`.
+pub fn totals(profiles: usize, problems: &[Problem]) -> Totals {
+    let count = |level: &str| problems.iter().filter(|p| p.level == level).count();
+    Totals {
+        profiles,
+        errors: count("error"),
+        warnings: count("warning"),
+    }
+}
+
+/// The last line of the text output: `30 profiles, 0 errors, 2 warnings`.
+pub fn totals_line(t: &Totals) -> String {
+    let noun = |n: usize, one: &str, many: &str| format!("{n} {}", if n == 1 { one } else { many });
+    format!(
+        "{}, {}, {}",
+        noun(t.profiles, "profile", "profiles"),
+        noun(t.errors, "error", "errors"),
+        noun(t.warnings, "warning", "warnings")
+    )
+}
+
+/// [`summary_lines`], without the commands (command, steps, zone and variant steps, expansions)
+/// unless `commands`: a file of many profiles stays short, one profile or `--verbose` shows them.
+pub fn summary_lines_for(list: &[ProfileSummary], commands: bool) -> Vec<String> {
     let mut out = Vec::new();
     for p in list {
         let platforms = if p.platforms.is_empty() {
@@ -345,40 +402,42 @@ pub fn summary_lines(list: &[ProfileSummary]) -> Vec<String> {
         } else if let Some(f) = &p.full {
             out.push(format!("  full run: profile {f}"));
         }
-        if let Some(c) = &p.command {
-            out.push(format!("  command: {c}"));
-        }
-        for s in &p.steps {
-            out.push(format!(
-                "  step {}: {} (timeout {} s)",
-                s.name, s.command, s.timeout_s
-            ));
-        }
-        for z in &p.zones {
-            if let Some(c) = &z.command {
-                out.push(format!("  zone {}: {c}", z.zone));
+        if commands {
+            if let Some(c) = &p.command {
+                out.push(format!("  command: {c}"));
             }
-            for s in &z.steps {
+            for s in &p.steps {
                 out.push(format!(
-                    "  zone {}, step {}: {} (timeout {} s)",
-                    z.zone, s.name, s.command, s.timeout_s
+                    "  step {}: {} (timeout {} s)",
+                    s.name, s.command, s.timeout_s
                 ));
             }
-        }
-        for v in &p.variants {
-            let filter = if v.when.is_empty() {
-                String::new()
-            } else {
-                format!(" ({})", v.when)
-            };
-            if let Some(c) = &v.command {
-                out.push(format!("  variant {}{filter}: {c}", v.name));
+            for z in &p.zones {
+                if let Some(c) = &z.command {
+                    out.push(format!("  zone {}: {c}", z.zone));
+                }
+                for s in &z.steps {
+                    out.push(format!(
+                        "  zone {}, step {}: {} (timeout {} s)",
+                        z.zone, s.name, s.command, s.timeout_s
+                    ));
+                }
             }
-            for s in &v.steps {
-                out.push(format!(
-                    "  variant {}{filter}, step {}: {} (timeout {} s)",
-                    v.name, s.name, s.command, s.timeout_s
-                ));
+            for v in &p.variants {
+                let filter = if v.when.is_empty() {
+                    String::new()
+                } else {
+                    format!(" ({})", v.when)
+                };
+                if let Some(c) = &v.command {
+                    out.push(format!("  variant {}{filter}: {c}", v.name));
+                }
+                for s in &v.steps {
+                    out.push(format!(
+                        "  variant {}{filter}, step {}: {} (timeout {} s)",
+                        v.name, s.name, s.command, s.timeout_s
+                    ));
+                }
             }
         }
         let list = |label: &str, v: &[String]| {
@@ -391,7 +450,9 @@ pub fn summary_lines(list: &[ProfileSummary]) -> Vec<String> {
             list("tags", &p.tags),
             list("exclusive", &p.exclusive),
             list("programs", &p.programs),
+            list("services", &p.services),
             list("zones", &p.allowed_zones),
+            list("cache (not a condition)", &p.cache),
         ]
         .into_iter()
         .flatten()
@@ -407,17 +468,19 @@ pub fn summary_lines(list: &[ProfileSummary]) -> Vec<String> {
         if !p.labels.is_empty() {
             out.push(format!("  labels: {}", p.labels.join(", ")));
         }
-        for e in &p.expansions {
-            if let Some(err) = &e.error {
-                out.push(format!("  expanded, {}: {err}", e.case));
-            }
-            for s in &e.steps {
-                let name = if p.command.is_some() {
-                    String::new()
-                } else {
-                    format!(", step {}", s.name)
-                };
-                out.push(format!("  expanded, {}{name}: {}", e.case, s.command));
+        if commands {
+            for e in &p.expansions {
+                if let Some(err) = &e.error {
+                    out.push(format!("  expanded, {}: {err}", e.case));
+                }
+                for s in &e.steps {
+                    let name = if p.command.is_some() {
+                        String::new()
+                    } else {
+                        format!(", step {}", s.name)
+                    };
+                    out.push(format!("  expanded, {}{name}: {}", e.case, s.command));
+                }
             }
         }
     }
