@@ -181,11 +181,27 @@ pub async fn find_log_with(
         out(&text);
         return Ok(b);
     }
+    if let Ok((_, text, _)) = super::read_cmd::explain_with_detail(client, &q.job, broker, None).await
+    {
+        return Err(no_log_error(&q.job, &text));
+    }
     problems.insert(
         0,
         format!("job {} is not found on the brokers of this hub", q.job),
     );
     Err(problems.join("\n"))
+}
+
+/// The error for an order the brokers recorded but that has no log (a refused order never ran):
+/// the order exists, and the answer of `explain` says why there is nothing to read.
+pub fn no_log_error(job: &JobId, explained: &str) -> String {
+    let why = explained
+        .lines()
+        .rev()
+        .find(|l| !l.trim().is_empty())
+        .unwrap_or_default()
+        .trim();
+    format!("job {job} has no log: {why}")
 }
 
 /// The log to show when several brokers know the job: a moved order is known to the broker
