@@ -595,6 +595,10 @@ pub struct UpgradeArgs {
     /// left alone and the rest is asked about once.
     #[arg(long, value_name = "WHICH", value_parser = crate::commands::plugin_update::Selection::parse)]
     pub plugins: Option<crate::commands::plugin_update::Selection>,
+    /// The global `--no-elevate`, set by the command so that the downloaded binary it starts
+    /// keeps it; not a flag of `upgrade`.
+    #[arg(skip)]
+    pub no_elevate: bool,
 }
 
 /// The line that follows clap's refusal of an unknown flag: the flag may belong to a release newer

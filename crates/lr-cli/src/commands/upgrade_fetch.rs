@@ -62,8 +62,11 @@ pub fn relaunch_args(layout: &Layout, args: &UpgradeArgs) -> Vec<String> {
         layout.root.display().to_string(),
         "--config-dir".to_string(),
         layout.config.display().to_string(),
-        "upgrade".to_string(),
     ];
+    if args.no_elevate {
+        out.push("--no-elevate".to_string());
+    }
+    out.push("upgrade".to_string());
     if let Some(dir) = &args.dir {
         out.extend(["--dir".to_string(), dir.display().to_string()]);
     }

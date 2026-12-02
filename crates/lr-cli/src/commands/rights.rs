@@ -105,6 +105,24 @@ pub fn ask_for_rights_as(
     user: Option<&str>,
     err: &mut dyn Write,
 ) -> Result<Outcome, String> {
+    ask_for_rights_consent(need, session, args, console, elevator, os, exe, user, false, err)
+}
+
+/// [`ask_for_rights_as`] where `yes` says the user has already agreed (`--yes` of the command
+/// that needs the rights): the question is not asked, so nothing waits for an answer.
+#[allow(clippy::too_many_arguments)]
+pub fn ask_for_rights_consent(
+    need: &Need<'_>,
+    session: &Session,
+    args: &[String],
+    console: &mut Console<'_>,
+    elevator: &dyn Elevator,
+    os: Os,
+    exe: &Path,
+    user: Option<&str>,
+    yes: bool,
+    err: &mut dyn Write,
+) -> Result<Outcome, String> {
     if session.dry_run || session.elevated || session.child {
         return Ok(Outcome::Here);
     }
@@ -126,7 +144,7 @@ pub fn ask_for_rights_as(
         "sudo"
     };
     let question = format!("ask for them now ({how})?");
-    if !super::confirm::confirm_short(need.what, &question, false, console)? {
+    if !super::confirm::confirm_short(need.what, &question, yes, console)? {
         let _ = writeln!(
             console.out,
             "not run: administrator rights were not granted"

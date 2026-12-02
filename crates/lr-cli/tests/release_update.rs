@@ -270,7 +270,18 @@ fn upgrade_args() -> UpgradeArgs {
         offline: None,
         compose: Vec::new(),
         plugins: None,
+        no_elevate: false,
     }
+}
+
+#[test]
+fn the_downloaded_binary_keeps_no_elevate_before_the_subcommand() {
+    let dir = TempDir::new("relaunch_no_elevate");
+    let layout = Layout::new(dir.path().join("state"), dir.path().join("config"));
+    let mut args = upgrade_args();
+    args.no_elevate = true;
+    let argv = relaunch_args(&layout, &args);
+    assert_eq!(&argv[4..6], ["--no-elevate", "upgrade"]);
 }
 
 #[test]
