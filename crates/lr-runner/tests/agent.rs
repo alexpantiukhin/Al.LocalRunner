@@ -566,3 +566,29 @@ async fn a_cancel_of_an_order_the_runner_never_received_is_answered_with_a_cance
     assert_eq!(r.state, JobState::Cancelled);
     assert_eq!(r.reason, Some(ReasonCode::CancelledByUser));
 }
+
+#[tokio::test]
+async fn new_tags_reach_the_broker_while_a_job_is_running() {
+    let rig = Rig::new();
+    tree(&rig);
+    rig.script("job-1", JobScript::new(vec![StepScript::new(600 * SEC, 0)]));
+    let (control, _h) = rig.start();
+    let b = Broker::accept(&rig).await;
+    b.assign(
+        "job-1",
+        1,
+        worktree_spec("/w/tree", vec![step("b", "make", 600)], 600),
+    )
+    .await;
+    b.next_job_msg().await.unwrap();
+    let mut next = rig.settings.clone();
+    next.tags.insert("gpu".into());
+    control.apply_settings(next);
+    let update = b
+        .until(|m| matches!(m, RunnerToBroker::CapabilitiesUpdate(_)))
+        .await;
+    let RunnerToBroker::CapabilitiesUpdate(update) = update else {
+        panic!("capabilities update")
+    };
+    assert!(update.capabilities.tags.contains("gpu"));
+}

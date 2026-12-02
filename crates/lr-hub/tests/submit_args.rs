@@ -349,6 +349,8 @@ async fn order_needs_with_the_flags_of_the_run_equals_what_the_order_of_submit_c
 const FETCHING: &str = "
 [profile.fetching]
 timeout_s = 60
+mem_mb = 128
+cpu = 1
 
 [profile.fetching.zone.local]
 command = \"cargo test\"
