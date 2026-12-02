@@ -53,13 +53,15 @@ pub fn is_moved(s: &JobSummary) -> bool {
 }
 
 /// The broker that holds the order a moved record continues at: another row of `rows` with the
-/// same job that is not itself moved.
+/// same job of the same client that is not itself moved.
 pub fn continues_at(rows: &[(String, JobSummary)], broker: &str, s: &JobSummary) -> Option<String> {
     if !is_moved(s) {
         return None;
     }
     rows.iter()
-        .find(|(b, o)| b != broker && o.job == s.job && !is_moved(o))
+        .find(|(b, o)| {
+            b != broker && o.job == s.job && o.client_label == s.client_label && !is_moved(o)
+        })
         .map(|(b, _)| b.clone())
 }
 
