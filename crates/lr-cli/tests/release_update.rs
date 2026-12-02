@@ -269,6 +269,7 @@ fn upgrade_args() -> UpgradeArgs {
         version: Some("0.3.0".into()),
         offline: None,
         compose: Vec::new(),
+        plugins: None,
     }
 }
 

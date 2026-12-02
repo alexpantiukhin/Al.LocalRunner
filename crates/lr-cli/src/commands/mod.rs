@@ -1047,15 +1047,19 @@ pub async fn run(cli: Cli) -> i32 {
             let (dry_run, relay, yes) = (a.dry_run, upgrade_cmd::is_relay(&a), a.yes);
             let bin_dir = a.dir.clone();
             let compose = a.compose.clone();
+            let plugins = a.plugins.clone();
             let code = upgrade_cmd::upgrade(&layout, a, no_elevate, elevated_child).await;
             if code.is_ok() && !relay {
                 let mut stdio = confirm::Stdio::new();
                 let mut console = stdio.console();
-                for line in plugin_update::offer_updates(
+                let here = std::env::current_dir().ok();
+                for line in plugin_update::offer_updates_for(
                     &plugin_update::OsAgents,
                     env!("CARGO_PKG_VERSION"),
                     yes,
                     dry_run,
+                    plugins.as_ref(),
+                    here.as_deref(),
                     &mut console,
                 ) {
                     println!("{line}");

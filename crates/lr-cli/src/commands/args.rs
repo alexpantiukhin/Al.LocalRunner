@@ -569,4 +569,9 @@ pub struct UpgradeArgs {
     /// new version and the services with no running job are recreated.
     #[arg(long, value_name = "FILE")]
     pub compose: Vec<PathBuf>,
+    /// Which outdated plugin copies to update without asking: `all`, `none`, or a list of
+    /// `user`, `project`, `claude`, `codex`. Without it the copies of other repositories are
+    /// left alone and the rest is asked about once.
+    #[arg(long, value_name = "WHICH", value_parser = crate::commands::plugin_update::Selection::parse)]
+    pub plugins: Option<crate::commands::plugin_update::Selection>,
 }
