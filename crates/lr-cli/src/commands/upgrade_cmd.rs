@@ -569,6 +569,7 @@ impl Job<'_> {
             }
         }
         let service = self.layout.broker_is_service();
+        let dashboard_was_running = self.running.hub && roles.dashboard_running().await;
         let stop = stop_names(self.running, service);
         let mut services = std::collections::BTreeSet::new();
         let mut names: std::collections::BTreeSet<String> =
@@ -617,6 +618,9 @@ impl Job<'_> {
                     self.new.text
                 );
             }
+        }
+        if dashboard_was_running {
+            println!("dashboard: stops with the hub and starts again with a new link (the old link stops working)");
         }
         let mut checked: std::collections::BTreeSet<String> =
             self.layout.runner_names().into_iter().collect();
@@ -687,6 +691,16 @@ impl Job<'_> {
             );
         }
         replaced?;
+        let dashboard_line = match dashboard_was_running && !self.dry_run {
+            false => None,
+            true => Some(match roles.start_dashboard().await {
+                Ok(link) => (Level::Info, format!("dashboard: started again: {link}")),
+                Err(e) => (
+                    Level::Warn,
+                    format!("dashboard: not started again ({e}); start it with `localrunner dashboard`"),
+                ),
+            }),
+        };
         let names: Vec<String> = services.iter().cloned().collect();
         let started = match names.is_empty() {
             true => Vec::new(),
@@ -722,6 +736,9 @@ impl Job<'_> {
         }
         for line in report_lines(self.pool, &restarted, self.new, protocol_changed) {
             summary.line(Level::Warn, line);
+        }
+        if let Some((level, line)) = dashboard_line {
+            summary.line(level, line);
         }
         for name in &started {
             summary.line(

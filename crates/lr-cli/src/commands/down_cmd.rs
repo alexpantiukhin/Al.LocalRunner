@@ -348,6 +348,15 @@ pub trait Roles: Send + Sync {
     async fn stop_dashboard(&self) -> bool {
         false
     }
+    /// Whether the dashboard of this user runs now.
+    async fn dashboard_running(&self) -> bool {
+        false
+    }
+    /// Starts the dashboard of this user in the background; the link it prints, or why it did
+    /// not start.
+    async fn start_dashboard(&self) -> Result<String, String> {
+        Err("this installation cannot start a dashboard".into())
+    }
     /// Stops the broker as [`stop_broker`] does.
     async fn stop_broker(&self) -> Result<Option<Vec<String>>, String>;
     /// Whether the broker runs under the OS service manager.
@@ -473,6 +482,20 @@ impl Roles for IpcRoles<'_> {
 
     async fn stop_dashboard(&self) -> bool {
         crate::dashboard_channel::stop_running(self.layout).await
+    }
+
+    async fn dashboard_running(&self) -> bool {
+        match crate::dashboard_channel::find_running(self.layout).await {
+            Some(client) => {
+                client.close().await;
+                true
+            }
+            None => false,
+        }
+    }
+
+    async fn start_dashboard(&self) -> Result<String, String> {
+        crate::dashboard::background_link(self.layout).await
     }
 
     async fn stop_broker(&self) -> Result<Option<Vec<String>>, String> {

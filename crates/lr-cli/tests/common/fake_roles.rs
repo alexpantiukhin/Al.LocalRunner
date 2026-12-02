@@ -38,6 +38,9 @@ pub struct FakeRoles {
     pub pool_hangs: bool,
     pub service_rights: bool,
     pub service_starts: Mutex<Vec<Vec<String>>>,
+    pub dashboard: bool,
+    pub dashboard_fails: bool,
+    pub dashboard_starts: AtomicUsize,
 }
 
 impl FakeRoles {
@@ -62,6 +65,9 @@ impl FakeRoles {
             pool_hangs: false,
             service_rights: true,
             service_starts: Mutex::new(Vec::new()),
+            dashboard: false,
+            dashboard_fails: false,
+            dashboard_starts: AtomicUsize::new(0),
         }
     }
 
@@ -105,6 +111,18 @@ impl Roles for FakeRoles {
 
     async fn runner_service(&self, _name: &str) -> Option<Option<bool>> {
         self.service_runner
+    }
+
+    async fn dashboard_running(&self) -> bool {
+        self.dashboard
+    }
+
+    async fn start_dashboard(&self) -> Result<String, String> {
+        self.dashboard_starts.fetch_add(1, Ordering::SeqCst);
+        match self.dashboard_fails {
+            true => Err("the port is busy".into()),
+            false => Ok("http://127.0.0.1:50000/?token=t".into()),
+        }
     }
 
     async fn start_runner_services(&self, names: &[String]) -> Vec<String> {

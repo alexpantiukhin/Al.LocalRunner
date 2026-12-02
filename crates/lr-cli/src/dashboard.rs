@@ -319,15 +319,22 @@ pub async fn run(layout: &Layout, foreground: bool, background: bool) -> Result<
     if foreground {
         return serve(layout, background).await;
     }
+    let link = background_link(layout).await?;
+    println!("{link}");
+    eprintln!("dashboard on loopback; `localrunner down` stops it");
+    Ok(0)
+}
+
+/// The link of the dashboard of this user with a new one-time token, starting the dashboard in
+/// the background first when none runs.
+pub async fn background_link(layout: &Layout) -> Result<String, String> {
     let client = match crate::dashboard_channel::find_running(layout).await {
         Some(client) => client,
         None => start_background(layout).await?,
     };
     let link = crate::dashboard_channel::request_link(&client).await;
     client.close().await;
-    println!("{}", link?);
-    eprintln!("dashboard on loopback; `localrunner down` stops it");
-    Ok(0)
+    link
 }
 
 async fn start_background(layout: &Layout) -> Result<IpcClient, String> {
