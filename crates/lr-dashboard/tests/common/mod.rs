@@ -7,7 +7,7 @@ use lr_abstractions::fakes::FakeDataSource;
 use lr_core::{JobId, JobState, StepState, Timestamp, Zone};
 use lr_proto::{
     BrokerStatus, DashboardEvent, DashboardJob, DashboardList, DashboardSnapshot, JobDetail,
-    JobSummary, RunnerFit, StatsView, StepView, WireSource,
+    JobSummary, RunnerFit, StepView, WireSource,
 };
 
 pub const XSS: &str = "<script>alert(1)</script>\"'&";
@@ -127,10 +127,6 @@ pub fn snapshot() -> DashboardSnapshot {
         ],
         runners: vec![],
         runner_cards: vec![],
-        stats: StatsView {
-            profiles: vec![],
-            clients: vec![],
-        },
         history_page: None,
         queue_count: None,
     }

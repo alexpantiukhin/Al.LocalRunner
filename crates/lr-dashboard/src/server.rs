@@ -6,7 +6,7 @@ use axum::http::{header, HeaderName, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{middleware, Json, Router};
-use lr_abstractions::{DataSource, HistoryWindow};
+use lr_abstractions::{DataSource, HistoryWindow, LoadQuery};
 use lr_core::JobId;
 use lr_proto::DashboardSnapshot;
 use serde::{Deserialize, Serialize};
@@ -201,6 +201,7 @@ where
             .route("/api/snapshot", get(snapshot_json::<D>))
             .route("/api/log/{job}", get(log::<D>))
             .route("/api/explain/{job}", get(explain::<D>))
+            .route("/api/load", get(load::<D>))
             .route("/api/events", get(sse::events::<D>))
             .route("/api/cancel", post(actions::cancel::<D>))
             .route("/api/cancel-many", post(actions::cancel_many::<D>))
@@ -384,6 +385,47 @@ where
             )
                 .into_response()
         }
+        Err(e) => data_error(&e),
+    }
+}
+
+const LOAD_PERIOD_MIN_S: u64 = 60;
+const LOAD_PERIOD_MAX_S: u64 = 366 * 24 * 3600;
+
+#[derive(Deserialize)]
+struct LoadParams {
+    period: u64,
+    broker: Option<String>,
+    runner: Option<String>,
+    client: Option<String>,
+}
+
+fn named(value: Option<String>) -> Option<String> {
+    value.filter(|v| !v.is_empty())
+}
+
+async fn load<D>(
+    State(state): State<Arc<AppState<D>>>,
+    Query(params): Query<LoadParams>,
+) -> Response
+where
+    D: DataSource + 'static,
+{
+    if !(LOAD_PERIOD_MIN_S..=LOAD_PERIOD_MAX_S).contains(&params.period) {
+        return (
+            StatusCode::BAD_REQUEST,
+            format!("period is {LOAD_PERIOD_MIN_S}..={LOAD_PERIOD_MAX_S} seconds"),
+        )
+            .into_response();
+    }
+    let query = LoadQuery {
+        period_s: params.period,
+        broker: named(params.broker),
+        runner: named(params.runner),
+        client: named(params.client),
+    };
+    match state.source.load(query).await {
+        Ok(report) => Json(report).into_response(),
         Err(e) => data_error(&e),
     }
 }

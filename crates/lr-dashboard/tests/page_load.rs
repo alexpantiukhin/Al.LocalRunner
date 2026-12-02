@@ -1,0 +1,786 @@
+mod common;
+
+use serde_json::{json, Value};
+
+const DOM: &str = include_str!("page_dom.js");
+const CHARTS: &str = include_str!("../src/page_charts.js");
+const LOAD: &str = include_str!("../src/page_load.js");
+const GRAPH: &str = include_str!("../src/page_graph.js");
+const PAGE: &str = include_str!("../src/page.js");
+const HTML: &str = include_str!("../src/page.html");
+
+const LIVE: &str = "{ live: true, logs: {} }";
+
+fn summary(min: u64, avg: u64, median: u64, p95: u64, max: u64) -> Value {
+    json!({"count": 5, "min": min, "avg": avg, "median": median, "p95": p95, "max": max})
+}
+
+fn report() -> Value {
+    let jobs = json!({
+        "run_ms": summary(10_000, 90_000, 80_000, 300_000, 400_000),
+        "req_mem_mb": summary(512, 2048, 2048, 4096, 8192),
+        "req_cpu": summary(1, 2, 2, 4, 4),
+        "req_timeout_s": summary(600, 1200, 1200, 1800, 3600),
+        "peak_mem_mb": summary(100, 900, 800, 3000, 3500),
+        "peak_vs_req_pct": summary(5, 44, 40, 80, 91)
+    });
+    let row = |extra: Value| {
+        let mut v = jobs.clone();
+        for (k, x) in extra.as_object().unwrap() {
+            v[k] = x.clone();
+        }
+        v
+    };
+    let v = json!({
+        "taken_at": 1_700_000_100_000u64,
+        "since": 1_700_000_100_000u64 - 86_400_000,
+        "truncated": false,
+        "brokers": [
+            row(json!({"name": "home", "runners": 2, "mem_mb": 32768, "cpu": 16, "runs": 30, "lost": 1,
+                "busy_ms": 36_000_000u64, "mem_fill_bp": 4200, "cpu_fill_bp": 3100})),
+            row(json!({"name": "vps", "runners": 1, "mem_mb": 4096, "cpu": 4, "runs": 10, "lost": 0,
+                "busy_ms": 12_000_000u64, "mem_fill_bp": 1500, "cpu_fill_bp": 900}))
+        ],
+        "runners": [
+            row(json!({"name": "box-1", "broker": "home", "runners": 1, "mem_mb": 16384, "cpu": 8, "runs": 25,
+                "lost": 1, "busy_ms": 30_000_000u64})),
+            row(json!({"name": "box-2", "broker": "home", "runners": 1, "mem_mb": 16384, "cpu": 8, "runs": 5,
+                "busy_ms": 6_000_000u64})),
+            row(json!({"name": "vps-1", "broker": "vps", "runners": 1, "mem_mb": 4096, "cpu": 4, "runs": 10,
+                "busy_ms": 12_000_000u64}))
+        ],
+        "clients": [
+            row(json!({"name": "alex@laptop", "key": "c-alex", "runs": 28, "busy_ms": 40_000_000u64,
+                "wait_ms": summary(0, 60_000, 30_000, 240_000, 600_000)})),
+            row(json!({"name": "key-7", "key": "key-7", "runs": 12, "busy_ms": 8_000_000u64,
+                "wait_ms": summary(1_000, 1_500_000, 1_234_000, 2_000_000, 2_500_000)}))
+        ],
+        "wait_ms": summary(0, 4_000_000, 4_242_000, 5_000_000, 6_000_000),
+        "without_load": []
+    });
+    serde_json::from_value::<lr_proto::LoadReport>(v.clone()).expect("the fixture is a LoadReport");
+    v
+}
+
+const HELP: &str = r##"
+  var asks = function () { return urls.filter(function (u) { return u.indexOf("/api/load") === 0; }); };
+  var press = function (k) { handlers["doc:keydown"]({ key: k, target: { tagName: "BODY" }, preventDefault: function () {} }); };
+  var find = function (root, pred, acc) { acc = acc || []; if (pred(root)) acc.push(root); (root.children || []).forEach(function (c) { find(c, pred, acc); }); return acc; };
+  var block = function (name) { var b = find($("ld-blocks"), function (n) { return n.attrs && n.attrs["data-block"] === name; })[0]; return b ? b.text() : null; };
+  var shown = function () { return $("ld-note").text() + "\n" + $("ld-blocks").text(); };
+  var set = function (id, value) { $(id).value = value; $(id).fire("change"); };
+  var later = [], plainTimeout = setTimeout;
+  globalThis.setTimeout = function (f, ms) { if (ms === 300) { later.push(f); return 0; } return plainTimeout(f, ms); };
+"##;
+
+fn run_with(config: &str, report: &Value, scenario: &str, test: &str) -> Value {
+    let first = serde_json::to_string(&common::snapshot()).unwrap();
+    let program = format!(
+        "{DOM}\nstart({config}, {first});\nloadData = {report};\n{CHARTS}\n{LOAD}\n{GRAPH}\n{PAGE}\n\
+         var $ = function (id) {{ return document.getElementById(id); }};\n\
+         (async function () {{ var out = {{}};\n{HELP}\n{scenario}\n\
+         console.log(JSON.stringify(out)); }}()).catch(function (e) {{ console.error(e); process.exit(1); }});"
+    );
+    common::node::run(&program, test)
+}
+
+fn run(scenario: &str, test: &str) -> Value {
+    run_with(LIVE, &report(), scenario, test)
+}
+
+fn text(out: &Value, key: &str) -> String {
+    out[key].as_str().unwrap_or_default().to_string()
+}
+
+#[test]
+fn opening_the_stats_tab_asks_for_the_load_once_and_a_snapshot_refresh_does_not_ask_again() {
+    let out = run(
+        r##"
+  sources[0].onopen(); await tick();
+  out.before = asks().length;
+  press("g"); press("s"); await tick();
+  out.opened = asks().slice();
+  out.hidden = $("tab-stats").hidden;
+  out.text = shown();
+  sources[0].listeners.update(); later.splice(0).forEach(function (f) { f(); }); await tick();
+  sources[0].onopen(); await tick();
+  out.after = asks().length;
+  out.again = shown();
+"##,
+        "opening_the_stats_tab_asks_once",
+    );
+    assert_eq!(out["before"], 0, "{out}");
+    assert_eq!(out["opened"], json!(["/api/load?period=86400"]), "{out}");
+    assert_eq!(out["hidden"], false, "g s opens the tab: {out}");
+    assert!(text(&out, "text").contains("home"), "{out}");
+    assert_eq!(out["after"], 1, "a snapshot refresh does not ask: {out}");
+    assert!(text(&out, "again").contains("home"), "{out}");
+}
+
+#[test]
+fn refresh_asks_again_and_changing_a_control_asks_again() {
+    let out = run(
+        r##"
+  press("g"); press("s"); await tick();
+  $("ld-refresh").fire("click"); await tick();
+  out.refreshed = asks().length;
+  set("ld-period", "3600"); await tick();
+  out.period = asks().slice();
+  $("ld-show-hub").checked = false; $("ld-show-hub").fire("change"); await tick();
+  out.toggled = asks().length;
+  out.stamp = $("ld-stamp").textContent;
+"##,
+        "refresh_asks_again",
+    );
+    assert_eq!(out["refreshed"], 2, "{out}");
+    assert_eq!(out["period"][2], "/api/load?period=3600", "{out}");
+    assert_eq!(out["toggled"], 3, "a block toggle only redraws: {out}");
+    let stamp = text(&out, "stamp");
+    assert!(
+        stamp.starts_with("as of ") && stamp.len() == "as of HH:MM:SS".len(),
+        "{stamp}"
+    );
+}
+
+#[test]
+fn the_common_filter_bar_is_hidden_on_the_stats_tab_only() {
+    let out = run(
+        r##"
+  out.queue = $("filters").hidden;
+  press("g"); press("s"); await tick();
+  out.stats = $("filters").hidden;
+  press("g"); press("q"); await tick();
+  out.back = $("filters").hidden;
+"##,
+        "the_common_filter_bar_is_hidden_on_the_stats_tab_only",
+    );
+    assert_eq!(out["queue"], false, "{out}");
+    assert_eq!(out["stats"], true, "{out}");
+    assert_eq!(out["back"], false, "{out}");
+}
+
+#[test]
+fn the_ask_carries_period_and_filters() {
+    let out = run(
+        r##"
+  press("g"); press("s"); await tick();
+  set("ld-period", "3600"); await tick();
+  set("ld-broker", "vps"); await tick();
+  out.broker = asks().pop();
+  set("ld-runner", "vps-1"); await tick();
+  set("ld-client", "key 7"); await tick();
+  out.all = asks().pop();
+  set("ld-period", "custom"); await tick();
+  set("ld-hours", "2"); await tick();
+  out.custom = asks().pop();
+  out.brokers = $("ld-broker").children.map(function (o) { return o.attrs.value; });
+"##,
+        "the_ask_carries_period_and_filters",
+    );
+    assert_eq!(out["broker"], "/api/load?period=3600&broker=vps", "{out}");
+    assert_eq!(
+        out["all"], "/api/load?period=3600&broker=vps&runner=vps-1&client=key%207",
+        "{out}"
+    );
+    assert_eq!(
+        out["custom"], "/api/load?period=7200&broker=vps&runner=vps-1&client=key%207",
+        "{out}"
+    );
+    assert_eq!(out["brokers"], json!(["", "home", "vps"]), "{out}");
+}
+
+#[test]
+fn grouping_by_runner_or_client_redraws_without_a_new_ask() {
+    let out = run(
+        r##"
+  press("g"); press("s"); await tick();
+  out.broker = block("group");
+  set("ld-group", "runner"); await tick();
+  out.runner = block("group");
+  out.runnerJobs = block("jobs");
+  set("ld-group", "client"); await tick();
+  out.client = block("group");
+  set("ld-metric", "runs"); await tick();
+  out.runs = block("group");
+  out.asks = asks().length;
+"##,
+        "grouping_redraws_without_a_new_ask",
+    );
+    let broker = text(&out, "broker");
+    assert!(broker.contains("home (2 runners)"), "{broker}");
+    assert!(broker.contains("10h0m · 75% of all busy time"), "{broker}");
+    let runner = text(&out, "runner");
+    assert!(
+        runner.contains("box-1")
+            && runner.contains("vps-1")
+            && !runner.contains("home (2 runners)"),
+        "{runner}"
+    );
+    assert!(
+        text(&out, "runnerJobs").contains("box-2 · home — 5 jobs"),
+        "{out}"
+    );
+    let client = text(&out, "client");
+    assert!(
+        client.contains("key-7"),
+        "a client without a label is named by its key: {client}"
+    );
+    assert!(text(&out, "runs").contains("28 runs · 70%"), "{out}");
+    assert_eq!(out["asks"], 1, "{out}");
+}
+
+#[test]
+fn the_fill_metric_is_available_for_brokers_only_and_a_switch_away_resets_it_to_busy() {
+    let out = run(
+        r##"
+  press("g"); press("s"); await tick();
+  out.enabled = !$("ld-metric-fill").disabled;
+  set("ld-metric", "fill"); await tick();
+  out.fill = block("group");
+  set("ld-group", "runner"); await tick();
+  out.metric = $("ld-metric").value;
+  out.disabled = $("ld-metric-fill").disabled;
+  out.runner = block("group");
+  set("ld-group", "broker"); await tick();
+  out.back = { metric: $("ld-metric").value, disabled: $("ld-metric-fill").disabled };
+"##,
+        "the_fill_metric_is_for_brokers_only",
+    );
+    assert_eq!(out["enabled"], true, "{out}");
+    let fill = text(&out, "fill");
+    assert!(fill.contains("home · memory"), "{fill}");
+    assert!(fill.contains("42% of 32 GB on average"), "{fill}");
+    assert!(fill.contains("31% of 16 cores on average"), "{fill}");
+    assert_eq!(out["metric"], "busy", "{out}");
+    assert_eq!(out["disabled"], true, "{out}");
+    assert!(!text(&out, "runner").contains("on average"), "{out}");
+    assert_eq!(
+        out["back"],
+        json!({"metric": "busy", "disabled": false}),
+        "{out}"
+    );
+}
+
+#[test]
+fn wait_is_in_the_hub_block_and_in_no_group_row() {
+    let out = run(
+        r##"
+  press("g"); press("s"); await tick();
+  out.hub = block("hub");
+  out.groups = [];
+  ["broker", "runner", "client"].forEach(function (g) {
+    set("ld-group", g);
+    ["busy", "runs"].forEach(function (m) { set("ld-metric", m); out.groups.push(block("group")); });
+  });
+  out.jobs = block("jobs");
+  $("ld-show-hub").checked = false; $("ld-show-hub").fire("change");
+  out.hidden = block("hub");
+"##,
+        "wait_is_in_the_hub_block",
+    );
+    let hub = text(&out, "hub");
+    for want in [
+        "all orders",
+        "1h10m",
+        "by client: key-7",
+        "20m34s",
+        "by client: alex@laptop",
+        "30s",
+    ] {
+        assert!(hub.contains(want), "{want} in {hub}");
+    }
+    for g in out["groups"].as_array().unwrap() {
+        let g = g.as_str().unwrap();
+        assert!(
+            !g.contains("1h10m") && !g.contains("20m34s") && !g.to_lowercase().contains("wait"),
+            "{g}"
+        );
+    }
+    assert!(!text(&out, "jobs").contains("20m34s"), "{out}");
+    assert_eq!(out["hidden"], Value::Null, "{out}");
+}
+
+#[test]
+fn a_broker_without_load_is_named_in_a_note() {
+    let mut r = report();
+    r["without_load"] = json!(["ci-box", "old"]);
+    let out = run_with(
+        LIVE,
+        &r,
+        r##"press("g"); press("s"); await tick(); out.text = shown();"##,
+        "a_broker_without_load",
+    );
+    let shown = text(&out, "text");
+    assert!(
+        shown.contains("No statistics from: ci-box, old."),
+        "{shown}"
+    );
+    assert!(!shown.contains("oldest are left out"), "{shown}");
+}
+
+#[test]
+fn a_truncated_report_shows_its_note() {
+    let mut r = report();
+    r["truncated"] = json!(true);
+    let out = run_with(
+        LIVE,
+        &r,
+        r##"press("g"); press("s"); await tick(); out.text = shown();"##,
+        "a_truncated_report",
+    );
+    let shown = text(&out, "text");
+    assert!(
+        shown.contains("The broker holds more runs than were counted; the oldest are left out."),
+        "{shown}"
+    );
+    assert!(!shown.contains("No statistics from"), "{shown}");
+}
+
+#[test]
+fn a_static_snapshot_says_statistics_are_live_only_and_asks_nothing() {
+    let out = run_with(
+        "{ live: false, logs: {} }",
+        &report(),
+        r##"
+  press("g"); press("s"); await tick();
+  location.hash = "#tab=stats&ld_period=3600"; handlers.hashchange(); await tick();
+  out.text = shown();
+  out.controls = $("ld-controls").hidden;
+  out.asks = asks().length;
+  out.fetches = fetches.length;
+"##,
+        "a_static_snapshot_asks_nothing",
+    );
+    assert_eq!(
+        text(&out, "text").trim(),
+        "Statistics are shown by the live dashboard.",
+        "{out}"
+    );
+    assert_eq!(out["controls"], true, "{out}");
+    assert_eq!(out["asks"], 0, "{out}");
+    assert_eq!(out["fetches"], 0, "{out}");
+}
+
+#[test]
+fn the_choice_is_kept_in_the_address_and_restored() {
+    let out = run(
+        r##"
+  var saved = {};
+  localStorage.setItem = function (k, v) { saved[k] = v; };
+  localStorage.getItem = function (k) { return saved[k] == null ? null : saved[k]; };
+  press("g"); press("s"); await tick();
+  out.plain = location.hash;
+  set("ld-group", "client"); set("ld-metric", "runs"); set("ld-period", "604800"); await tick();
+  set("ld-broker", "vps"); await tick();
+  $("ld-show-lost").checked = false; $("ld-show-lost").fire("change");
+  out.hash = location.hash;
+  out.stored = JSON.parse(saved["lr.load"]);
+  location.hash = "#tab=stats&ld_group=runner&ld_period=custom&ld_hours=5&ld_runner=box-1";
+  handlers.hashchange(); await tick();
+  out.restored = { group: $("ld-group").value, metric: $("ld-metric").value, period: $("ld-period").value,
+    hours: $("ld-hours").value, runner: $("ld-runner").value, broker: $("ld-broker").value, ask: asks().pop(),
+    lost: $("ld-show-lost").checked, lostBlock: block("lost") };
+  saved["lr.load"] = JSON.stringify({ group: "client", metric: "runs", period: "3600", show: { hub: false } });
+  location.hash = "#tab=stats";
+  handlers.hashchange(); await tick();
+  out.fromStore = { group: $("ld-group").value, metric: $("ld-metric").value, ask: asks().pop(), hub: block("hub") };
+"##,
+        "the_choice_is_kept_in_the_address",
+    );
+    assert_eq!(
+        out["plain"], "#tab=stats",
+        "defaults stay out of the address: {out}"
+    );
+    let hash = text(&out, "hash");
+    for want in [
+        "tab=stats",
+        "ld_group=client",
+        "ld_metric=runs",
+        "ld_period=604800",
+        "ld_broker=vps",
+    ] {
+        assert!(hash.contains(want), "{want} in {hash}");
+    }
+    assert_eq!(out["stored"]["group"], "client", "{out}");
+    assert_eq!(out["stored"]["show"]["lost"], false, "{out}");
+    assert_eq!(
+        out["restored"],
+        json!({"group": "runner", "metric": "busy", "period": "custom", "hours": "5", "runner": "box-1",
+            "broker": "", "ask": "/api/load?period=18000&runner=box-1", "lost": false, "lostBlock": null}),
+        "{out}"
+    );
+    assert_eq!(
+        out["fromStore"],
+        json!({"group": "client", "metric": "runs", "ask": "/api/load?period=3600", "hub": null}),
+        "{out}"
+    );
+}
+
+#[test]
+fn there_is_no_profile_on_the_tab() {
+    let start = HTML.find("<section id=\"tab-stats\"").unwrap();
+    let end = start + HTML[start..].find("</section>").unwrap();
+    let markup = &HTML[start..end];
+    assert!(markup.contains("id=\"ld-group\""), "{markup}");
+    assert!(!markup.to_lowercase().contains("profile"), "{markup}");
+    let out = run(
+        r##"
+  location.hash = "#tab=stats&profile=zzz"; handlers.hashchange(); await tick();
+  out.texts = [];
+  ["broker", "runner", "client"].forEach(function (g) {
+    set("ld-group", g);
+    ["busy", "runs"].forEach(function (m) { set("ld-metric", m); out.texts.push(shown()); });
+  });
+"##,
+        "there_is_no_profile_on_the_tab",
+    );
+    let texts = out["texts"].as_array().unwrap();
+    assert!(
+        texts[0].as_str().unwrap().contains("home"),
+        "the profile filter does not hide the load: {out}"
+    );
+    for t in texts {
+        assert!(
+            !t.as_str().unwrap().to_lowercase().contains("profile"),
+            "{t}"
+        );
+    }
+}
+
+#[test]
+fn an_error_from_the_route_shows_its_text_and_keeps_the_last_report() {
+    let out = run(
+        r##"
+  press("g"); press("s"); await tick();
+  loadFail = { status: 503, text: "statistics are not served by this source" };
+  $("ld-refresh").fire("click"); await tick();
+  out.text = shown();
+"##,
+        "an_error_from_the_route",
+    );
+    let shown = text(&out, "text");
+    assert!(
+        shown.contains("503 statistics are not served by this source"),
+        "{shown}"
+    );
+    assert!(
+        shown.contains("home (2 runners)"),
+        "the last report stays: {shown}"
+    );
+}
+
+#[test]
+fn the_export_of_the_stats_tab_is_the_rows_of_the_report() {
+    let out = run(
+        r##"
+  var blobs = [];
+  globalThis.Blob = function (parts) { this.text = parts.join(""); };
+  globalThis.URL = { createObjectURL: function (b) { blobs.push(b.text); return "blob:x"; }, revokeObjectURL: function () {} };
+  loadFail = { status: 503, text: "down" };
+  press("g"); press("s"); await tick();
+  $("export-json").fire("click");
+  loadFail = null;
+  $("ld-refresh").fire("click"); await tick();
+  set("ld-group", "runner");
+  $("export-json").fire("click");
+  $("export-csv").fire("click");
+  out.blobs = blobs;
+"##,
+        "the_export_of_the_stats_tab",
+    );
+    let blobs = out["blobs"].as_array().unwrap();
+    assert_eq!(blobs[0], "[]", "nothing loaded, nothing exported: {out}");
+    let rows: Value = serde_json::from_str(blobs[1].as_str().unwrap()).unwrap();
+    let names: Vec<&str> = rows
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| r["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(names, ["box-1", "box-2", "vps-1"], "{out}");
+    assert_eq!(blobs[2].as_str().unwrap().lines().count(), 4, "{out}");
+}
+
+#[test]
+fn the_client_filter_shows_the_label_and_asks_with_the_key() {
+    let out = run(
+        r##"
+  press("g"); press("s"); await tick();
+  out.options = $("ld-client").children.map(function (o) { return [o.attrs.value, o.textContent]; });
+  set("ld-client", "c-alex"); await tick();
+  out.ask = asks().pop();
+  out.chosen = $("ld-client").value;
+"##,
+        "the_client_filter_asks_with_the_key",
+    );
+    assert_eq!(
+        out["options"],
+        json!([["", "all"], ["c-alex", "alex@laptop"], ["key-7", "key-7"]]),
+        "{out}"
+    );
+    assert_eq!(out["ask"], "/api/load?period=86400&client=c-alex", "{out}");
+    assert_eq!(out["chosen"], "c-alex", "{out}");
+}
+
+#[test]
+fn a_broker_row_expands_into_its_runners_and_closes_again() {
+    let out = run(
+        r##"
+  press("g"); press("s"); await tick();
+  var row = function (name) { return find($("ld-blocks"), function (n) { return n.attrs && n.attrs["data-broker"] === name; })[0]; };
+  var subs = function (name) { var s = find($("ld-blocks"), function (n) { return n.attrs && n.attrs["data-runners-of"] === name; })[0]; return s ? s.text() : null; };
+  out.closed = { home: subs("home"), expanded: row("home").attrs["aria-expanded"] };
+  row("home").fire("click");
+  out.open = { home: subs("home"), vps: subs("vps"), expanded: row("home").attrs["aria-expanded"] };
+  row("home").fire("click");
+  out.again = subs("home");
+  out.asks = asks().length;
+"##,
+        "a_broker_row_expands",
+    );
+    assert_eq!(out["closed"]["home"], Value::Null, "{out}");
+    assert_eq!(out["closed"]["expanded"], "false", "{out}");
+    let home = out["open"]["home"].as_str().unwrap();
+    assert!(home.contains("box-1") && home.contains("box-2"), "{home}");
+    assert!(home.contains("8h20m · 63% of all busy time"), "{home}");
+    assert!(!home.contains("vps-1"), "{home}");
+    assert_eq!(out["open"]["vps"], Value::Null, "{out}");
+    assert_eq!(out["open"]["expanded"], "true", "{out}");
+    assert_eq!(out["again"], Value::Null, "a second click closes it: {out}");
+    assert_eq!(out["asks"], 1, "opening a row asks nothing: {out}");
+}
+
+#[test]
+fn a_snapshot_update_does_not_redraw_the_stats_tab() {
+    let out = run(
+        r##"
+  sources[0].onopen(); await tick();
+  press("g"); press("s"); await tick();
+  var block = $("ld-blocks").children[0], option = $("ld-client").children[1];
+  sources[0].listeners.update(); later.splice(0).forEach(function (f) { f(); }); await tick();
+  sources[0].onopen(); await tick();
+  out.sameBlock = $("ld-blocks").children[0] === block;
+  out.sameOption = $("ld-client").children[1] === option;
+  out.asks = asks().length;
+  set("ld-group", "runner");
+  out.redrawn = $("ld-blocks").children[0] !== block;
+"##,
+        "a_snapshot_update_does_not_redraw",
+    );
+    assert_eq!(
+        out,
+        json!({"sameBlock": true, "sameOption": true, "asks": 1, "redrawn": true})
+    );
+}
+
+#[test]
+fn a_late_answer_of_an_older_ask_is_dropped() {
+    let mut newer = report();
+    newer["brokers"][0]["name"] = json!("newer");
+    let scenario = format!(
+        r##"
+  var pending = [], plainFetch = globalThis.fetch;
+  globalThis.fetch = function (u) {{
+    if (String(u).indexOf("/api/load") !== 0) return plainFetch(u);
+    urls.push(String(u));
+    return new Promise(function (res) {{ pending.push(res); }});
+  }};
+  var answer = function (d) {{ return {{ ok: true, status: 200, json: function () {{ return Promise.resolve(d); }} }}; }};
+  var older = JSON.parse(JSON.stringify(loadData)); older.brokers[0].name = "older";
+  press("g"); press("s"); await tick();
+  $("ld-refresh").fire("click"); await tick();
+  pending[1](answer({newer})); await tick();
+  pending[0](answer(older)); await tick();
+  out.text = $("ld-blocks").text();
+  out.asks = asks().length;
+"##
+    );
+    let out = run(&scenario, "a_late_answer_is_dropped");
+    let text = text(&out, "text");
+    assert!(text.contains("newer"), "{text}");
+    assert!(!text.contains("older"), "{text}");
+    assert_eq!(out["asks"], 2, "{out}");
+}
+
+#[test]
+fn the_why_block_shows_only_here_and_any_and_the_as_of_now_note() {
+    let mut r = report();
+    r["runners"][0]["only_here"] = json!(17);
+    r["runners"][0]["any"] = json!(8);
+    r["runners"][1]["only_here"] = json!(0);
+    r["runners"][1]["any"] = json!(5);
+    let out = run_with(
+        LIVE,
+        &r,
+        r##"
+  var saved = {};
+  localStorage.setItem = function (k, v) { saved[k] = v; };
+  localStorage.getItem = function (k) { return saved[k] == null ? null : saved[k]; };
+  press("g"); press("s"); await tick();
+  out.why = block("why");
+  $("ld-show-why").checked = false; $("ld-show-why").fire("change");
+  out.hidden = block("why");
+  out.stored = JSON.parse(saved["lr.load"]).show.why;
+  location.hash = "#tab=stats"; handlers.hashchange(); await tick();
+  out.restored = { box: $("ld-show-why").checked, why: block("why") };
+"##,
+        "the_why_block_shows_only_here_and_any",
+    );
+    let why = text(&out, "why");
+    for want in [
+        "box-1",
+        "17",
+        "8",
+        "box-2",
+        "fit only this runner",
+        "could go to any runner",
+        "The verdict is computed from the stored requirements of the orders against the \
+         runners as they are now, not as they were then.",
+        "It is judged for you, the viewer of this page: the zone of a runner is taken from where \
+         you ask, so for the client that sent an order other runners may fit.",
+    ] {
+        assert!(why.contains(want), "{want} in {why}");
+    }
+    assert!(
+        !why.contains("vps-1"),
+        "a runner without the counts is not listed: {why}"
+    );
+    assert_eq!(out["hidden"], Value::Null, "{out}");
+    assert_eq!(out["stored"], false, "{out}");
+    assert_eq!(out["restored"], json!({"box": false, "why": null}), "{out}");
+}
+
+#[test]
+fn an_older_broker_without_fits_hides_the_why_block() {
+    let out = run(
+        r##"
+  press("g"); press("s"); await tick();
+  out.why = block("why");
+  out.box = $("ld-show-why").checked;
+  out.text = shown();
+"##,
+        "an_older_broker_without_fits",
+    );
+    assert_eq!(out["why"], Value::Null, "{out}");
+    assert_eq!(out["box"], true, "{out}");
+    let shown = text(&out, "text");
+    assert!(shown.contains("home (2 runners)"), "{shown}");
+    assert!(!shown.to_lowercase().contains("error"), "{shown}");
+}
+
+#[test]
+fn the_rejected_block_lists_reasons_and_says_the_hub_own_refusals_are_not_here() {
+    let mut r = report();
+    r["rejected"] = json!([
+        {"code": "rejected_pool_memory", "orders": 3, "example": "needs 9 MB, the pool has 4 MB",
+         "clients": ["alex@laptop", "key-7"]},
+        {"code": "rejected_no_matching_runner", "orders": 1, "example": "no runner has tag gpu",
+         "clients": ["key-7"]}
+    ]);
+    serde_json::from_value::<lr_proto::LoadReport>(r.clone()).expect("a LoadReport");
+    let out = run_with(
+        LIVE,
+        &r,
+        r##"
+  var saved = {};
+  localStorage.setItem = function (k, v) { saved[k] = v; };
+  localStorage.getItem = function (k) { return saved[k] == null ? null : saved[k]; };
+  press("g"); press("s"); await tick();
+  out.rejected = block("rejected");
+  $("ld-show-rejected").checked = false; $("ld-show-rejected").fire("change");
+  out.hidden = block("rejected");
+  out.stored = JSON.parse(saved["lr.load"]).show.rejected;
+  location.hash = "#tab=stats"; handlers.hashchange(); await tick();
+  out.restored = { box: $("ld-show-rejected").checked, block: block("rejected") };
+"##,
+        "the_rejected_block_lists_reasons",
+    );
+    let block = text(&out, "rejected");
+    for want in [
+        "Rejected orders",
+        "rejected_pool_memory",
+        "3",
+        "needs 9 MB, the pool has 4 MB",
+        "alex@laptop, key-7",
+        "rejected_no_matching_runner",
+        "no runner has tag gpu",
+        "Refusals made by the hub itself are not counted here.",
+    ] {
+        assert!(block.contains(want), "{want} in {block}");
+    }
+    assert_eq!(out["hidden"], Value::Null, "{out}");
+    assert_eq!(out["stored"], false, "{out}");
+    assert_eq!(
+        out["restored"],
+        json!({"box": false, "block": null}),
+        "{out}"
+    );
+}
+
+#[test]
+fn a_report_without_the_rejected_field_hides_the_block_and_an_empty_list_says_none() {
+    let out = run(
+        r##"
+  press("g"); press("s"); await tick();
+  out.block = block("rejected");
+  out.box = $("ld-show-rejected").checked;
+"##,
+        "a_report_without_the_rejected_field",
+    );
+    assert_eq!(out["block"], Value::Null, "{out}");
+    assert_eq!(out["box"], true, "{out}");
+    let mut r = report();
+    r["rejected"] = json!([]);
+    let out = run_with(
+        LIVE,
+        &r,
+        r##"press("g"); press("s"); await tick(); out.block = block("rejected");"##,
+        "an_empty_rejected_list",
+    );
+    let block = text(&out, "block");
+    assert!(block.contains("No order was rejected"), "{block}");
+    assert!(block.contains("not counted here"), "{block}");
+}
+
+#[test]
+fn under_a_runner_filter_the_rejected_block_is_one_line_saying_to_clear_the_filter() {
+    let mut r = report();
+    r["rejected"] = json!([]);
+    let out = run_with(
+        LIVE,
+        &r,
+        r##"
+  press("g"); press("s"); await tick();
+  out.free = block("rejected");
+  set("ld-runner", "vps-1"); await tick();
+  out.filtered = block("rejected");
+"##,
+        "the_rejected_block_under_a_runner_filter",
+    );
+    assert!(
+        text(&out, "free").contains("No order was rejected"),
+        "{out}"
+    );
+    let line = text(&out, "filtered");
+    assert!(
+        line.contains("Rejected orders have no runner; clear the runner filter to see them."),
+        "{line}"
+    );
+    assert!(!line.contains("No order was rejected"), "{line}");
+}
+
+#[test]
+fn a_custom_period_under_an_hour_is_clamped_to_one_and_written_back_to_the_input() {
+    let out = run(
+        r##"
+  press("g"); press("s"); await tick();
+  set("ld-period", "custom"); await tick();
+  set("ld-hours", "0.5"); await tick();
+  out.ask = asks().pop();
+  out.input = $("ld-hours").value;
+"##,
+        "a_custom_period_under_an_hour",
+    );
+    assert_eq!(out["ask"], "/api/load?period=3600", "{out}");
+    assert_eq!(out["input"], "1", "{out}");
+}

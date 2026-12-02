@@ -1,5 +1,6 @@
 use crate::caps::WireCapabilities;
 use crate::common::ServiceReport;
+use crate::load_view::{LoadFilter, LoadView};
 use crate::reason::ReasonCode;
 use crate::stats_view::StatsView;
 use lr_core::{JobId, JobState, Requirements, StepState, Timestamp};
@@ -208,6 +209,9 @@ pub enum ReadRequest {
     },
     /// Statistics and saturation.
     Stats(StatsFilter),
+    /// Load of the runners and clients; answered with [`ReadReply::Load`], by an older broker
+    /// with [`ReadReply::Unknown`].
+    Load(LoadFilter),
     /// Runners with load, tags, services and cache.
     Runners,
     /// Subscribe to events.
@@ -746,6 +750,8 @@ pub enum ReadReply {
     },
     /// Answer to `stats`.
     Stats(StatsView),
+    /// Answer to `load`; boxed so that the answers that carry an error stay small.
+    Load(Box<LoadView>),
     /// Answer to `fits`: the verdict of every runner known to the broker, except those offline
     /// for [`LONG_OFFLINE_S`] or longer.
     Fits {

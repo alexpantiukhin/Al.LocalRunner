@@ -29,6 +29,20 @@ pub struct HistoryWindow {
     pub limit: Option<u64>,
 }
 
+/// What the load tab asks for: the last `period_s` seconds, optionally of one broker, one runner
+/// or one client.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct LoadQuery {
+    /// Length of the window that ends now, in seconds.
+    pub period_s: u64,
+    /// Only this broker.
+    pub broker: Option<String>,
+    /// Only this runner.
+    pub runner: Option<String>,
+    /// Only this client key.
+    pub client: Option<String>,
+}
+
 /// Why the data source could not answer.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum DataError {
@@ -88,6 +102,15 @@ pub trait DataSource: Send + Sync {
     /// now; `None` when that broker gives none (an older broker, or a reader who may not see
     /// the fields of the order), [`DataError::NotFound`] when no reachable broker has the job.
     async fn explain(&self, job: &JobId) -> Result<Option<Vec<Self::Verdict>>, DataError>;
+
+    /// The load of the last `query.period_s` seconds as the JSON the load tab shows. A source
+    /// that does not serve statistics answers [`DataError::Unavailable`], which this default does.
+    async fn load(&self, query: LoadQuery) -> Result<serde_json::Value, DataError> {
+        let _ = query;
+        Err(DataError::Unavailable(
+            "statistics are not served by this source".into(),
+        ))
+    }
 
     /// Cancels a job of this hub's key.
     async fn cancel(&self, job: &JobId, request: CancelRequest) -> Result<(), DataError>;

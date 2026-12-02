@@ -72,7 +72,6 @@ fn snapshot() -> DashboardSnapshot {
                 CardRow::new("unmet", "adb not found", CardTone::Bad),
             ],
         }],
-        stats: stats(),
         history_page: Some(HistoryPage {
             offset: 100,
             limit: 100,

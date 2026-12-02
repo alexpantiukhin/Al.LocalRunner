@@ -11,8 +11,7 @@ use lr_obs::Redactor;
 use lr_proto::{
     effective_limit, BrokerRunners, CliReply, CliRequest, DashboardJob, DashboardList,
     DashboardSnapshot, GridCount, HistoryFilter, HistoryPage, HubOrder, JobDetail, JobSummary,
-    ReadReply, ReadRequest, RunnerCardRows, StatsFilter, StatsView, StatusFilter, StepView,
-    HISTORY_LIMIT_MAX,
+    ReadReply, ReadRequest, RunnerCardRows, StatusFilter, StepView, HISTORY_LIMIT_MAX,
 };
 use std::time::Duration;
 
@@ -55,11 +54,6 @@ fn job(broker: &str, list: DashboardList, detail: JobDetail) -> DashboardJob {
         requested: None,
         needs,
     }
-}
-
-fn merge_stats(into: &mut StatsView, more: StatsView) {
-    into.profiles.extend(more.profiles);
-    into.clients.extend(more.clients);
 }
 
 fn now() -> Timestamp {
@@ -145,10 +139,6 @@ pub async fn build_snapshot_page(
         jobs: Vec::new(),
         runners: Vec::new(),
         runner_cards: Vec::new(),
-        stats: StatsView {
-            profiles: Vec::new(),
-            clients: Vec::new(),
-        },
         history_page: None,
         queue_count: None,
     };
@@ -238,11 +228,6 @@ pub async fn build_snapshot_page(
                 runners,
                 stale: false,
             });
-        }
-        if let Ok(ReadReply::Stats(s)) =
-            read(client, name, ReadRequest::Stats(StatsFilter::default())).await
-        {
-            merge_stats(&mut snap.stats, s);
         }
     }
     if queue_known && brokers.iter().any(|b| b.available) {

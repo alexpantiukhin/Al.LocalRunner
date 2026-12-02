@@ -1,7 +1,6 @@
 use crate::api::{JobDetail, PoolLoad, QueueEvent, RunnerInfo};
 use crate::card_rows::CardRow;
 use crate::ipc::BrokerStatus;
-use crate::stats_view::StatsView;
 use lr_core::Timestamp;
 use serde::{Deserialize, Serialize};
 
@@ -85,8 +84,6 @@ pub struct DashboardSnapshot {
     /// hub.
     #[serde(default)]
     pub runner_cards: Vec<RunnerCardRows>,
-    /// Statistics.
-    pub stats: StatsView,
     /// Which part of the history the finished jobs are; absent when the brokers do not report
     /// the total, so the page cannot page.
     #[serde(default, skip_serializing_if = "Option::is_none")]

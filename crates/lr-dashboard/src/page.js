@@ -6,7 +6,8 @@
   var params = new URLSearchParams(location.search);
   var S = {
     data: JSON.parse($("lr-data").textContent), tab: "queue", sort: { col: "", dir: 1 },
-    sel: -1, hp: { offset: 0, limit: 100 }, open: null, nodeQuery: "", paused: false, missed: 0, log: "", logGen: 0, stick: false, step: "", stepAuto: true, as: params.get("as") || "", showOld: false
+    sel: -1, hp: { offset: 0, limit: 100 }, open: null, nodeQuery: "", paused: false, missed: 0, log: "", logGen: 0, stick: false, step: "", stepAuto: true, as: params.get("as") || "", showOld: false,
+    load: { report: null, error: "", asking: false, n: 0, v: 1, drawn: 0, open: {}, seen: { broker: [], runner: [], client: [] } }
   };
   var FILTERS = ["text", "project", "source", "label", "runner", "profile", "state", "period"];
   var FINAL = ["passed", "failed", "timeout", "cancelled", "lost"];
@@ -128,34 +129,97 @@
   var QCOLS = ["position", "job", "state", "priority", "project", "source", "client_label", "labels", "profile", "cwd", "runner", "zone", "broker", "wait"];
   var HCOLS = ["job", "state", "project", "source", "client_label", "profile", "cwd", "runner", "zone", "priority", "broker", "queued", "finished", "duration"];
 
-  var bars = LRCharts.bars;
-  function renderStats() {
-    var root = $("tab-stats"), st = S.data.stats || { profiles: [], clients: [] };
-    var want = (S.filters.profile || "").toLowerCase();
-    var kids = st.profiles.filter(function (p) { return p.profile.toLowerCase().indexOf(want) >= 0; }).map(function (p) {
-      var rate = p.runs ? Math.round(100 * p.passed / p.runs) : 0;
-      var steps = el("table", {}, [el("tr", {}, ["Step", "Runs", "Passed", "Median", "p95"].map(function (h) { return el("th", { text: h }); }))].concat(
-        p.steps.map(function (s) { return el("tr", {}, [s.name, s.runs, s.passed, dur(s.duration_ms.median), dur(s.duration_ms.p95)].map(function (v) { return el("td", { text: String(v) }); })); })));
-      return el("div", { cls: "group" }, [
-        el("h2", { text: p.profile + " — " + rate + "% passed of " + p.runs }),
-        bars("Results", [{ k: "passed", v: p.passed, cls: "ok", t: String(p.passed) }, { k: "failed", v: p.failed, cls: "bad", t: String(p.failed) },
-          { k: "timeout", v: p.timeouts, cls: "bad", t: String(p.timeouts) }, { k: "cancelled", v: p.cancelled, cls: "p", t: String(p.cancelled) }, { k: "lost", v: p.lost, cls: "bad", t: String(p.lost) }]),
-        bars("Wait / duration", [{ k: "wait p50", v: p.wait_ms.median, cls: "m", t: dur(p.wait_ms.median) }, { k: "wait p95", v: p.wait_ms.p95, cls: "p", t: dur(p.wait_ms.p95) },
-          { k: "run p50", v: p.duration_ms.median, cls: "m", t: dur(p.duration_ms.median) }, { k: "run p95", v: p.duration_ms.p95, cls: "p", t: dur(p.duration_ms.p95) }]),
-        el("div", { cls: "scroll" }, [steps])
-      ]);
+  var LD_DEFAULT = { group: "broker", metric: "busy", period: "86400", hours: "24", broker: "", runner: "", client: "" };
+  var LD_KEYS = Object.keys(LD_DEFAULT), LD_SHOW = ["hub", "jobs", "lost", "why", "rejected"];
+  var LD_FILTERS = ["broker", "runner", "client"];
+  var LD_ONE_OF = { group: ["broker", "runner", "client"], metric: ["busy", "runs", "fill"], period: ["3600", "86400", "604800", "custom"] };
+  var LD_SPAN = { "3600": "last 1 h", "86400": "last 24 h", "604800": "last 7 d" };
+  function loadChoice(src, saved) {
+    LD_KEYS.forEach(function (k) {
+      var v = src[k] == null ? "" : String(src[k]);
+      if (LD_ONE_OF[k] ? LD_ONE_OF[k].indexOf(v) < 0 : k === "hours" && !(Number(v) >= 1)) v = LD_DEFAULT[k];
+      S.load[k] = v;
     });
-    if (st.clients.length) {
-      kids.push(el("div", { cls: "group" }, [bars("Pool time by client", st.clients.map(function (c) { return { k: c.label || c.client, v: c.busy_ms, cls: "m", t: dur(c.busy_ms) + " / " + c.runs + " runs" }; }))]));
-    }
-    var sat = LRCharts.saturation(S.data.jobs, now());
-    kids.push(el("div", { cls: "group" }, [el("h2", { text: "Saturation of the queue now, by wait reason" }), sat.length
-      ? el("div", {}, [bars("Waiting jobs", sat.map(function (w) { return { k: w.name, v: w.jobs, cls: "p", t: String(w.jobs) }; })),
-        bars("Time waited", sat.map(function (w) { return { k: w.name, v: w.ms, cls: "p", t: dur(w.ms) }; }))])
-      : el("p", { text: "No job waits now." })]));
-    kids.push(el("div", { cls: "group scroll" }, [LRCharts.lanes(S.data.jobs, now(), 86400000)]));
-    root.replaceChildren.apply(root, kids);
+    if (S.load.group !== "broker" && S.load.metric === "fill") S.load.metric = "busy";
+    S.load.v += 1;
+    S.load.show = {};
+    LD_SHOW.forEach(function (k) { S.load.show[k] = !(saved && saved.show && saved.show[k] === false); });
   }
+  function loadHours(v) { var h = Number(v == null ? S.load.hours : v); return h >= 1 ? Math.min(h, 8784) : h > 0 ? 1 : 24; }
+  function loadPeriod() { return S.load.period === "custom" ? Math.round(loadHours() * 3600) : Number(S.load.period); }
+  function loadSpan() { return LD_SPAN[S.load.period] || "last " + loadHours() + " h"; }
+  function remember(report) {
+    [["broker", report.brokers], ["runner", report.runners], ["client", report.clients]].forEach(function (p) {
+      var seen = S.load.seen[p[0]];
+      (p[1] || []).forEach(function (r) {
+        var v = r.key || r.name;
+        if (v && !seen.some(function (s) { return s.v === v; })) seen.push({ v: v, t: r.name || v });
+      });
+      seen.sort(function (a, b) { return a.t < b.t ? -1 : a.t > b.t ? 1 : 0; });
+    });
+  }
+  function askLoad() {
+    if (!config.live) return;
+    var n = ++S.load.n, query = "period=" + loadPeriod();
+    LD_FILTERS.forEach(function (k) { if (S.load[k]) query += "&" + k + "=" + encodeURIComponent(S.load[k]); });
+    S.load.asking = true;
+    renderLoad();
+    fetch("/api/load?" + query, { credentials: "same-origin" }).then(function (r) {
+      return r.ok ? r.json() : r.text().then(function (t) { throw new Error(r.status + " " + t); });
+    }).then(function (d) {
+      if (n !== S.load.n) return;
+      if (!d || typeof d !== "object") throw new Error("the hub sent no report");
+      S.load.report = d;
+      S.load.error = "";
+      remember(d);
+    }).catch(function (e) {
+      if (n === S.load.n) S.load.error = e && e.message ? e.message : String(e);
+    }).then(function () {
+      if (n !== S.load.n) return;
+      S.load.asking = false;
+      renderLoad();
+    });
+  }
+  function loadOptions(id, seen, chosen) {
+    var box = $(id), known = seen.some(function (s) { return s.v === chosen; });
+    var all = !known && chosen ? seen.concat([{ v: chosen, t: chosen }]) : seen;
+    box.replaceChildren.apply(box, [el("option", { value: "", text: "all" })].concat(all.map(function (s) { return el("option", { value: s.v, text: s.t }); })));
+    box.value = chosen;
+  }
+  function clockOf(ms) {
+    var d = new Date(ms), two = function (v) { return (v < 10 ? "0" : "") + v; };
+    return two(d.getHours()) + ":" + two(d.getMinutes()) + ":" + two(d.getSeconds());
+  }
+  function renderLoad() {
+    var L = S.load, note = $("ld-note"), blocks = $("ld-blocks");
+    L.drawn = L.v;
+    $("ld-controls").hidden = !config.live;
+    if (!config.live) {
+      note.textContent = "Statistics are shown by the live dashboard.";
+      note.hidden = false;
+      blocks.replaceChildren();
+      return;
+    }
+    ["group", "metric", "period", "hours"].forEach(function (k) { $("ld-" + k).value = L[k]; });
+    $("ld-hours-label").hidden = L.period !== "custom";
+    $("ld-metric-fill").disabled = L.group !== "broker";
+    LD_FILTERS.forEach(function (k) { loadOptions("ld-" + k, L.seen[k], L[k]); });
+    LD_SHOW.forEach(function (k) { $("ld-show-" + k).checked = L.show[k]; });
+    var text = L.error ? "Could not get the statistics: " + L.error : L.asking && !L.report ? "Asking the hub…" : "";
+    note.textContent = text;
+    note.hidden = !text;
+    $("ld-stamp").textContent = L.report ? "as of " + clockOf(L.report.taken_at) : "";
+    if (L.report) {
+      LRLoad.render(blocks, L.report, { group: L.group, metric: L.metric, span: loadSpan(), show: L.show, runner: L.runner, open: L.open, toggle: toggleBroker });
+    } else {
+      blocks.replaceChildren();
+    }
+  }
+  function toggleBroker(name) {
+    S.load.open[name] = !S.load.open[name];
+    renderLoad();
+  }
+  function loadRows() { return S.load.report ? S.load.report[S.load.group + "s"] || [] : []; }
   function oldToggle(count) {
     if (!count && !S.showOld) return null;
     var box = el("input", { type: "checkbox", id: "show-old" });
@@ -455,6 +519,7 @@
   function render() {
     document.querySelectorAll(".tabs button[data-tab]").forEach(function (b) { b.setAttribute("aria-selected", String(b.dataset.tab === S.tab)); });
     document.querySelectorAll(".tab").forEach(function (t) { t.hidden = t.id !== "tab-" + S.tab; });
+    $("filters").hidden = S.tab === "stats";
     var shownSort = S.sort.col || S.tab !== "history" ? S.sort : { col: "finished", dir: -1 };
     document.querySelectorAll("th[data-sort]").forEach(function (th) {
       th.classList.toggle("asc", th.dataset.sort === shownSort.col && shownSort.dir > 0);
@@ -462,7 +527,7 @@
     });
     if (S.tab === "queue") { renderTable($("queue-body"), QCOLS); renderQueueNote(); }
     if (S.tab === "history") { renderTable($("history-body"), HCOLS); renderPager(); }
-    if (S.tab === "stats") renderStats();
+    if (S.tab === "stats" && S.load.drawn !== S.load.v) renderLoad();
     if (S.tab === "nodes") renderNodes();
     if (S.open) {
       var fresh = S.data.jobs.filter(function (j) { return j.detail.summary.job === S.open.detail.summary.job; })[0];
@@ -476,8 +541,12 @@
     h.set("tab", S.tab);
     FILTERS.forEach(function (k) { if (S.filters[k]) h.set(k, S.filters[k]); });
     if (S.sort.col) h.set("sort", (S.sort.dir < 0 ? "-" : "") + S.sort.col);
+    LD_KEYS.forEach(function (k) { if (S.load[k] !== LD_DEFAULT[k]) h.set("ld_" + k, S.load[k]); });
     history.replaceState(null, "", "#" + h.toString());
     store("filters", JSON.stringify(S.filters));
+    var keep = { show: S.load.show };
+    LD_KEYS.forEach(function (k) { keep[k] = S.load[k]; });
+    store("load", JSON.stringify(keep));
   }
   function restoreState() {
     var h = new URLSearchParams(location.hash.slice(1)), saved = {};
@@ -487,6 +556,11 @@
     FILTERS.forEach(function (k) { S.filters[k] = (fromHash ? h.get(k) : saved[k]) || ""; $("f-" + k).value = S.filters[k]; });
     var tab = h.get("tab") || "queue";
     S.tab = tab === "runners" || tab === "brokers" ? "nodes" : TABS.indexOf(tab) >= 0 ? tab : "queue";
+    var savedLoad = {};
+    try { savedLoad = JSON.parse(load("load") || "{}") || {}; } catch (e) { savedLoad = {}; }
+    var ldHash = LD_KEYS.some(function (k) { return h.has("ld_" + k); }), choice = {};
+    LD_KEYS.forEach(function (k) { choice[k] = ldHash ? h.get("ld_" + k) : savedLoad[k]; });
+    loadChoice(choice, savedLoad);
     var sort = (h.get("sort") || "").replace(/^(-?)label$/, "$1client_label");
     S.sort = { col: sort.replace(/^-/, ""), dir: sort.charAt(0) === "-" ? -1 : 1 };
   }
@@ -625,7 +699,7 @@
   }
 
   function exportRows(kind) {
-    var rows = S.tab === "queue" || S.tab === "history" ? visible().map(function (r) { return r.j; }) : S.tab === "stats" ? [S.data.stats] : S.data.runners;
+    var rows = S.tab === "queue" || S.tab === "history" ? visible().map(function (r) { return r.j; }) : S.tab === "stats" ? loadRows() : S.data.runners;
     var text, type;
     if (kind === "json") { text = JSON.stringify(rows, null, 2); type = "application/json"; } else {
       var cols = S.tab === "history" ? HCOLS : QCOLS;
@@ -688,13 +762,32 @@
     if (pendingG) {
       pendingG = false;
       var tab = { q: "queue", h: "history", s: "stats", n: "nodes" }[e.key];
-      if (tab) { S.tab = tab; setSel(-1); saveState(); render(); }
+      if (tab) openTab(tab);
       return;
     }
     if (e.key === "/") { e.preventDefault(); $("f-text").focus(); } else if (e.key === "j") { move(1); } else if (e.key === "k") { move(-1); } else if (e.key === "g") { pendingG = true; } else if (e.key === "?") { $("help-dialog").showModal(); } else if (e.key === "Enter" && S.rows && S.rows[S.sel]) { openJob(S.rows[S.sel].j, false); }
   });
 
-  document.querySelectorAll(".tabs button[data-tab]").forEach(function (b) { b.addEventListener("click", function () { S.tab = b.dataset.tab; setSel(-1); saveState(); render(); }); });
+  function openTab(t) { S.tab = t; setSel(-1); saveState(); render(); if (t === "stats") askLoad(); }
+  document.querySelectorAll(".tabs button[data-tab]").forEach(function (b) { b.addEventListener("click", function () { openTab(b.dataset.tab); }); });
+  ["group", "metric"].forEach(function (k) {
+    $("ld-" + k).addEventListener("change", function (e) {
+      S.load[k] = e.target.value;
+      if (S.load.group !== "broker" && S.load.metric === "fill") S.load.metric = "busy";
+      saveState();
+      renderLoad();
+    });
+  });
+  ["period", "hours"].concat(LD_FILTERS).forEach(function (k) {
+    $("ld-" + k).addEventListener("change", function (e) {
+      if (k === "hours") e.target.value = String(loadHours(e.target.value));
+      S.load[k] = e.target.value; saveState(); askLoad();
+    });
+  });
+  LD_SHOW.forEach(function (k) {
+    $("ld-show-" + k).addEventListener("change", function (e) { S.load.show[k] = !!e.target.checked; saveState(); renderLoad(); });
+  });
+  $("ld-refresh").addEventListener("click", askLoad);
   document.querySelectorAll("th[data-sort]").forEach(function (th) {
     th.addEventListener("click", function () { var c = th.dataset.sort; S.sort = { col: c, dir: S.sort.col === c ? -S.sort.dir : 1 }; saveState(); render(); });
   });
@@ -732,10 +825,11 @@
     if (!S.paused) { S.missed = 0; refresh(); }
   });
 
-  window.addEventListener("hashchange", function () { restoreState(); setSel(-1); render(); });
+  window.addEventListener("hashchange", function () { restoreState(); setSel(-1); render(); if (S.tab === "stats") askLoad(); });
   if (!config.live) document.querySelectorAll(".live-only").forEach(function (n) { n.classList.add("hidden-mode"); });
   restoreState();
   render();
+  if (S.tab === "stats") askLoad();
   if (config.live) {
     connect();
     setInterval(function () { if (S.open && $("log-follow").checked && !S.paused) loadLog(); }, 2000);

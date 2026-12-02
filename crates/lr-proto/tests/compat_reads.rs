@@ -148,3 +148,37 @@ fn policy_reply_rules_are_optional_for_older_brokers_and_round_trip() {
     let back: AdminReply = serde_json::from_value(serde_json::to_value(&some).unwrap()).unwrap();
     assert_eq!(back, some);
 }
+
+#[test]
+fn load_request_from_an_older_sender_without_filters_parses() {
+    let parsed: ReadRequest = serde_json::from_value(json!({"type": "load"})).unwrap();
+    assert_eq!(parsed, ReadRequest::Load(LoadFilter::default()));
+    let v = serde_json::to_value(ReadRequest::Load(LoadFilter::default())).unwrap();
+    for key in ["client", "runner", "since"] {
+        assert!(v.get(key).is_none(), "{v}");
+    }
+}
+
+#[test]
+fn an_older_broker_answers_a_load_request_with_unknown() {
+    let reply: ReadReply = serde_json::from_value(json!({"type": "unknown"})).unwrap();
+    assert_eq!(reply, ReadReply::Unknown);
+}
+
+#[test]
+fn a_load_view_without_the_fields_of_a_newer_minor_parses() {
+    let view = LoadView {
+        now: lr_core::Timestamp(9),
+        since: lr_core::Timestamp(1),
+        truncated: true,
+        all: RunLoad::default(),
+        runners: vec![],
+        clients: vec![],
+        rejected: None,
+    };
+    let mut v = serde_json::to_value(&view).unwrap();
+    v["from_a_newer_minor"] = json!(1);
+    assert_eq!(serde_json::from_value::<LoadView>(v.clone()).unwrap(), view);
+    v.as_object_mut().unwrap().remove("truncated");
+    assert!(!serde_json::from_value::<LoadView>(v).unwrap().truncated);
+}
