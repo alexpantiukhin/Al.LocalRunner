@@ -278,7 +278,7 @@ fn a_monitor_that_reads_state_and_finished_sees_no_clock_in_them() {
     for key in ["state", "finished", "job", "profile"] {
         assert_eq!(early[key], late[key], "{key} must not change with time");
     }
-    assert_eq!(early["state"], "Running");
+    assert_eq!(early["state"], "running");
     assert_eq!(early["finished"], false);
 }
 
