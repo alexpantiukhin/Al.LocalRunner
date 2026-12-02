@@ -1,11 +1,9 @@
 mod common;
 
-use common::hub_events::HANG;
 use common::loopback::layout;
 use common::TempDir;
 use lr_cli::roles::{start_broker, start_runners};
 use lr_cli::upgrade_lock::{lock_path, UpgradeLock};
-use lr_runner::AgentExit;
 use std::process::{Child, Command, Stdio};
 
 fn long_lived() -> Child {
@@ -26,7 +24,7 @@ fn long_lived() -> Child {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn a_runner_assembled_under_a_live_upgrade_lock_starts_in_drain_and_leaves_once_idle() {
+async fn a_runner_assembled_under_a_live_upgrade_lock_starts_in_drain_and_stays_while_it_runs() {
     let dir = TempDir::new("runner-under-lock");
     let layout = layout(&dir);
     let mut upgrade = long_lived();
@@ -42,11 +40,11 @@ async fn a_runner_assembled_under_a_live_upgrade_lock_starts_in_drain_and_leaves
     let runners = start_runners(&layout, Some("r1"), 1, None, false)
         .await
         .expect("runner starts");
-    let exits = tokio::time::timeout(HANG, runners.wait())
-        .await
-        .expect("a runner started under a live lock drains and leaves");
-    assert_eq!(exits.len(), 1);
-    assert!(matches!(exits[0], AgentExit::Stopped), "{:?}", exits[0]);
+    let left = tokio::time::timeout(std::time::Duration::from_millis(1500), runners.wait()).await;
+    assert!(
+        left.is_err(),
+        "a runner started under a live lock waits for it instead of leaving"
+    );
     let _ = upgrade.kill();
     let _ = upgrade.wait();
     broker.stop();

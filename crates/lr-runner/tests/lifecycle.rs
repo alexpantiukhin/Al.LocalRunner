@@ -387,6 +387,43 @@ async fn a_runner_drained_for_an_upgrade_that_still_runs_leaves() {
 }
 
 #[tokio::test]
+async fn a_runner_started_under_a_live_upgrade_lock_waits_for_it_and_takes_work_when_it_ends() {
+    let mut rig = Rig::new();
+    let flag = upgrade_flag(true);
+    rig.upgrade_live = Some(flag.clone());
+    rig.files.mkdir(std::path::Path::new("/w/tree"));
+    rig.script(
+        "job-2",
+        JobScript::new(vec![StepScript::new(std::time::Duration::ZERO, 0)]),
+    );
+    let (c, h) = rig.start();
+    let b = Broker::accept(&rig).await;
+    c.drain(lr_proto::DrainReason::Lock).await;
+    b.until(|m| matches!(m, RunnerToBroker::Drain { .. })).await;
+    rig.advance(120 * SEC).await;
+    assert!(!h.is_finished(), "the runner waits for the lock instead of leaving");
+    flag.store(false, std::sync::atomic::Ordering::SeqCst);
+    rig.advance(16 * SEC).await;
+    while b.recv().await.is_some() {}
+    rig.advance(2 * SEC).await;
+    let b2 = Broker::accept(&rig).await;
+    b2.assign(
+        "job-2",
+        1,
+        worktree_spec("/w/tree", vec![step("b", "make", 60)], 60),
+    )
+    .await;
+    let r = result_of(&b2.until_result().await);
+    assert_eq!(r.job.0, "job-2");
+    assert_ne!(
+        r.reason,
+        Some(ReasonCode::RunnerDraining),
+        "it is not draining any more"
+    );
+    assert!(!h.is_finished(), "the runner did not leave");
+}
+
+#[tokio::test]
 async fn a_plain_down_leaves_even_when_no_upgrade_runs() {
     let mut rig = Rig::new();
     rig.upgrade_live = Some(upgrade_flag(false));

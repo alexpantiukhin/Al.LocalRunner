@@ -601,7 +601,7 @@ pub(crate) fn apply_control(shared: &Shared, cmd: Control) {
         let repeat = st.draining && st.drain_reason == Some(reason);
         st.draining = true;
         st.drain_reason = Some(reason);
-        if st.job.is_none() {
+        if st.job.is_none() && reason != DrainReason::Lock {
             st.stop_by.get_or_insert(stop_by);
         }
         repeat

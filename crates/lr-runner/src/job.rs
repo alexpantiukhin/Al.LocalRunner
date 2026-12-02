@@ -362,7 +362,7 @@ async fn execute(shared: &Shared, a: Assign, signal: lr_abstractions::StopSignal
     {
         let mut st = shared.state();
         st.job = None;
-        if st.draining {
+        if st.draining && st.drain_reason != Some(lr_proto::DrainReason::Lock) {
             st.stop_by = Some(stop_by);
         }
         st.in_use.clear();
