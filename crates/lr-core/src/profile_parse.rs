@@ -759,10 +759,8 @@ pub(crate) fn with_version_hint(e: &toml::de::Error) -> String {
     }
     let hint = match field_since(&error_key(e)) {
         Some(v) => format!("the field is known since localrunner {v}: upgrade localrunner"),
-        None => format!(
-            "a typo, or a field of a release newer than this one ({}): check the name, or upgrade localrunner",
-            env!("CARGO_PKG_VERSION")
-        ),
+        None => "a typo, or a field of a release newer than this one: check the name, or upgrade localrunner"
+            .to_string(),
     };
     format!("{text}\n{hint}")
 }
