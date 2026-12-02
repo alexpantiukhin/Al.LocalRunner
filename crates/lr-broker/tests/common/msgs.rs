@@ -84,6 +84,7 @@ pub fn req(mem_mb: u64, cpu: u32, timeout_s: u64) -> Requirements {
         zones: None,
         commands: Default::default(),
         variant_gate: Default::default(),
+        env: Default::default(),
     }
 }
 

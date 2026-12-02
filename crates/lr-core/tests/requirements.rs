@@ -26,6 +26,8 @@ fn runner() -> Capabilities {
         machine: None,
         accept: Accept::default(),
         commands: BTreeSet::new(),
+        secrets: None,
+        job_env: None,
     }
 }
 
@@ -572,4 +574,39 @@ fn a_zone_that_has_other_steps_needs_no_variant() {
     local.zone = Zone::Local;
     local.platforms = set(&["windows"]);
     assert!(satisfies(&local, &r).is_ok());
+}
+
+const NEEDS_NAMES: &str = "[profile.p]\ncommand = \"x\"\ntimeout_s = 9\nsecrets = [\"registry\", \"signing\"]\nrequires_env = [\"JAVA_HOME\"]\n";
+
+#[test]
+fn a_runner_that_does_not_declare_a_secret_or_a_variable_does_not_fit_and_names_each() {
+    let r = req(NEEDS_NAMES, Some("linux"));
+    assert_eq!(r.env, set(&["JAVA_HOME"]));
+    let mut caps = runner();
+    caps.secrets = Some(set(&["registry"]));
+    caps.job_env = Some(set(&["PATH"]));
+    assert_eq!(
+        reasons(&caps, &r),
+        [
+            MismatchReason::SecretMissing {
+                name: "signing".into()
+            },
+            MismatchReason::EnvMissing {
+                name: "JAVA_HOME".into()
+            },
+        ]
+    );
+    assert_eq!(
+        satisfies(&caps, &r).unwrap_err().to_string(),
+        "secret signing is not declared by the runner; environment variable JAVA_HOME is not provided by the runner"
+    );
+    caps.secrets = Some(set(&["registry", "signing"]));
+    caps.job_env = Some(set(&["JAVA_HOME"]));
+    assert!(satisfies(&caps, &r).is_ok());
+}
+
+#[test]
+fn a_runner_that_reports_no_names_is_unknown_and_fits() {
+    let r = req(NEEDS_NAMES, Some("linux"));
+    assert!(satisfies(&runner(), &r).is_ok());
 }

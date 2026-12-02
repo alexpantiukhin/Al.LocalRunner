@@ -185,6 +185,7 @@ impl From<&Capabilities> for WireCapabilities {
 impl WireCapabilities {
     /// The scheduling view; `zone` is the one the broker computed for this client.
     pub fn into_capabilities(self, zone: Zone) -> Capabilities {
+        let names_known = self.version.as_deref().is_some_and(reports_names);
         Capabilities {
             platforms: self.platforms,
             mem_mb: self.mem_mb,
@@ -213,6 +214,21 @@ impl WireCapabilities {
                 min_free_disk_mb: self.accept_min_free_disk_mb,
             },
             commands: self.commands,
+            secrets: names_known.then(|| self.secrets.keys().cloned().collect()),
+            job_env: names_known.then(|| self.job_env.clone()),
         }
     }
+}
+
+/// Whether a runner of `version` reports the names of its secrets and job variables: runners
+/// from 0.18.0 do. An older runner, or one that gives no version, reports none, which is not the
+/// same as declaring none.
+pub fn reports_names(version: &str) -> bool {
+    let digits: String = version
+        .chars()
+        .take_while(|c| c.is_ascii_digit() || *c == '.')
+        .collect();
+    let mut parts = digits.split('.').map(|p| p.parse::<u32>().unwrap_or(0));
+    let (major, minor) = (parts.next().unwrap_or(0), parts.next().unwrap_or(0));
+    (major, minor) >= (0, 18)
 }

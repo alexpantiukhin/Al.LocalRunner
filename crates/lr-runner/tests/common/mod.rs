@@ -340,6 +340,7 @@ pub fn requirements(timeout_s: u64) -> Requirements {
         zones: None,
         commands: Default::default(),
         variant_gate: Default::default(),
+        env: Default::default(),
     }
 }
 
