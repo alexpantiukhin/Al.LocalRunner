@@ -374,6 +374,30 @@ mod sh {
     }
 
     #[test]
+    fn a_missing_tool_names_the_package_of_the_detected_system() {
+        let tmp = TempDir::new("install-os-release");
+        for (release, tool, want) in [
+            ("ID=alpine\n", "ssh-keygen", "install it with: apk add openssh-client"),
+            ("ID=ubuntu\nID_LIKE=debian\n", "ssh-keygen", "install it with: apt-get install openssh-client"),
+            ("ID=\"rocky\"\nID_LIKE=\"rhel centos fedora\"\n", "ssh-keygen", "install it with: dnf install openssh-clients"),
+            ("ID=debian\n", "tar", "install it with: apt-get install tar"),
+            ("ID=plan9\n", "curl", "install the package that provides curl"),
+        ] {
+            let file = tmp.path().join("os-release");
+            std::fs::write(&file, release).unwrap();
+            let out = Command::new("sh")
+                .env("LOCALRUNNER_INSTALL_SOURCED", "1")
+                .env("LOCALRUNNER_OS_RELEASE", &file)
+                .arg("-c")
+                .arg(format!(". \"$0\" 2>/dev/null; package_hint {tool}"))
+                .arg(script("install.sh"))
+                .output()
+                .unwrap();
+            assert_eq!(String::from_utf8_lossy(&out.stdout), want, "{release}");
+        }
+    }
+
+    #[test]
     fn an_ssh_keygen_without_signatures_gets_a_clear_error() {
         let f = fixture("1000", false);
         if !f.signed("an_ssh_keygen_without_signatures_gets_a_clear_error") {

@@ -140,6 +140,8 @@ codex plugin add localrunner@al-localrunner
    curl -fsSL https://github.com/alexpantiukhin/Al.LocalRunner/releases/latest/download/install.sh | sh -s -- --role all
    ```
 
+   Скрипту нужны `curl` (или `wget`), `tar` и `ssh-keygen` (OpenSSH 8.1 или новее) для проверки подписи. В минимальном образе их может не быть: в Debian и Ubuntu `apt-get install curl tar openssh-client`, в Alpine `apk add curl tar openssh-client`, в Fedora `dnf install curl tar openssh-clients`. Если инструмента нет, скрипт называет пакет.
+
    Windows (PowerShell, от обычного пользователя; скрипт принимает параметры только как файл):
 
    ```

@@ -15,6 +15,26 @@ step() {
 ' "$*" >&2
 }
 
+package_hint() {
+    release=${LOCALRUNNER_OS_RELEASE:-/etc/os-release}
+    ids=""
+    if [ -r "$release" ]; then
+        ids=$(sed -n 's/^ID=//p;s/^ID_LIKE=//p' "$release" | tr -d '"' | tr '\n' ' ')
+    fi
+    case "$1" in
+        ssh-keygen) deb=openssh-client rpm=openssh-clients arch=openssh ;;
+        sha256) deb=coreutils rpm=coreutils arch=coreutils ;;
+        *) deb=$1 rpm=$1 arch=$1 ;;
+    esac
+    case " $ids " in
+        *" alpine "*) printf 'install it with: apk add %s' "$deb" ;;
+        *" debian "* | *" ubuntu "*) printf 'install it with: apt-get install %s' "$deb" ;;
+        *" fedora "* | *" rhel "* | *" centos "*) printf 'install it with: dnf install %s' "$rpm" ;;
+        *" arch "*) printf 'install it with: pacman -S %s' "$arch" ;;
+        *) printf 'install the package that provides %s' "$1" ;;
+    esac
+}
+
 usage() {
     cat <<'EOF'
 Usage: install.sh [--version X.Y.Z] [--dir DIR] [--offline ARCHIVE]
@@ -133,7 +153,7 @@ fetch() {
     elif command -v wget >/dev/null 2>&1; then
         wget -q --https-only -O "$2" "$1" || die "download failed: $1"
     else
-        die "curl or wget is needed to download the release"
+        die "curl or wget is needed to download the release ($(package_hint curl))"
     fi
 }
 
@@ -145,7 +165,7 @@ sha256_of() {
     elif command -v openssl >/dev/null 2>&1; then
         openssl dgst -sha256 -r "$1" | cut -d ' ' -f 1
     else
-        die "sha256sum, shasum or openssl is needed to check the archive"
+        die "sha256sum, shasum or openssl is needed to check the archive ($(package_hint sha256))"
     fi
 }
 
@@ -155,7 +175,7 @@ verify_signature() {
         "" | @*@) die "this install.sh carries no release key: take install.sh from the release page" ;;
     esac
     command -v ssh-keygen >/dev/null 2>&1 ||
-        die "ssh-keygen (OpenSSH 8.1 or newer) is needed to check the release signature"
+        die "ssh-keygen (OpenSSH 8.1 or newer) is needed to check the release signature ($(package_hint ssh-keygen))"
     [ -f "$2" ] || die "signature $2 is missing: nothing installed"
     signers="$WORK/allowed_signers"
     printf '%s namespaces="%s" %s\n' "$SIG_NAMESPACE" "$SIG_NAMESPACE" "$RELEASE_KEY" >"$signers"
@@ -178,6 +198,7 @@ verify_checksum() {
 extract() {
     step "unpacking the archive"
     mkdir "$WORK/bin"
+    command -v tar >/dev/null 2>&1 || die "tar is needed to unpack the archive ($(package_hint tar))"
     tar -xzf "$1" -C "$WORK/bin" localrunner || die "cannot unpack $1"
     [ -f "$WORK/bin/localrunner" ] || die "$1 has no localrunner binary"
     chmod 0755 "$WORK/bin/localrunner"

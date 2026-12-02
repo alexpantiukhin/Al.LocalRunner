@@ -140,6 +140,8 @@ The skills never raise rights on their own and never print join codes or tokens.
    curl -fsSL https://github.com/alexpantiukhin/Al.LocalRunner/releases/latest/download/install.sh | sh -s -- --role all
    ```
 
+   The script needs `curl` (or `wget`), `tar` and `ssh-keygen` (OpenSSH 8.1 or newer) to check the signature. A minimal image may lack them: on Debian and Ubuntu `apt-get install curl tar openssh-client`, on Alpine `apk add curl tar openssh-client`, on Fedora `dnf install curl tar openssh-clients`. The script names the package when a tool is missing.
+
    Windows (PowerShell, as an ordinary user; the script takes parameters only as a file):
 
    ```
