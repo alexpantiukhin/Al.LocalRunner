@@ -865,6 +865,10 @@ pub async fn run(cli: Cli) -> i32 {
                 };
                 let mut args = rights::layout_args(&layout);
                 args.extend(["broker".into(), "update-service".into()]);
+                if !dry_run && !elevated_child {
+                    let running = upgrade_jobs::activity(&layout).await.running_jobs.len();
+                    println!("{}", service_cmd::jobs_line(running));
+                }
                 let session = rights::session(dry_run, no_elevate, elevated_child);
                 rights::run_with_rights(&need, &session, &args, || {
                     service_cmd::update_service(dry_run)

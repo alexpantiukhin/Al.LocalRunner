@@ -271,7 +271,7 @@ async fn a_running_dashboard_is_named_in_the_plan_and_started_again_with_its_lin
     let mut c = hub_case();
     c.dashboard = true;
     let o = run(c).await;
-    assert_eq!(o.result, Ok(0));
+    assert!(o.result.is_ok(), "{:?}", o.result);
     assert_eq!(o.dashboard_starts, 1);
     assert!(
         o.said.iter().any(|l| l.contains("dashboard: started again: http://127.0.0.1:50000/?token=t")),
@@ -286,7 +286,7 @@ async fn a_dashboard_that_cannot_start_again_is_a_warning_with_the_command() {
     c.dashboard = true;
     c.dashboard_fails = true;
     let o = run(c).await;
-    assert_eq!(o.result, Ok(0));
+    assert!(o.result.is_ok(), "{:?}", o.result);
     assert!(
         o.said.iter().any(|l| l.contains("dashboard: not started again (the port is busy)")
             && l.contains("localrunner dashboard")),

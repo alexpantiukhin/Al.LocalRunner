@@ -37,6 +37,18 @@ impl Progress {
     }
 }
 
+/// What `--compose` does with its files and why a release is fetched for it; empty without files.
+pub fn compose_note(files: &[PathBuf]) -> String {
+    if files.is_empty() {
+        return String::new();
+    }
+    let list: Vec<String> = files.iter().map(|f| f.display().to_string()).collect();
+    format!(
+        "  --compose edits the image tag in place in {}; the release is downloaded and verified first because the new binary does the work",
+        list.join(", ")
+    )
+}
+
 /// Whether `exe` is the file installed at `installed`.
 pub fn is_installed(exe: &Path, installed: &Path) -> bool {
     matches!((exe.canonicalize(), installed.canonicalize()), (Ok(a), Ok(b)) if a == b)
@@ -120,6 +132,10 @@ pub fn fetch_and_relaunch(
                     None => latest_version(fetch)?,
                 };
                 println!("downloading {version}");
+                let note = compose_note(&args.compose);
+                if !note.is_empty() {
+                    println!("{note}");
+                }
                 let mut progress = Progress::default();
                 fetch_release_with(fetch, keys, &version, &dir, &mut |name, done, total| {
                     if let Some(line) = progress.observe(name, done, total) {
