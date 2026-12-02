@@ -40,7 +40,8 @@ function graphTags(tags, shown) {
 function graphSecrets(map) {
   return Object.keys(map || {}).sort().map(function (name) {
     var s = map[name] || {};
-    return name + " (" + (s.source || "?") + ", " + (s.set ? "set" : "not set") + ")";
+    var state = s.source === "keychain" ? "not checked" : (s.set ? "set" : "not set");
+    return name + " (" + (s.source || "?") + ", " + state + ")";
   });
 }
 

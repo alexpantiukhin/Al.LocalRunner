@@ -286,7 +286,11 @@ pub fn runner_rows(r: &RunnerInfo, jobs: &[RunnerJob]) -> Vec<CardRow> {
                 format!(
                     "{n}: {}, {}",
                     s.source,
-                    if s.set { "set" } else { "not set" }
+                    match (s.source.as_str(), s.set) {
+                        ("keychain", _) => "not checked",
+                        (_, true) => "set",
+                        (_, false) => "not set",
+                    }
                 )
             })
             .collect::<Vec<_>>()
