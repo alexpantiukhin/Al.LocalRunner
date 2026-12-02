@@ -603,6 +603,8 @@ Keys of a step: `name` and `command` and `timeout_s` (required), `continue_on_fa
 
 **The client's directory.** In the zone `local` a job runs in the live working directory of the client, not on a snapshot: any edit of the files while the job runs reaches it (a `bash` script edited under a running job fails with a `syntax error` that the file does not contain). Do not touch the files of a long run in progress. In `shared` the runner sees the same directory through the shared disk. In `lan` and `remote` the runner works in a folder of the job, which it removes at the end, and the steps of the zone bring the code.
 
+**PowerShell steps.** End a step that runs a program with `exit ($LASTEXITCODE ?? 1)`: `exit $LASTEXITCODE` exits 0 when the variable is unset and shows a failed step as green. `-Name=$var` is not expanded in pwsh arguments; write `('-Name=' + $var)`. Every order in `status --json` and `wait --json` carries a boolean `finished`, true once the state is `passed`, `failed`, `timeout`, `cancelled` or `lost`.
+
 ## Logging
 
 `logging.toml` in the state directory of each role. Without the file a rotated JSON file is written. Apply without a restart: `localrunner logging reload`.

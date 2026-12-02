@@ -76,3 +76,8 @@ Broker policy: `localrunner policy allow-secret <name> --label <label>` allows a
 `localrunner config show runner:<name>` prints the path and the text of the file a runner reads; `localrunner config show broker` the same for the broker policy.
 
 Never propose `allow_elevated` or `allow_same_user_as_broker`.
+
+## PowerShell (pwsh) in a step command
+
+- End a step that runs a program with `exit ($LASTEXITCODE ?? 1)`, never `exit $LASTEXITCODE`: the latter exits 0 when the variable is unset and shows a failed step as green.
+- `-Name=$var` is not expanded in pwsh arguments; write `('-Name=' + $var)`.

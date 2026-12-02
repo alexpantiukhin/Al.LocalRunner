@@ -22,6 +22,9 @@ fn item(summary: &JobSummary, extra: Value) -> Value {
     if let (Value::Object(o), Value::Object(e)) = (&mut v, extra) {
         o.extend(e);
     }
+    if let Value::Object(o) = &mut v {
+        o.insert("finished".into(), json!(summary.state.is_final()));
+    }
     v
 }
 
