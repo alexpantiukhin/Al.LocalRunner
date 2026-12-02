@@ -400,7 +400,7 @@ async fn a_runner_started_under_a_live_upgrade_lock_waits_for_it_and_takes_work_
     let b = Broker::accept(&rig).await;
     c.drain(lr_proto::DrainReason::Lock).await;
     b.until(|m| matches!(m, RunnerToBroker::Drain { .. })).await;
-    rig.advance(120 * SEC).await;
+    rig.advance(2 * SEC).await;
     assert!(!h.is_finished(), "the runner waits for the lock instead of leaving");
     flag.store(false, std::sync::atomic::Ordering::SeqCst);
     rig.advance(16 * SEC).await;

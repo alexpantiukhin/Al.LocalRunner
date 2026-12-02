@@ -357,9 +357,22 @@ fn a_service_older_than_the_binary_ends_the_upgrade_with_a_warning_that_names_th
         text.contains("sudo localrunner broker update-service"),
         "{text}"
     );
+    assert!(
+        text.contains("update it: localrunner broker update-service"),
+        "the short command comes first: {text}"
+    );
     let unknown = service_warning(None, "0.12.0", "cmd").unwrap();
     assert!(unknown.contains("version unknown"), "{unknown}");
     assert!(service_warning(Some("0.12.0"), "0.12.0", "cmd").is_none());
+}
+
+#[test]
+fn a_service_that_stays_old_gives_exit_code_2_and_failures_keep_their_codes() {
+    use lr_cli::commands::upgrade_cmd::exit_with_service;
+    assert_eq!(exit_with_service(0, 0, false), 0);
+    assert_eq!(exit_with_service(0, 0, true), 2);
+    assert_eq!(exit_with_service(1, 0, true), 1);
+    assert_eq!(exit_with_service(0, 1, true), 1);
 }
 
 #[test]

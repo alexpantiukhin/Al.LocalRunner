@@ -368,10 +368,27 @@ pub fn offers_service_update_after(result: &Result<i32, String>) -> bool {
 pub fn service_warning(old: Option<&str>, new: &str, command: &str) -> Option<String> {
     (old != Some(new)).then(|| {
         format!(
-            "warn  broker service: {}, the binary is {new}; update it: {command}",
+            "warn  broker service: {}, the binary is {new}; update it: localrunner broker update-service (administrator rights; as an administrator: {command})",
             old.unwrap_or("version unknown")
         )
     })
+}
+
+/// The exit code of `upgrade` after the broker service step: the code of the upgrade itself
+/// when it failed, then the code of the service update when that failed, and 2 when the
+/// service is still on the old version (the node is not fully updated).
+pub fn exit_with_service(upgraded: i32, updated: i32, service_old: bool) -> i32 {
+    if upgraded != 0 {
+        return upgraded;
+    }
+    if updated != 0 {
+        return updated;
+    }
+    if service_old {
+        2
+    } else {
+        0
+    }
 }
 
 /// `upgrade` as the command line runs it: refused as root or administrator unless
@@ -600,6 +617,22 @@ impl Job<'_> {
                     self.new.text
                 );
             }
+        }
+        let mut checked: std::collections::BTreeSet<String> =
+            self.layout.runner_names().into_iter().collect();
+        checked.extend(self.running.runners.iter().cloned());
+        let broken: Vec<String> = checked
+            .iter()
+            .filter_map(|name| {
+                super::upgrade_pool::config_refusal(self.layout, name)
+                    .map(|why| format!("runner {name}: version {} will not start it: {why}", self.new.text))
+            })
+            .collect();
+        if !broken.is_empty() {
+            for line in &broken {
+                println!("error: {line}");
+            }
+            return Err("a runner would not start on the new version; fix its configuration first: nothing replaced".into());
         }
         match stop.is_empty() {
             true => println!("no role of this installation runs"),

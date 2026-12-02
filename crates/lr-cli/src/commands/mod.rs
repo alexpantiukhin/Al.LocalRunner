@@ -1111,18 +1111,19 @@ pub async fn run(cli: Cli) -> i32 {
                     .or_else(|_| std::env::current_exe())
                     .unwrap_or_default();
                 let command = service_cmd::elevated_command(os, &installed);
-                if let Some(line) = upgrade_cmd::service_warning(
+                let warning = upgrade_cmd::service_warning(
                     read.as_deref(),
                     env!("CARGO_PKG_VERSION"),
                     &command,
-                ) {
+                );
+                if let Some(line) = &warning {
                     println!("{line}");
                 }
-                Ok(if upgraded != 0 {
-                    upgraded
-                } else {
-                    updated.unwrap_or(0)
-                })
+                Ok(upgrade_cmd::exit_with_service(
+                    upgraded,
+                    updated.unwrap_or(0),
+                    warning.is_some(),
+                ))
             }
         }
         Command::Uninstall {
