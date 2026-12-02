@@ -132,6 +132,10 @@ pub enum SourceArg {
 #[derive(Subcommand, Debug)]
 pub enum Command {
     /// Place an order and print its JobId.
+    ///
+    /// The profiles come from `.localrunner/profiles.toml` of the repository root; outside a
+    /// repository, of the current directory. The refusal for a missing file names the path it
+    /// looked at.
     Submit {
         /// Order fields.
         #[command(flatten)]
@@ -175,6 +179,11 @@ pub enum Command {
         /// A moved order is still followed to the broker that holds it.
         #[arg(long)]
         broker: Option<String>,
+        /// Stop waiting after this long (`90s`, `15m`, `2h`): exit code 4 and `finished: false`
+        /// in the JSON; the order is not touched. A lost connection to the hub ends the wait with
+        /// exit code 3 after a minute of asking again.
+        #[arg(long, value_parser = crate::commands::upgrade_cmd::parse_duration)]
+        timeout: Option<std::time::Duration>,
     },
     /// Own jobs (label `--as` and OS user).
     Jobs {
@@ -298,6 +307,9 @@ pub enum Command {
         /// Started by `dashboard` itself: hide or create the console.
         #[arg(long, hide = true, requires = "foreground")]
         background: bool,
+        /// Open the link in the default browser as well as print it.
+        #[arg(long)]
+        open: bool,
     },
     /// Stop runners, the hub and the broker: runners finish the current job (default) or
     /// cancel it.
@@ -726,7 +738,8 @@ pub async fn run(cli: Cli) -> i32 {
             json,
             full,
             broker,
-        } => jobs::wait_jobs(&layout, jobs, label, json, full, broker).await,
+            timeout,
+        } => jobs::wait_jobs(&layout, jobs, label, json, full, broker, timeout).await,
         Command::Jobs {
             label,
             active,
@@ -784,7 +797,8 @@ pub async fn run(cli: Cli) -> i32 {
         Command::Dashboard {
             foreground,
             background,
-        } => crate::dashboard::run(&layout, foreground, background).await,
+            open,
+        } => crate::dashboard::run(&layout, foreground, background, open).await,
         Command::Reload { role, name } => reload_cmd::reload(&layout, role, name).await,
         Command::Down {
             names,
@@ -865,6 +879,10 @@ pub async fn run(cli: Cli) -> i32 {
                 };
                 let mut args = rights::layout_args(&layout);
                 args.extend(["broker".into(), "update-service".into()]);
+                if !dry_run && !elevated_child {
+                    let running = upgrade_jobs::activity(&layout).await.running_jobs.len();
+                    println!("{}", service_cmd::jobs_line(running));
+                }
                 let session = rights::session(dry_run, no_elevate, elevated_child);
                 rights::run_with_rights(&need, &session, &args, || {
                     service_cmd::update_service(dry_run)
@@ -1047,15 +1065,19 @@ pub async fn run(cli: Cli) -> i32 {
             let (dry_run, relay, yes) = (a.dry_run, upgrade_cmd::is_relay(&a), a.yes);
             let bin_dir = a.dir.clone();
             let compose = a.compose.clone();
+            let plugins = a.plugins.clone();
             let code = upgrade_cmd::upgrade(&layout, a, no_elevate, elevated_child).await;
             if code.is_ok() && !relay {
                 let mut stdio = confirm::Stdio::new();
                 let mut console = stdio.console();
-                for line in plugin_update::offer_updates(
+                let here = std::env::current_dir().ok();
+                for line in plugin_update::offer_updates_for(
                     &plugin_update::OsAgents,
                     env!("CARGO_PKG_VERSION"),
                     yes,
                     dry_run,
+                    plugins.as_ref(),
+                    here.as_deref(),
                     &mut console,
                 ) {
                     println!("{line}");
@@ -1111,18 +1133,19 @@ pub async fn run(cli: Cli) -> i32 {
                     .or_else(|_| std::env::current_exe())
                     .unwrap_or_default();
                 let command = service_cmd::elevated_command(os, &installed);
-                if let Some(line) = upgrade_cmd::service_warning(
+                let warning = upgrade_cmd::service_warning(
                     read.as_deref(),
                     env!("CARGO_PKG_VERSION"),
                     &command,
-                ) {
+                );
+                if let Some(line) = &warning {
                     println!("{line}");
                 }
-                Ok(if upgraded != 0 {
-                    upgraded
-                } else {
-                    updated.unwrap_or(0)
-                })
+                Ok(upgrade_cmd::exit_with_service(
+                    upgraded,
+                    updated.unwrap_or(0),
+                    warning.is_some(),
+                ))
             }
         }
         Command::Uninstall {

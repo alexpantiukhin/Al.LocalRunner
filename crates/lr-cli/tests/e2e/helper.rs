@@ -414,11 +414,11 @@ fn run_step() {
 async fn a_helper_that_reports_after_the_release_is_let_go_at_once() {
     let gate = Gate::new().await;
     let mut late = TcpStream::connect(&gate.addr).unwrap();
+    late.set_read_timeout(Some(HANG)).unwrap();
     let release = Release::new(&[&gate]);
     let released = tokio::task::spawn_blocking(move || drop(release));
     tokio::time::timeout(HANG, released).await.unwrap().unwrap();
     let _ = writeln!(late, "late grandchild {}", std::process::id());
-    late.set_read_timeout(Some(HANG)).unwrap();
     let got = late.read(&mut [0u8; 1]);
     assert!(
         !matches!(

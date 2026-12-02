@@ -492,6 +492,23 @@ pub enum ProfileAction {
         /// Print one JSON document instead of text.
         #[arg(long)]
         json: bool,
+        /// Print the commands of every profile, expanded; without it only one profile named on
+        /// the command line shows them, so a file of many profiles stays short.
+        #[arg(long)]
+        verbose: bool,
+    },
+    /// Show what one profile takes: its arguments with whether each is required, its default,
+    /// what it accepts (`one_of` or `pattern`) and whether it may repeat. A script reads this
+    /// before `submit --arg`; `--json` has the same as a list of objects.
+    Show {
+        /// The profile.
+        profile: String,
+        /// The profiles file. Default: `.localrunner/profiles.toml`.
+        #[arg(long)]
+        file: Option<PathBuf>,
+        /// Print JSON.
+        #[arg(long)]
+        json: bool,
     },
 }
 
@@ -549,7 +566,8 @@ pub struct UpgradeArgs {
     /// Allow upgrading as root or administrator.
     #[arg(long)]
     pub allow_elevated: bool,
-    /// Print what would be done and change nothing.
+    /// Print what would be done and change nothing; the release is still downloaded and
+    /// verified, which can take minutes.
     #[arg(long)]
     pub dry_run: bool,
     /// With running jobs: stop waiting for them after this long (`90s`, `15m`, `2h`); nothing is
@@ -568,4 +586,26 @@ pub struct UpgradeArgs {
     /// new version and the services with no running job are recreated.
     #[arg(long, value_name = "FILE")]
     pub compose: Vec<PathBuf>,
+    /// Which outdated plugin copies to update without asking: `all`, `none`, or a list of
+    /// `user`, `project`, `claude`, `codex`. Without it the copies of other repositories are
+    /// left alone and the rest is asked about once.
+    #[arg(long, value_name = "WHICH", value_parser = crate::commands::plugin_update::Selection::parse)]
+    pub plugins: Option<crate::commands::plugin_update::Selection>,
+}
+
+/// The commands whose submitter label is given with `--as`, never `--label`.
+const AS_COMMANDS: [&str; 7] = ["submit", "run", "wait", "jobs", "cancel", "status", "log"];
+
+/// The sentence for a command line that gives the label of the submitter as `--label`: it is
+/// `--as <label>` on these commands; `None` for any other command line.
+pub fn label_flag_hint(args: &[String]) -> Option<String> {
+    let command = args.iter().skip(1).find(|a| !a.starts_with('-'))?;
+    if !AS_COMMANDS.contains(&command.as_str()) {
+        return None;
+    }
+    args.iter()
+        .any(|a| a == "--label" || a.starts_with("--label="))
+        .then(|| {
+            format!("there is no --label on `{command}`: the label is given with `--as <label>`")
+        })
 }

@@ -38,6 +38,31 @@ pub fn confirm(
     Ok(line.trim().eq_ignore_ascii_case("yes"))
 }
 
+/// [`confirm`] for a question that is not destructive (the rights of the OS): the prompt reads
+/// `[y/N]` and `y` or `yes` (any case) says yes.
+pub fn confirm_short(
+    action: &str,
+    question: &str,
+    yes: bool,
+    console: &mut Console<'_>,
+) -> Result<bool, String> {
+    if yes {
+        return Ok(true);
+    }
+    if !console.terminal {
+        return Err(format!("{action}; confirm with --yes"));
+    }
+    let _ = write!(console.out, "{question} [y/N]: ");
+    let _ = console.out.flush();
+    let mut line = String::new();
+    console
+        .input
+        .read_line(&mut line)
+        .map_err(|e| e.to_string())?;
+    let answer = line.trim();
+    Ok(answer.eq_ignore_ascii_case("y") || answer.eq_ignore_ascii_case("yes"))
+}
+
 /// [`confirm`] that also prints `aborted` when the answer is not `yes`.
 pub fn proceed(
     action: &str,

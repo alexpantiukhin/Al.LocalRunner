@@ -421,6 +421,13 @@ pub enum AdminReply {
     Names {
         /// The names.
         names: Vec<String>,
+        /// The label of each name, in the same order; empty from a broker that does not send it.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        labels: Vec<String>,
+        /// The secret names the label of each name may request, in the same order, names only;
+        /// empty when the policy cannot be read or the list is of runners.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        secrets: Vec<Vec<String>>,
     },
     /// Refused or failed.
     Failed {

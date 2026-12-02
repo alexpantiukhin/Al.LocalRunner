@@ -100,6 +100,7 @@ mod tests {
             zones: None,
             commands: Default::default(),
             variant_gate: Default::default(),
+            env: Default::default(),
         }
     }
 

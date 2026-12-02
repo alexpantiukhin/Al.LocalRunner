@@ -51,6 +51,22 @@ async fn an_order_waits_for_free_disk_with_the_figures_and_starts_when_it_appear
 }
 
 #[tokio::test]
+async fn below_a_gigabyte_the_wait_reason_shows_megabytes() {
+    use lr_core::scheduler::disk_text;
+    assert_eq!(disk_text(44, false), "44 MB");
+    assert_eq!(disk_text(60, true), "60 MB");
+    assert_eq!(disk_text(1023, false), "1023 MB");
+    assert_eq!(disk_text(1024, false), "1 GB");
+    assert_eq!(disk_text(2047, false), "1 GB");
+    assert_eq!(disk_text(2047, true), "2 GB");
+    let wait = lr_core::scheduler::Wait::LowDisk {
+        free_mb: 44,
+        needed_mb: 60,
+    };
+    assert_eq!(wait.to_string(), "low disk: 44 MB free of 60 MB needed");
+}
+
+#[tokio::test]
 async fn the_larger_of_the_floor_and_the_job_disk_counts() {
     let h = Harness::start("");
     let mut r = h.member_runner("r1", "10.0.0.7", guarded(1024)).await;

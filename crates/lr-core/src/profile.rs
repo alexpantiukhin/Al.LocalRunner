@@ -207,6 +207,10 @@ pub struct Profile {
     pub services: Vec<String>,
     /// Secret names needed by the whole job.
     pub secrets: Vec<String>,
+    /// Names of the environment variables the job needs the runner to provide (`[job_env]` or
+    /// `inherit`); names only, never values.
+    #[serde(default)]
+    pub requires_env: Vec<String>,
     /// Zones the profile may run in; `None` allows every zone. They are narrowed
     /// to the zones that have steps; the legacy `zone` key gives the zones up to it.
     pub zones: Option<BTreeSet<Zone>>,

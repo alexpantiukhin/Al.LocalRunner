@@ -1,6 +1,6 @@
 use lr_cli::commands::plugin_update::{
-    detect, offer_updates, outdated, parse_claude_list, parse_codex_list, run_updates,
-    update_steps, Agent, Agents, Step,
+    detect, offer_updates, offer_updates_for, outdated, parse_claude_list, parse_codex_list,
+    run_updates, update_steps, Agent, Agents, Selection, Step,
 };
 use std::cell::RefCell;
 use std::path::PathBuf;
@@ -245,4 +245,119 @@ fn dry_run_lists_and_current_plugins_say_nothing() {
         &mut console(true, &mut input, &mut out)
     )
     .is_empty());
+}
+
+fn quiet(fake: &Fake, selection: Option<&Selection>, here: Option<&str>) -> Vec<String> {
+    let (mut input, mut out) = (std::io::Cursor::new(b"yes\n".to_vec()), Vec::new());
+    let here = here.map(PathBuf::from);
+    offer_updates_for(
+        fake,
+        "0.12.0",
+        false,
+        false,
+        selection,
+        here.as_deref(),
+        &mut console(true, &mut input, &mut out),
+    )
+}
+
+fn fresh() -> Fake {
+    Fake {
+        calls: RefCell::new(vec![]),
+        fail_on: None,
+    }
+}
+
+#[test]
+fn the_selection_reads_all_none_and_a_list_and_refuses_an_unknown_word() {
+    assert_eq!(Selection::parse("all"), Ok(Selection::All));
+    assert_eq!(Selection::parse("none"), Ok(Selection::None));
+    assert_eq!(
+        Selection::parse("user, Codex"),
+        Ok(Selection::Words(vec!["user".into(), "codex".into()]))
+    );
+    assert!(Selection::parse("everything")
+        .unwrap_err()
+        .contains("everything"));
+    assert!(Selection::parse("").is_err());
+}
+
+#[test]
+fn without_a_selection_a_copy_of_another_project_is_left_alone_and_named_apart() {
+    let fake = fresh();
+    let lines = quiet(&fake, None, Some("D:\\work\\here"));
+    assert!(
+        lines
+            .iter()
+            .any(|l| l.starts_with("ok") && l.contains("in codex")),
+        "{lines:?}"
+    );
+    assert!(
+        lines
+            .iter()
+            .any(|l| l.starts_with("note") && l.contains("another project, left alone")),
+        "{lines:?}"
+    );
+    assert!(
+        !fake
+            .calls
+            .borrow()
+            .iter()
+            .any(|c| c.contains("--scope project")),
+        "{:?}",
+        fake.calls
+    );
+}
+
+#[test]
+fn a_copy_of_the_current_project_is_updated_without_a_selection() {
+    let fake = fresh();
+    let lines = quiet(&fake, None, Some("D:\\work\\Al.Tabs"));
+    assert!(lines.iter().all(|l| l.starts_with("ok")), "{lines:?}");
+    assert!(fake
+        .calls
+        .borrow()
+        .iter()
+        .any(|c| c.contains("--scope project")));
+}
+
+#[test]
+fn a_selection_is_the_answer_and_only_the_named_copies_change() {
+    let fake = fresh();
+    let lines = quiet(
+        &fake,
+        Some(&Selection::parse("codex").unwrap()),
+        Some("D:\\work\\here"),
+    );
+    assert!(
+        lines
+            .iter()
+            .any(|l| l.starts_with("ok") && l.contains("in codex")),
+        "{lines:?}"
+    );
+    assert!(
+        lines.iter().any(|l| l.contains("not in --plugins")),
+        "{lines:?}"
+    );
+    assert!(!fake
+        .calls
+        .borrow()
+        .iter()
+        .any(|c| c.contains("plugin update")));
+}
+
+#[test]
+fn all_takes_other_projects_and_none_changes_nothing() {
+    let fake = fresh();
+    let lines = quiet(&fake, Some(&Selection::All), Some("D:\\work\\here"));
+    assert!(lines.iter().all(|l| l.starts_with("ok")), "{lines:?}");
+    assert!(fake
+        .calls
+        .borrow()
+        .iter()
+        .any(|c| c.contains("--scope project")));
+    let fake = fresh();
+    let lines = quiet(&fake, Some(&Selection::None), None);
+    assert!(lines.iter().all(|l| l.starts_with("note")), "{lines:?}");
+    assert_eq!(fake.calls.borrow().len(), 2, "only the list commands ran");
 }

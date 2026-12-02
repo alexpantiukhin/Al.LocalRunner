@@ -140,6 +140,8 @@ The skills never raise rights on their own and never print join codes or tokens.
    curl -fsSL https://github.com/alexpantiukhin/Al.LocalRunner/releases/latest/download/install.sh | sh -s -- --role all
    ```
 
+   The script needs `curl` (or `wget`), `tar` and `ssh-keygen` (OpenSSH 8.1 or newer) to check the signature. A minimal image may lack them: on Debian and Ubuntu `apt-get install curl tar openssh-client`, on Alpine `apk add curl tar openssh-client`, on Fedora `dnf install curl tar openssh-clients`. The script names the package when a tool is missing.
+
    Windows (PowerShell, as an ordinary user; the script takes parameters only as a file):
 
    ```
@@ -600,6 +602,8 @@ Keys of a step: `name` and `command` and `timeout_s` (required), `continue_on_fa
 **Full run and narrow runs.** A profile that runs everything (`rust-unit`) declares constant values found empirically (the peaks and the duration in `history`, plus a small margin). A profile with arguments for one test or one package (`rust-test`) declares no `timeout_s`, `mem_mb` or `cpu` and names the full one with `full = "rust-unit"`; every run of it brings `--timeout`, `--mem` and `--cpu` for its own load (the minimum the task needs with a small margin; the first run with no history takes the values of the profile named by `full` as the upper bound). `profile check` prints the flags a run must bring and warns about a profile that leaves values to the run and has no `full`. Orders from GitHub Actions bring no flags, so their profile declares everything.
 
 **The client's directory.** In the zone `local` a job runs in the live working directory of the client, not on a snapshot: any edit of the files while the job runs reaches it (a `bash` script edited under a running job fails with a `syntax error` that the file does not contain). Do not touch the files of a long run in progress. In `shared` the runner sees the same directory through the shared disk. In `lan` and `remote` the runner works in a folder of the job, which it removes at the end, and the steps of the zone bring the code.
+
+**PowerShell steps.** End a step that runs a program with `exit ($LASTEXITCODE ?? 1)`: `exit $LASTEXITCODE` exits 0 when the variable is unset and shows a failed step as green. `-Name=$var` is not expanded in pwsh arguments; write `('-Name=' + $var)`. Every order in `status --json` and `wait --json` carries a boolean `finished`, true once the state is `passed`, `failed`, `timeout`, `cancelled` or `lost`.
 
 ## Logging
 

@@ -110,11 +110,15 @@ async fn queue_page_lists_jobs_with_project_source_label() {
     assert_eq!(status, StatusCode::UNAUTHORIZED);
 
     let cookie = session(&router, &token).await;
-    let (status, _, _) = send(&router, get(&format!("/?token={token}"), &host())).await;
+    let (status, _, body) = send(&router, get(&format!("/?token={token}"), &host())).await;
     assert_eq!(
         status,
         StatusCode::UNAUTHORIZED,
         "launch token is single-use"
+    );
+    assert!(
+        body.contains("one-time") && body.contains("restarts nothing"),
+        "{body}"
     );
 
     let forged = Request::get("/")

@@ -133,6 +133,22 @@ pub fn runner_refusal(layout: &Layout, name: &str) -> Option<String> {
         .err()
 }
 
+/// Why the configuration of runner `name` does not load with this binary (a key it requires
+/// and the file lacks, for example); `None` when it loads or the runner has no file.
+pub fn config_refusal(layout: &Layout, name: &str) -> Option<String> {
+    let path = crate::build::runner_config_path(layout, name, None)?;
+    let text = std::fs::read_to_string(&path).ok()?;
+    crate::runner_config::RunnerConfig::parse(
+        &text,
+        Some(name),
+        name,
+        layout.runner_dir(name),
+        crate::host::resources(),
+    )
+    .err()
+    .map(|e| format!("{}: {e}", path.display()))
+}
+
 /// Whether a runner that `upgrade` restarted came back to its broker on the new version.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Reconnected {

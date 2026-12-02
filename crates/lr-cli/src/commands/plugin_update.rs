@@ -247,10 +247,66 @@ pub fn run_updates(agents: &dyn Agents, plugins: &[Installed]) -> Vec<String> {
         .collect()
 }
 
-/// The plugin step of `upgrade`: the copies older than `new` are listed; with `dry_run` that is
-/// all; otherwise the person confirms (`yes`, or `yes` typed) and they are updated. Without a
-/// terminal and without `--yes`, or after a no, the lines say what is left and the commands to
-/// run. Nothing is printed when no copy is older.
+/// Which copies `--plugins` names: `all`, `none`, or a list of `user`, `project` (every
+/// project-scope copy, also of other repositories), `claude`, `codex`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Selection {
+    /// Every outdated copy.
+    All,
+    /// No copy.
+    None,
+    /// The copies that match one of the words.
+    Words(Vec<String>),
+}
+
+impl Selection {
+    /// Reads the value of `--plugins`.
+    pub fn parse(text: &str) -> Result<Selection, String> {
+        let words: Vec<String> = text
+            .split(',')
+            .map(|w| w.trim().to_lowercase())
+            .filter(|w| !w.is_empty())
+            .collect();
+        match words.as_slice() {
+            [] => Err("--plugins is empty: use all, none, or a list of user, project, claude, codex".into()),
+            [w] if w == "all" => Ok(Selection::All),
+            [w] if w == "none" => Ok(Selection::None),
+            _ => match words.iter().find(|w| !["user", "project", "claude", "codex"].contains(&w.as_str())) {
+                Some(bad) => Err(format!(
+                    "--plugins: unknown word `{bad}`; use all, none, or a list of user, project, claude, codex"
+                )),
+                None => Ok(Selection::Words(words)),
+            },
+        }
+    }
+
+    fn takes(&self, p: &Installed) -> bool {
+        match self {
+            Selection::All => true,
+            Selection::None => false,
+            Selection::Words(words) => words.iter().any(|w| match w.as_str() {
+                "user" => {
+                    p.scope.as_deref() == Some("user")
+                        || (p.scope.is_none() && p.agent == Agent::Codex)
+                }
+                "project" => p.scope.as_deref() == Some("project"),
+                "claude" => p.agent == Agent::Claude,
+                "codex" => p.agent == Agent::Codex,
+                _ => false,
+            }),
+        }
+    }
+}
+
+/// Whether `p` is a project-scope copy of a repository other than `here`.
+pub fn is_other_project(p: &Installed, here: Option<&std::path::Path>) -> bool {
+    match (&p.project, here) {
+        (Some(project), Some(here)) => project != here,
+        _ => false,
+    }
+}
+
+/// [`offer_updates_for`] with no choice of copies and no current project.
 pub fn offer_updates(
     agents: &dyn Agents,
     new: &str,
@@ -258,13 +314,72 @@ pub fn offer_updates(
     dry_run: bool,
     console: &mut super::confirm::Console<'_>,
 ) -> Vec<String> {
-    let old = outdated(&detect(agents), new);
-    if old.is_empty() {
+    offer_updates_for(agents, new, yes, dry_run, None, None, console)
+}
+
+/// The plugin step of `upgrade`: the copies older than `new` are listed; with `dry_run` that is
+/// all. `selection` (`--plugins`) is the answer: only the copies it names are updated, without a
+/// question. Without it the copies of other repositories (project scope, a project other than
+/// `here`) are listed apart and left alone, and the person confirms (`yes`, or `yes` typed) the
+/// rest. Without a terminal and without `--yes`, or after a no, the lines say what is left and
+/// the commands to run. Nothing is printed when no copy is older.
+pub fn offer_updates_for(
+    agents: &dyn Agents,
+    new: &str,
+    yes: bool,
+    dry_run: bool,
+    selection: Option<&Selection>,
+    here: Option<&std::path::Path>,
+    console: &mut super::confirm::Console<'_>,
+) -> Vec<String> {
+    let all_old = outdated(&detect(agents), new);
+    if all_old.is_empty() {
         return Vec::new();
     }
-    let mut lines: Vec<String> = old.iter().map(|p| describe(p, new)).collect();
+    let (old, left): (Vec<Installed>, Vec<Installed>) = match selection {
+        Some(s) => all_old.into_iter().partition(|p| s.takes(p)),
+        None => all_old
+            .into_iter()
+            .partition(|p| !is_other_project(p, here)),
+    };
+    let describe_all = |list: &[Installed]| -> Vec<String> {
+        list.iter()
+            .map(|p| match is_other_project(p, here) {
+                true => format!("{} (another project)", describe(p, new)),
+                false => describe(p, new),
+            })
+            .collect()
+    };
+    let mut lines = describe_all(&old);
+    let mut apart: Vec<String> = Vec::new();
+    for p in &left {
+        let commands: Vec<String> = update_steps(p).iter().map(Step::line).collect();
+        let why = match selection {
+            Some(_) => "not in --plugins",
+            None => "another project, left alone",
+        };
+        apart.push(format!(
+            "note  plugin {} in {} is {} ({why}); update it: {}",
+            p.id,
+            p.agent.program(),
+            p.version,
+            commands.join(" && ")
+        ));
+    }
     if dry_run {
+        lines.extend(apart);
         return lines;
+    }
+    if old.is_empty() {
+        return apart;
+    }
+    if let Some(Selection::None) = selection {
+        return apart;
+    }
+    if selection.is_some() {
+        let mut report = run_updates(agents, &old);
+        report.extend(apart);
+        return report;
     }
     for l in &lines {
         let _ = writeln!(console.out, "{l}");
@@ -276,7 +391,9 @@ pub fn offer_updates(
         console,
     );
     if matches!(go, Ok(true)) {
-        return run_updates(agents, &old);
+        let mut report = run_updates(agents, &old);
+        report.extend(apart);
+        return report;
     }
     lines.clear();
     for p in &old {
@@ -289,5 +406,6 @@ pub fn offer_updates(
             commands.join(" && ")
         ));
     }
+    lines.extend(apart);
     lines
 }

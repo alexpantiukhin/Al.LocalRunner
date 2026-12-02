@@ -338,10 +338,29 @@ fn show(reply: AdminReply, code_file: Option<&Path>) -> Result<i32, String> {
             }
             Ok(0)
         }
-        AdminReply::Names { names } => {
-            let mut table = Table::new(&["NAME"]);
-            for n in names {
-                table.row(vec![Cell::plain(n)]);
+        AdminReply::Names {
+            names,
+            labels,
+            secrets,
+        } => {
+            let mut head = vec!["NAME"];
+            if !labels.is_empty() {
+                head.push("LABEL");
+            }
+            if !secrets.is_empty() {
+                head.push("SECRETS");
+            }
+            let mut table = Table::new(&head);
+            for (i, n) in names.into_iter().enumerate() {
+                let mut row = vec![Cell::plain(n)];
+                if let Some(l) = labels.get(i) {
+                    row.push(Cell::plain(l.clone()));
+                }
+                if !secrets.is_empty() {
+                    let s = secrets.get(i).map(|s| s.join(", ")).unwrap_or_default();
+                    row.push(Cell::plain(if s.is_empty() { "-".to_string() } else { s }));
+                }
+                table.row(row);
             }
             let lines = table.lines(&Out::detect());
             if lines.is_empty() {

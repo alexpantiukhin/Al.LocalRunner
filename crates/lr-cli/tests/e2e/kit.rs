@@ -161,7 +161,7 @@ pub async fn brokers(layout: &Layout) -> Vec<BrokerStatus> {
 /// The names the broker of `layout` answers to `RunnerList` or `ClientList`.
 pub async fn names(layout: &Layout, req: AdminRequest) -> Vec<String> {
     match admin(layout, req).await {
-        AdminReply::Names { names } => names,
+        AdminReply::Names { names, .. } => names,
         other => panic!("list answered {other:?}"),
     }
 }

@@ -345,3 +345,39 @@ async fn order_needs_with_the_flags_of_the_run_equals_what_the_order_of_submit_c
     );
     assert_eq!((want.timeout_s, want.mem_mb, want.cpu), (300, 2048, 2));
 }
+
+const FETCHING: &str = "
+[profile.fetching]
+timeout_s = 60
+mem_mb = 128
+cpu = 1
+
+[profile.fetching.zone.local]
+command = \"cargo test\"
+
+[profile.fetching.zone.remote]
+command = \"git fetch origin {ref} && cargo test\"
+
+[profile.fetching.args.ref]
+";
+
+fn fetching() -> lr_core::Profile {
+    lr_core::parse_profiles(FETCHING)
+        .unwrap()
+        .into_iter()
+        .next()
+        .unwrap()
+}
+
+#[test]
+fn an_argument_only_a_remote_zone_uses_is_not_asked_of_an_order_limited_to_the_zones_that_do_not() {
+    let local: std::collections::BTreeSet<Zone> = [Zone::Local].into();
+    let near = lr_hub::order_needs(fetching(), None, Some(&local), &[], run()).unwrap();
+    assert_eq!(near.zones, Some(local));
+    let all = lr_hub::order_needs(fetching(), None, None, &[], run()).unwrap_err();
+    let text = format!("{all:?}");
+    assert!(
+        text.contains("ref") && text.contains("zone remote") && text.contains("--zones"),
+        "{text}"
+    );
+}

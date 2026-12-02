@@ -21,7 +21,9 @@ mod version;
 
 pub use api::*;
 pub use auth::{AuthFromBroker, AuthToBroker};
-pub use caps::{RunnerEnvironment, WireCapabilities, WireLoad, WireSecret, WireServiceStatus};
+pub use caps::{
+    reports_names, RunnerEnvironment, WireCapabilities, WireLoad, WireSecret, WireServiceStatus,
+};
 pub use card_rows::{CardRow, CardTone};
 pub use common::*;
 pub use dashboard::*;

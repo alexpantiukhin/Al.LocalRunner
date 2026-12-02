@@ -232,6 +232,31 @@ async fn heartbeat_carries_the_free_disk_of_the_job_root() {
 }
 
 #[tokio::test]
+async fn a_change_of_the_capabilities_is_followed_at_once_by_the_free_disk() {
+    let rig = Rig::new();
+    rig.load.set(Some(lr_abstractions::LoadSample {
+        free_mem_mb: 2048,
+        cpu_busy_percent: 40,
+        cpu_cores: 8,
+    }));
+    rig.disk.set(std::path::Path::new("/"), 44);
+    let (control, _h) = rig.start();
+    let b = Broker::accept(&rig).await;
+    let mut next = rig.settings.clone();
+    next.tags.insert("gpu".into());
+    control.apply_settings(next);
+    b.until(|m| matches!(m, RunnerToBroker::CapabilitiesUpdate(_)))
+        .await;
+    let beat = b
+        .until(|m| matches!(m, RunnerToBroker::Heartbeat { load: Some(_) }))
+        .await;
+    match beat {
+        RunnerToBroker::Heartbeat { load: Some(l) } => assert_eq!(l.free_disk_mb, Some(44)),
+        other => panic!("{other:?}"),
+    }
+}
+
+#[tokio::test]
 async fn silent_broker_is_dropped_after_45_seconds_and_redialed() {
     let rig = Rig::new();
     let (_c, _h) = rig.start();
@@ -519,6 +544,43 @@ async fn apply_settings_sends_a_capabilities_update_with_the_new_tags() {
     let rig = Rig::new();
     let (control, _h) = rig.start();
     let b = Broker::accept(&rig).await;
+    let mut next = rig.settings.clone();
+    next.tags.insert("gpu".into());
+    control.apply_settings(next);
+    let update = b
+        .until(|m| matches!(m, RunnerToBroker::CapabilitiesUpdate(_)))
+        .await;
+    let RunnerToBroker::CapabilitiesUpdate(update) = update else {
+        panic!("capabilities update")
+    };
+    assert!(update.capabilities.tags.contains("gpu"));
+}
+
+#[tokio::test]
+async fn a_cancel_of_an_order_the_runner_never_received_is_answered_with_a_cancelled_result() {
+    let rig = Rig::new();
+    let (_c, _h) = rig.start();
+    let b = Broker::accept(&rig).await;
+    b.cancel("lost-1", 2, ReasonCode::CancelledByUser).await;
+    let r = result_of(&b.until_result().await);
+    assert_eq!(r.state, JobState::Cancelled);
+    assert_eq!(r.reason, Some(ReasonCode::CancelledByUser));
+}
+
+#[tokio::test]
+async fn new_tags_reach_the_broker_while_a_job_is_running() {
+    let rig = Rig::new();
+    tree(&rig);
+    rig.script("job-1", JobScript::new(vec![StepScript::new(600 * SEC, 0)]));
+    let (control, _h) = rig.start();
+    let b = Broker::accept(&rig).await;
+    b.assign(
+        "job-1",
+        1,
+        worktree_spec("/w/tree", vec![step("b", "make", 600)], 600),
+    )
+    .await;
+    b.next_job_msg().await.unwrap();
     let mut next = rig.settings.clone();
     next.tags.insert("gpu".into());
     control.apply_settings(next);

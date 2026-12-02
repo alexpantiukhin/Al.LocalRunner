@@ -22,6 +22,9 @@ fn item(summary: &JobSummary, extra: Value) -> Value {
     if let (Value::Object(o), Value::Object(e)) = (&mut v, extra) {
         o.extend(e);
     }
+    if let Value::Object(o) = &mut v {
+        o.insert("finished".into(), json!(summary.state.is_final()));
+    }
     v
 }
 
@@ -285,6 +288,41 @@ pub fn unreachable_line(name: &str, since: Option<Timestamp>) -> String {
     }
 }
 
+/// The lines of `status` for a broker the hub cannot reach: its queue is not known, and the
+/// orders the hub still remembers for it are told apart as its last known state, with the time
+/// the broker was last heard, so they are not taken for the queue of the broker.
+pub fn unknown_queue_lines(
+    name: &str,
+    since: Option<Timestamp>,
+    orders: &[lr_proto::HubOrder],
+) -> Vec<String> {
+    let at = since.map_or(String::new(), |t| {
+        format!(" at {}", super::timefmt::format_time(t))
+    });
+    let mine: Vec<&lr_proto::HubOrder> = orders
+        .iter()
+        .filter(|o| o.broker.as_deref() == Some(name) && !o.outbox)
+        .collect();
+    let mut lines = vec![format!(
+        "broker {name}: the queue is unknown (the broker is unreachable)"
+    )];
+    if !mine.is_empty() {
+        lines.push(format!(
+            "  the hub remembers {} order(s) for it, last known state{at}:",
+            mine.len()
+        ));
+        for o in mine {
+            lines.push(format!(
+                "    {}  {:?}  {}",
+                o.summary.job,
+                o.summary.state,
+                o.summary.profile.as_deref().unwrap_or("-")
+            ));
+        }
+    }
+    lines
+}
+
 /// The reachable brokers to ask (only `broker` when given) and a line per broker that is not
 /// reachable or not known.
 pub async fn reachable(
@@ -429,6 +467,37 @@ pub fn runner_note_lines_for(per: &[(String, Vec<RunnerInfo>)], current: &str) -
         }
         out.push(format!("broker {broker}: runners with a problem"));
         out.extend(lines);
+    }
+    out
+}
+
+/// One line per broker with runners: how many of them take work, by name; with none up, a warning
+/// and the command that starts one, since a queue that waits for a runner that is not there looks
+/// like a busy one. A broker with no runners at all gets nothing.
+pub fn runners_up_lines(per: &[(String, Vec<RunnerInfo>)]) -> Vec<String> {
+    let mut out = Vec::new();
+    for (broker, runners) in per {
+        let known: Vec<&RunnerInfo> = runners.iter().filter(|r| !r.long_offline()).collect();
+        if known.is_empty() {
+            continue;
+        }
+        let up: Vec<&str> = known
+            .iter()
+            .filter(|r| not_serving(r).is_none())
+            .map(|r| r.name.as_str())
+            .collect();
+        match up.is_empty() {
+            true => out.push(format!(
+                "warn: broker {broker}: runners: 0 of {} up: nothing runs until one is started (`localrunner up`, the skill up-runner)",
+                known.len()
+            )),
+            false => out.push(format!(
+                "broker {broker}: runners: {} of {} up ({})",
+                up.len(),
+                known.len(),
+                up.join(", ")
+            )),
+        }
     }
     out
 }
@@ -657,12 +726,14 @@ pub async fn status(layout: &Layout, args: StatusArgs, json_out: bool) -> Result
     };
     let mut views = Vec::new();
     let mut problems = Vec::new();
+    let mut down: Vec<(String, Option<Timestamp>)> = Vec::new();
     for b in known_brokers(&client).await? {
         if broker.as_deref().is_some_and(|w| w != b.name) {
             continue;
         }
         if !b.available {
             problems.push(unreachable_line(&b.name, b.since));
+            down.push((b.name.clone(), b.since));
             continue;
         }
         match read(&client, &b.name, ReadRequest::Status(filter.clone())).await {
@@ -677,6 +748,10 @@ pub async fn status(layout: &Layout, args: StatusArgs, json_out: bool) -> Result
             Err(e) => problems.push(e),
         }
     }
+    let remembered = match down.is_empty() {
+        true => Vec::new(),
+        false => crate::dashboard_model::hub_orders(&client).await,
+    };
     let mut per_runners = Vec::new();
     for (name, _) in &views {
         if let Ok(reply) = read(&client, name, ReadRequest::Runners).await {
@@ -697,6 +772,18 @@ pub async fn status(layout: &Layout, args: StatusArgs, json_out: bool) -> Result
             out["upgrade"] = json!(crate::upgrade_lock::describe(&lock));
         }
         out["problems"] = json!(problems);
+        out["unknown_queues"] = json!(down
+            .iter()
+            .map(|(name, since)| json!({
+                "broker": name,
+                "since": since,
+                "last_known_orders": remembered
+                    .iter()
+                    .filter(|o| o.broker.as_deref() == Some(name.as_str()) && !o.outbox)
+                    .map(|o| json!({"job": o.summary.job, "state": o.summary.state, "profile": o.summary.profile}))
+                    .collect::<Vec<_>>(),
+            }))
+            .collect::<Vec<_>>());
         println!(
             "{}",
             serde_json::to_string_pretty(&out).map_err(|e| e.to_string())?
@@ -713,6 +800,14 @@ pub async fn status(layout: &Layout, args: StatusArgs, json_out: bool) -> Result
             for line in recent_lines_for(&views, &out) {
                 println!("{line}");
             }
+        }
+        for (name, since) in &down {
+            for line in unknown_queue_lines(name, *since, &remembered) {
+                println!("{line}");
+            }
+        }
+        for line in runners_up_lines(&per_runners) {
+            println!("{line}");
         }
         for line in not_serving_lines(&per_runners) {
             println!("{line}");

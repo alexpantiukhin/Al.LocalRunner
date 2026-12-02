@@ -193,6 +193,12 @@ pub fn unit_starter(exe: PathBuf) -> impl Fn(&[String]) -> std::io::Result<u32> 
     let owner = std::process::id();
     move |argv: &[String]| {
         if cfg!(target_os = "linux") {
+            let probe = crate::os_service::launch::SystemProbe;
+            if let crate::os_service::launch::LaunchMode::SystemUnit(unit) =
+                crate::os_service::launch::launch_mode(crate::os_service::Os::Linux, argv, &probe)
+            {
+                return crate::os_service::launch::restart_system_unit(&unit, &probe);
+            }
             let unit = crate::os_service::autostart::unit_for_argv(argv);
             let file = unit.as_ref().and_then(|u| {
                 crate::os_service::home_dir()
@@ -207,7 +213,10 @@ pub fn unit_starter(exe: PathBuf) -> impl Fn(&[String]) -> std::io::Result<u32> 
                             .status()
                     })?;
                     return if status.success() {
-                        Ok(0)
+                        use crate::os_service::launch::{LaunchMode, ServiceProbe};
+                        Ok(probe
+                            .main_pid(&LaunchMode::UserUnit(unit.clone()))
+                            .unwrap_or(0))
                     } else {
                         Err(std::io::Error::other(format!(
                             "systemctl --user start {unit} failed"
@@ -359,10 +368,27 @@ pub fn offers_service_update_after(result: &Result<i32, String>) -> bool {
 pub fn service_warning(old: Option<&str>, new: &str, command: &str) -> Option<String> {
     (old != Some(new)).then(|| {
         format!(
-            "warn  broker service: {}, the binary is {new}; update it: {command}",
+            "warn  broker service: {}, the binary is {new}; update it: localrunner broker update-service (administrator rights; as an administrator: {command})",
             old.unwrap_or("version unknown")
         )
     })
+}
+
+/// The exit code of `upgrade` after the broker service step: the code of the upgrade itself
+/// when it failed, then the code of the service update when that failed, and 2 when the
+/// service is still on the old version (the node is not fully updated).
+pub fn exit_with_service(upgraded: i32, updated: i32, service_old: bool) -> i32 {
+    if upgraded != 0 {
+        return upgraded;
+    }
+    if updated != 0 {
+        return updated;
+    }
+    if service_old {
+        2
+    } else {
+        0
+    }
 }
 
 /// `upgrade` as the command line runs it: refused as root or administrator unless
@@ -543,6 +569,7 @@ impl Job<'_> {
             }
         }
         let service = self.layout.broker_is_service();
+        let dashboard_was_running = self.running.hub && roles.dashboard_running().await;
         let stop = stop_names(self.running, service);
         let mut services = std::collections::BTreeSet::new();
         let mut names: std::collections::BTreeSet<String> =
@@ -569,7 +596,11 @@ impl Job<'_> {
             ));
         }
         println!("directory: {}", self.dir.display());
-        for line in self.activity.lines() {
+        let blocking = self.activity.blocking(&self.running.runners);
+        for line in blocking.lines() {
+            println!("{line}");
+        }
+        for line in self.activity.elsewhere_lines(&self.running.runners) {
             println!("{line}");
         }
         for line in plan_lines(self.pool, &self.new.text) {
@@ -587,6 +618,29 @@ impl Job<'_> {
                     self.new.text
                 );
             }
+        }
+        if dashboard_was_running {
+            println!("dashboard: stops with the hub and starts again with a new link (the old link stops working)");
+        }
+        let mut checked: std::collections::BTreeSet<String> =
+            self.layout.runner_names().into_iter().collect();
+        checked.extend(self.running.runners.iter().cloned());
+        let broken: Vec<String> = checked
+            .iter()
+            .filter_map(|name| {
+                super::upgrade_pool::config_refusal(self.layout, name).map(|why| {
+                    format!(
+                        "runner {name}: version {} will not start it: {why}",
+                        self.new.text
+                    )
+                })
+            })
+            .collect();
+        if !broken.is_empty() {
+            for line in &broken {
+                println!("error: {line}");
+            }
+            return Err("a runner would not start on the new version; fix its configuration first: nothing replaced".into());
         }
         match stop.is_empty() {
             true => println!("no role of this installation runs"),
@@ -606,7 +660,7 @@ impl Job<'_> {
         }
         let question = format!("upgrade {old_text} to {}?", self.new.text);
         let Some(mode) = choose(
-            self.activity,
+            &blocking,
             &self.running.runners,
             self.yes,
             self.cancel,
@@ -625,7 +679,7 @@ impl Job<'_> {
             self.layout,
             &UpgradeLock::of_this_process(&self.new.text, super::timefmt::now()),
         )?;
-        if !self.stop_roles(roles, mode, interrupt).await? {
+        if !self.stop_roles(roles, mode, &blocking, interrupt).await? {
             if !self.running.runners.is_empty() {
                 let _ = up_with(self.layout, Some(RoleArg::Runner), STARTED_WITHIN, start).await;
             }
@@ -641,6 +695,18 @@ impl Job<'_> {
             );
         }
         replaced?;
+        let dashboard_line = match dashboard_was_running && !self.dry_run {
+            false => None,
+            true => Some(match roles.start_dashboard().await {
+                Ok(link) => (Level::Info, format!("dashboard: started again: {link}")),
+                Err(e) => (
+                    Level::Warn,
+                    format!(
+                        "dashboard: not started again ({e}); start it with `localrunner dashboard`"
+                    ),
+                ),
+            }),
+        };
         let names: Vec<String> = services.iter().cloned().collect();
         let started = match names.is_empty() {
             true => Vec::new(),
@@ -676,6 +742,9 @@ impl Job<'_> {
         }
         for line in report_lines(self.pool, &restarted, self.new, protocol_changed) {
             summary.line(Level::Warn, line);
+        }
+        if let Some((level, line)) = dashboard_line {
+            summary.line(level, line);
         }
         for name in &started {
             summary.line(
@@ -762,6 +831,7 @@ impl Job<'_> {
         &self,
         roles: &dyn Roles,
         mode: Mode,
+        blocking: &super::upgrade_jobs::Activity,
         interrupt: impl Future<Output = ()>,
     ) -> Result<bool, String> {
         let cancel = mode == Mode::Cancel;
@@ -779,9 +849,9 @@ impl Job<'_> {
             if told != 0 {
                 return Err("a runner could not be told to stop: nothing replaced".into());
             }
-            let watching = mode == Mode::Wait && self.activity.busy();
+            let watching = mode == Mode::Wait && blocking.busy();
             let started = tokio::time::Instant::now();
-            let (progress, first) = WaitProgress::start(self.activity);
+            let (progress, first) = WaitProgress::start(blocking);
             if watching {
                 for line in first {
                     println!("{line}");
@@ -789,6 +859,7 @@ impl Job<'_> {
             }
             let shown = Mutex::new((progress, started + JOBS_REFRESH));
             let (names, shown) = (&runners, &shown);
+            let local = &self.running.runners;
             let any_answers = move || async move {
                 let mut any = false;
                 for n in names {
@@ -800,7 +871,7 @@ impl Job<'_> {
                     }
                 }
                 if any && watching {
-                    refresh_jobs(roles, shown, started).await;
+                    refresh_jobs(roles, shown, started, local).await;
                 }
                 any
             };
@@ -857,6 +928,7 @@ async fn refresh_jobs(
     roles: &dyn Roles,
     shown: &Mutex<(WaitProgress, tokio::time::Instant)>,
     started: tokio::time::Instant,
+    local: &std::collections::BTreeSet<String>,
 ) {
     let now = tokio::time::Instant::now();
     if now < shown.lock().unwrap().1 {
@@ -866,6 +938,7 @@ async fn refresh_jobs(
     let mut shown = shown.lock().unwrap();
     shown.1 = now + JOBS_REFRESH;
     let Some(jobs) = jobs else { return };
+    let jobs = super::upgrade_jobs::own(jobs, local);
     if let Some(line) = shown.0.observe(&jobs, now - started) {
         println!("{line}");
     }

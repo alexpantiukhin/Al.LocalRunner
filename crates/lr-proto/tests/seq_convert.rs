@@ -136,6 +136,8 @@ fn capabilities_convert_without_loss() {
             min_free_disk_mb: None,
         },
         commands: set(["build".to_string()]),
+        secrets: None,
+        job_env: None,
     };
     let wire = WireCapabilities::from(&caps);
     assert_eq!(wire.accept_min_mem_mb, Some(4096));

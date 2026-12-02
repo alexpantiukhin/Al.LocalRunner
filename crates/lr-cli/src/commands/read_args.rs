@@ -113,6 +113,9 @@ pub struct HistoryFilters {
     /// Print JSON.
     #[arg(long)]
     pub json: bool,
+    /// The table in full: no column is shortened to the width of the terminal.
+    #[arg(long)]
+    pub wide: bool,
 }
 
 /// `history [filters] | history show <job>`.
@@ -162,6 +165,16 @@ pub struct LogArgs {
     /// Only the last N lines.
     #[arg(long)]
     pub tail: Option<u64>,
+    /// The whole log, nothing cut and nothing filtered: what `log` prints without `--tail`,
+    /// said outright (also for the log of a remote broker).
+    #[arg(long, conflicts_with_all = ["tail", "grep"])]
+    pub full: bool,
+    /// Only the lines that contain this text, with `--around` lines of context.
+    #[arg(long, value_name = "TEXT", conflicts_with = "follow")]
+    pub grep: Option<String>,
+    /// With `--grep`: this many lines before and after each match.
+    #[arg(long, value_name = "N", requires = "grep", default_value_t = 0)]
+    pub around: usize,
     /// Keep following the log of a running job until it ends.
     #[arg(short = 'f', long)]
     pub follow: bool,

@@ -48,6 +48,17 @@ pub fn fetch_release(
     version: &str,
     into: &Path,
 ) -> Result<PathBuf, String> {
+    fetch_release_with(fetch, keys, version, into, &mut |_, _, _| {})
+}
+
+/// [`fetch_release`] that calls `progress(file, bytes read, total)` while a file downloads.
+pub fn fetch_release_with(
+    fetch: &dyn Fetch,
+    keys: &[String],
+    version: &str,
+    into: &Path,
+    progress: &mut dyn FnMut(&str, u64, Option<u64>),
+) -> Result<PathBuf, String> {
     if keys.iter().all(|k| k.trim().is_empty()) {
         return Err(VerifyError::NoKeys.to_string());
     }
@@ -57,7 +68,9 @@ pub fn fetch_release(
     let name = asset_name();
     let sums = fetch.get(&asset_url(version, SUMS))?;
     let sig = text(fetch.get(&asset_url(version, SIG))?, SIG)?;
-    let archive = fetch.get(&asset_url(version, name))?;
+    let archive = fetch.get_with(&asset_url(version, name), &mut |done, total| {
+        progress(name, done, total)
+    })?;
     verified(keys, &sums, &sig, &archive, name, into)
 }
 

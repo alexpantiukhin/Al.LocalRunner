@@ -110,6 +110,15 @@ pub enum Wait {
     },
 }
 
+/// A disk size as people read it: megabytes below a gigabyte, gigabytes (rounded up with `up`,
+/// else down) from there, so a runner 44 MB short of its floor does not read `0 GB`.
+pub fn disk_text(mb: u64, up: bool) -> String {
+    match mb < 1024 {
+        true => format!("{mb} MB"),
+        false => format!("{} GB", if up { mb.div_ceil(1024) } else { mb / 1024 }),
+    }
+}
+
 impl fmt::Display for Wait {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
@@ -151,9 +160,9 @@ impl fmt::Display for Wait {
             }
             Self::LowDisk { free_mb, needed_mb } => write!(
                 f,
-                "low disk: {} GB free of {} GB needed",
-                free_mb / 1024,
-                needed_mb.div_ceil(1024)
+                "low disk: {} free of {} needed",
+                disk_text(*free_mb, false),
+                disk_text(*needed_mb, true)
             ),
             Self::RunnerBusy => write!(f, "the runner is busy"),
             Self::RunnerOffline => write!(f, "the matching runners are offline"),

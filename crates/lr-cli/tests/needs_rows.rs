@@ -36,6 +36,7 @@ fn needs() -> JobNeeds {
                     ..VariantWhen::default()
                 }],
             )]),
+            env: Default::default(),
         },
         args: BTreeMap::from([("ref".to_string(), "feat/android".to_string())]),
     }

@@ -15,7 +15,7 @@ pub use fetch::{asset_name, asset_url, latest_version, valid_version, Fetch, Ure
 pub use keys::trusted_keys;
 pub use sshsig::verify_signature;
 pub use sums::{check_sha256, sums_entry};
-pub use update::{fetch_release, from_offline};
+pub use update::{fetch_release, fetch_release_with, from_offline};
 
 /// The namespace `release.yml` signs `SHA256SUMS` with.
 pub const NAMESPACE: &str = "al-localrunner-release";

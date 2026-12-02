@@ -80,6 +80,52 @@ impl Activity {
         })
     }
 
+    /// The activity that blocks this upgrade: only the running jobs of the runners it stops
+    /// (`local`, by name); the queued orders stay as they are.
+    pub fn blocking(&self, local: &BTreeSet<String>) -> Activity {
+        let mine = |j: &RunningJob| {
+            j.runner
+                .as_deref()
+                .is_some_and(|r| local.iter().any(|name| is_own_name(r, name)))
+        };
+        let keep: Vec<bool> = self.running_jobs.iter().map(mine).collect();
+        let pick = |i: usize| keep.get(i).copied().unwrap_or(false);
+        Activity {
+            running: self
+                .running
+                .iter()
+                .enumerate()
+                .filter(|(i, _)| pick(*i))
+                .map(|(_, l)| l.clone())
+                .collect(),
+            running_jobs: self
+                .running_jobs
+                .iter()
+                .enumerate()
+                .filter(|(i, _)| pick(*i))
+                .map(|(_, j)| j.clone())
+                .collect(),
+            queued: self.queued.clone(),
+            note: self.note.clone(),
+        }
+    }
+
+    /// The line for running jobs that this upgrade does not stop; none when there are none.
+    pub fn elsewhere_lines(&self, local: &BTreeSet<String>) -> Vec<String> {
+        let (_, elsewhere) = self.split(local);
+        match elsewhere.is_empty() {
+            true => Vec::new(),
+            false => vec![format!(
+                "running on runners this upgrade does not stop (not waited for): {}",
+                elsewhere
+                    .iter()
+                    .map(|j| j.job.clone())
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            )],
+        }
+    }
+
     /// Adds the jobs of one broker's whole `status` (every page of its queue).
     pub fn add(&mut self, v: &StatusView) {
         self.queued
@@ -177,6 +223,17 @@ pub async fn activity(layout: &Layout) -> Activity {
     }
     client.close().await;
     out
+}
+
+/// The jobs of `jobs` that run on the runners of this installation (`local`, by name).
+pub fn own(jobs: Vec<RunningJob>, local: &BTreeSet<String>) -> Vec<RunningJob> {
+    jobs.into_iter()
+        .filter(|j| {
+            j.runner
+                .as_deref()
+                .is_some_and(|r| local.iter().any(|name| is_own_name(r, name)))
+        })
+        .collect()
 }
 
 /// A running job and the runner it runs on.

@@ -34,6 +34,10 @@ pub struct Requirements {
     pub services: Vec<String>,
     /// Secret names requested by the job or any step.
     pub secrets: BTreeSet<String>,
+    /// Environment variable names a runner must provide; absent from senders of an earlier minor
+    /// version.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub env: BTreeSet<String>,
     /// Named caches.
     pub cache: Vec<String>,
     /// Zones a runner may be in relative to the client; `None` allows every zone. The profile
@@ -64,6 +68,8 @@ struct WireRequirements {
     exclusive: BTreeSet<String>,
     services: Vec<String>,
     secrets: BTreeSet<String>,
+    #[serde(default)]
+    env: BTreeSet<String>,
     cache: Vec<String>,
     #[serde(default)]
     zones: Option<BTreeSet<Zone>>,
@@ -88,6 +94,7 @@ impl From<WireRequirements> for Requirements {
             exclusive: w.exclusive,
             services: w.services,
             secrets: w.secrets,
+            env: w.env,
             cache: w.cache,
             zones: w.zones.or_else(|| w.max_zone.map(Zone::up_to)),
             commands: w.commands,
@@ -177,6 +184,7 @@ impl Requirements {
             exclusive: p.exclusive.iter().cloned().collect(),
             services: p.services.clone(),
             secrets,
+            env: p.requires_env.iter().cloned().collect(),
             cache: p.cache.clone(),
             zones,
             commands: BTreeSet::new(),

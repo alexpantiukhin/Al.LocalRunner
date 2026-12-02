@@ -2,8 +2,8 @@
 
 use super::args::ProfileAction;
 use super::profile_summary::{
-    fit_lines, run_warnings, summarize, summary_lines, verdict, BrokerFits, ProfileFits,
-    ProfileSummary,
+    fit_lines, run_warnings, summarize, summary_lines_for, totals, totals_line, BrokerFits,
+    Problem, ProfileFits, ProfileSummary,
 };
 use crate::ipc_client::IpcClient;
 use crate::paths::Layout;
@@ -39,8 +39,17 @@ fn wanted(profile: &Profile) -> BTreeSet<String> {
 
 /// The report lines for `profiles`; the flag is false when something would stop a run.
 pub fn report(profiles: &[Profile], machine: &Machine) -> (Vec<String>, bool) {
+    let found = report_checked(profiles, machine);
+    let ok = !found.1.iter().any(|p| p.level == "error");
+    (found.0, ok)
+}
+
+/// [`report`] with the findings: the policy that does not allow a secret is an error; a runner
+/// that cannot give it is an error only when no runner of this installation can, a warning
+/// while another one provides it.
+pub fn report_checked(profiles: &[Profile], machine: &Machine) -> (Vec<String>, Vec<Problem>) {
     let mut out = Vec::new();
-    let mut ok = true;
+    let mut problems = Vec::new();
     for p in profiles {
         let names = wanted(p);
         if names.is_empty() {
@@ -52,6 +61,14 @@ pub fn report(profiles: &[Profile], machine: &Machine) -> (Vec<String>, bool) {
                 "  secret {name}: the job gets it as the variable {}",
                 secret_var(&name)
             ));
+            let mut problem = |level: &'static str, message: String| {
+                problems.push(Problem {
+                    profile: p.name.clone(),
+                    check: "secrets",
+                    level,
+                    message,
+                });
+            };
             match &machine.policy {
                 None => out.push(
                     "    policy: not checked, policy.toml is not readable here (ask the machine owner)"
@@ -61,53 +78,73 @@ pub fn report(profiles: &[Profile], machine: &Machine) -> (Vec<String>, bool) {
                     format!("    policy: allowed for the label \"{}\"", machine.label),
                 ),
                 Some(_) => {
-                    ok = false;
-                    out.push(format!(
-                        "    policy: NOT allowed for the label \"{}\": add it to a [[secrets.allow]] entry with this label (the label of the [[local_user]] entry, not the --as of a run)",
+                    let text = format!(
+                        "policy: NOT allowed for the label \"{}\": add it to a [[secrets.allow]] entry with this label (the label of the [[local_user]] entry, not the --as of a run)",
                         machine.label
-                    ));
+                    );
+                    problem("error", format!("secret {name}: {text}"));
+                    out.push(format!("    {text}"));
                 }
             }
             if machine.runners.is_empty() {
                 out.push("    runner: no runner of this installation to check".into());
             }
+            let mut issues: Vec<(String, String)> = Vec::new();
+            let mut provided = 0usize;
             for (runner, sources) in &machine.runners {
                 match sources.get(&name) {
                     None => {
-                        ok = false;
-                        out.push(format!("    runner {runner}: no [secret.{name}] in its runner.toml"));
+                        let text =
+                            format!("runner {runner}: no [secret.{name}] in its runner.toml");
+                        issues.push((text.clone(), text.clone()));
+                        out.push(format!("    {text}"));
                     }
-                    Some(SecretFrom::Env(var)) if (machine.env_set)(var) => out.push(format!(
-                        "    runner {runner}: env:{var}, set in this shell (a runner started earlier does not see it: restart it)"
-                    )),
-                    Some(SecretFrom::Env(var)) => {
-                        ok = false;
+                    Some(SecretFrom::Env(var)) if (machine.env_set)(var) => {
+                        provided += 1;
                         out.push(format!(
-                            "    runner {runner}: env:{var} is not set in this shell; the variable must exist in the environment of the runner process"
+                            "    runner {runner}: env:{var}, set in this shell (a runner started earlier does not see it: restart it)"
                         ));
                     }
-                    Some(SecretFrom::File(path)) if path.is_file() => out.push(format!(
-                        "    runner {runner}: file:{} exists (not read by this check)",
-                        path.display()
-                    )),
-                    Some(SecretFrom::File(path)) => {
-                        ok = false;
+                    Some(SecretFrom::Env(var)) => {
+                        let text = format!(
+                            "runner {runner}: env:{var} is not set in this shell; the variable must exist in the environment of the runner process"
+                        );
+                        issues.push((text.clone(), text.clone()));
+                        out.push(format!("    {text}"));
+                    }
+                    Some(SecretFrom::File(path)) if path.is_file() => {
+                        provided += 1;
                         out.push(format!(
-                            "    runner {runner}: file:{} does not exist; create it before the runner needs the secret",
+                            "    runner {runner}: file:{} exists (not read by this check)",
                             path.display()
                         ));
                     }
+                    Some(SecretFrom::File(path)) => {
+                        let text = format!(
+                            "runner {runner}: file:{} does not exist; create it before the runner needs the secret",
+                            path.display()
+                        );
+                        issues.push((text.clone(), text.clone()));
+                        out.push(format!("    {text}"));
+                    }
                     Some(SecretFrom::Keychain(entry)) => {
-                        out.push(format!("    runner {runner}: keychain:{entry} (not read by this check)"));
+                        provided += 1;
+                        out.push(format!(
+                            "    runner {runner}: keychain:{entry} (not read by this check)"
+                        ));
                     }
                 }
+            }
+            let level = if provided == 0 { "error" } else { "warning" };
+            for (_, text) in issues {
+                problem(level, format!("secret {name}: {text}"));
             }
         }
     }
     if out.is_empty() {
         out.push("no profile asks for a secret".into());
     }
-    (out, ok)
+    (out, problems)
 }
 
 fn var_set(name: &str) -> bool {
@@ -248,9 +285,46 @@ pub async fn hub_fits(
     Ok(out)
 }
 
+/// `profile show <name>`: the arguments the profile takes.
+pub fn show(profile: &str, file: Option<&Path>, json: bool) -> Result<i32, String> {
+    let default = Path::new(".localrunner").join("profiles.toml");
+    let path = file.unwrap_or(&default);
+    let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let parsed = lr_core::parse_profile_file(&text).map_err(|e| e.to_string())?;
+    if let Some(b) = parsed.broken.iter().find(|b| b.name == profile) {
+        return Err(b.error.to_string());
+    }
+    let found = parsed
+        .profiles
+        .iter()
+        .find(|p| p.name == profile)
+        .ok_or_else(|| format!("no profile {profile} in {}", path.display()))?;
+    let specs: Vec<super::profile_summary::ArgSummary> = found
+        .args
+        .iter()
+        .map(super::profile_summary::ArgSummary::of)
+        .collect();
+    if json {
+        println!(
+            "{}",
+            serde_json::json!({ "profile": profile, "args": specs })
+        );
+        return Ok(0);
+    }
+    for line in super::profile_summary::arg_lines(profile, &specs, &crate::render::Out::detect()) {
+        println!("{line}");
+    }
+    Ok(0)
+}
+
 /// `profile check ...`: dispatches the action.
 pub async fn run(layout: &Layout, action: ProfileAction) -> Result<i32, String> {
     match action {
+        ProfileAction::Show {
+            profile,
+            file,
+            json,
+        } => show(&profile, file.as_deref(), json),
         ProfileAction::Check {
             profile,
             label,
@@ -263,6 +337,7 @@ pub async fn run(layout: &Layout, action: ProfileAction) -> Result<i32, String> 
             mem,
             cpu,
             json,
+            verbose,
         } => {
             let shape = Shape {
                 platform,
@@ -281,6 +356,7 @@ pub async fn run(layout: &Layout, action: ProfileAction) -> Result<i32, String> 
                 file.as_deref(),
                 &shape,
                 json,
+                verbose,
             )
             .await
         }
@@ -312,6 +388,7 @@ pub async fn check(
     file: Option<&Path>,
     shape: &Shape,
     json: bool,
+    verbose: bool,
 ) -> Result<i32, String> {
     let default = Path::new(".localrunner").join("profiles.toml");
     let path = file.unwrap_or(&default);
@@ -342,7 +419,7 @@ pub async fn check(
         runners: runner_sources(layout),
         env_set: var_set,
     };
-    let (secret_lines, secrets_ok) = report(&profiles, &machine);
+    let (secret_lines, secret_problems) = report_checked(&profiles, &machine);
     let runners = runners_of_hub(layout, &profiles, shape).await;
     let facts = match &runners {
         Ok(_) => Vec::new(),
@@ -356,16 +433,46 @@ pub async fn check(
         .iter()
         .flat_map(|p| super::variant_check::variant_warnings(p, &facts))
         .collect();
-    let ok = verdict(&profiles, secrets_ok) && broken.is_empty() && needs.is_empty();
     let summaries: Vec<ProfileSummary> = profiles.iter().map(summarize).collect();
-    let variant_lines: Vec<String> = variant_lines
-        .into_iter()
-        .chain(run_warnings(&summaries))
-        .collect();
+    let run_lines = run_warnings(&summaries);
+    let mut problems: Vec<Problem> = Vec::new();
+    let finding =
+        |profile: &str, check: &'static str, level: &'static str, message: String| Problem {
+            profile: profile.to_string(),
+            check,
+            level,
+            message,
+        };
+    for b in &broken {
+        problems.push(finding(&b.name, "profile", "error", b.error.to_string()));
+    }
+    for e in &needs {
+        problems.push(finding("", "needs", "error", e.to_string()));
+    }
+    if profiles.is_empty() && broken.is_empty() && needs.is_empty() {
+        problems.push(finding(
+            "",
+            "profile",
+            "error",
+            format!("no profiles in {}", path.display()),
+        ));
+    }
+    problems.extend(secret_problems);
+    for w in &variant_lines {
+        problems.push(finding("", "variants", "warning", w.clone()));
+    }
+    for w in &run_lines {
+        problems.push(finding("", "run", "warning", w.clone()));
+    }
+    let counted = totals(profiles.len() + broken.len(), &problems);
+    let ok = counted.errors == 0;
+    let variant_lines: Vec<String> = variant_lines.into_iter().chain(run_lines).collect();
     if json {
         let doc = serde_json::json!({
             "file": path.display().to_string(),
             "ok": ok,
+            "summary": counted,
+            "problems": problems,
             "profiles": summaries,
             "ignored_sections": ignored,
             "broken": broken
@@ -376,7 +483,7 @@ pub async fn check(
             "variant_warnings": variant_lines,
             "runners": runners,
             "note": note,
-            "secrets": { "ok": secrets_ok, "lines": secret_lines },
+            "secrets": { "ok": !problems.iter().any(|p| p.check == "secrets" && p.level == "error"), "lines": secret_lines },
         });
         println!("{doc}");
         return Ok(i32::from(!ok));
@@ -400,7 +507,7 @@ pub async fn check(
         (None, Some(note)) => vec![format!("note: {note}")],
         (None, None) => Vec::new(),
     };
-    for l in summary_lines(&summaries)
+    for l in summary_lines_for(&summaries, verbose || profile.is_some())
         .into_iter()
         .chain(variant_lines.into_iter().map(|w| format!("warning: {w}")))
         .chain(runner_lines)
@@ -408,5 +515,6 @@ pub async fn check(
     {
         println!("{l}");
     }
+    println!("{}", totals_line(&counted));
     Ok(i32::from(!ok))
 }

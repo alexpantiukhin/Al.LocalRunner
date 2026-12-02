@@ -38,13 +38,22 @@ fn runner() -> RunnerInfo {
             programs_missing: BTreeSet::new(),
             environment: None,
             os: Some("Windows 11".into()),
-            secrets: BTreeMap::from([(
-                "NPM_TOKEN".to_string(),
-                WireSecret {
-                    source: "env".into(),
-                    set: false,
-                },
-            )]),
+            secrets: BTreeMap::from([
+                (
+                    "NPM_TOKEN".to_string(),
+                    WireSecret {
+                        source: "env".into(),
+                        set: false,
+                    },
+                ),
+                (
+                    "VAULT".to_string(),
+                    WireSecret {
+                        source: "keychain".into(),
+                        set: false,
+                    },
+                ),
+            ]),
             job_env: set(&["CI", "HOME"]),
         },
         last_seen: Some(Timestamp(1_700_000_000_000)),
@@ -171,7 +180,10 @@ fn services_show_name_and_state_word() {
 #[test]
 fn secrets_and_job_env_show_names_never_values() {
     let rows = runner_rows(&runner(), &[]);
-    assert_eq!(row(&rows, "secrets").value, "NPM_TOKEN: env, not set");
+    assert_eq!(
+        row(&rows, "secrets").value,
+        "NPM_TOKEN: env, not set; VAULT: keychain, not checked"
+    );
     let env = &row(&rows, "job_env").value;
     assert!(env.starts_with("CI, HOME"), "{env}");
 }
@@ -297,4 +309,19 @@ fn the_jobs_row_has_running_first_then_at_most_five_finished() {
         .unwrap_or_else(|| panic!("{card:?}"));
     assert!(line.ends_with(&row(&rows, "jobs").value), "{line}");
     assert!(!line.contains("<a"), "the CLI prints no links: {line}");
+}
+
+#[test]
+fn a_runner_that_reports_no_names_says_so_and_a_current_one_says_nothing() {
+    let current = runner_rows(&runner(), &[]);
+    assert!(current
+        .iter()
+        .all(|r| r.label != "names of secrets and variables"));
+    let mut old = runner();
+    old.caps.version = Some("0.17.0".into());
+    let rows = runner_rows(&old, &[]);
+    assert_eq!(
+        row(&rows, "names of secrets and variables").value,
+        "not reported by this runner: upgrade it"
+    );
 }

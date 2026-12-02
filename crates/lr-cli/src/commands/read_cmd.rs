@@ -119,6 +119,24 @@ async fn log_hint(
     lr_hub::not_found_hint(&runner, Some(127), &text).and_then(|h| hint_of(&h))
 }
 
+/// What the runners of the brokers other than `holder` say about the order: one line per runner
+/// with `fits` or `does not fit`, and the reasons after it. A waiting order can be moved to
+/// such a broker (the hub takes it back when a variant for that zone fits), so `explain` names
+/// them. Empty when no other broker has a runner.
+pub fn other_broker_lines(holder: &str, rows: &[crate::dashboard::FitRow]) -> Vec<String> {
+    rows.iter()
+        .filter(|r| r.broker != holder)
+        .map(|r| {
+            let verdict = if r.fit.fits {
+                "fits".to_string()
+            } else {
+                format!("does not fit: {}", r.fit.reasons.join("; "))
+            };
+            format!("broker {}, runner {}: {verdict}", r.broker, r.fit.runner)
+        })
+        .collect()
+}
+
 /// `explain <job>`.
 pub async fn explain_cmd(layout: &Layout, a: ExplainArgs) -> Result<i32, String> {
     let client = hub(layout).await?;
@@ -130,10 +148,22 @@ pub async fn explain_cmd(layout: &Layout, a: ExplainArgs) -> Result<i32, String>
         }
         _ => None,
     };
+    let others = match &found {
+        Ok((broker, text, _)) if text.starts_with("waits") => {
+            match crate::dashboard::fits_of(&client, &job).await {
+                Ok(Some(rows)) => other_broker_lines(broker, &rows),
+                _ => Vec::new(),
+            }
+        }
+        _ => Vec::new(),
+    };
     client.close().await;
     let (broker, text, detail) = found?;
     if a.json {
         let mut doc = json!({ "broker": broker, "job": job, "text": text });
+        if !others.is_empty() {
+            doc["other_brokers"] = json!(others);
+        }
         if let Some(h) = &hint {
             doc["hint"] = json!(h);
         }
@@ -148,6 +178,9 @@ pub async fn explain_cmd(layout: &Layout, a: ExplainArgs) -> Result<i32, String>
         card.row("waits", text);
         if let Some(h) = hint {
             card.row("hint", h);
+        }
+        if !others.is_empty() {
+            card.row("other brokers", others.join("\n"));
         }
         for line in card.lines(&Out::detect()) {
             println!("{line}");
@@ -449,7 +482,7 @@ pub fn runner_table(runners: &[&RunnerInfo], wide: bool) -> Table {
             Cell::plain(listed(c.platforms.iter())),
             Cell::plain(memory_pair(r.free_mem_mb, c.mem_mb)),
             Cell::plain(format!("{}/{}", r.free_cpu, c.cpu)),
-            Cell::plain(format!("{} GB", c.disk_mb / 1024)),
+            Cell::plain(lr_core::scheduler::disk_text(c.disk_mb, false)),
             Cell::plain(listed(c.tags.iter())),
             ready_cell(r),
         ];

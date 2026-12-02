@@ -29,6 +29,7 @@ pub fn req(mem_mb: u64, cpu: u32, timeout_s: u64) -> Requirements {
         zones: None,
         commands: BTreeSet::new(),
         variant_gate: Default::default(),
+        env: Default::default(),
     }
 }
 
@@ -102,6 +103,8 @@ pub fn caps() -> Capabilities {
         machine: None,
         accept: Accept::default(),
         commands: BTreeSet::new(),
+        secrets: None,
+        job_env: None,
     }
 }
 

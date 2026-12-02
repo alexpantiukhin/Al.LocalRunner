@@ -554,6 +554,12 @@ impl Engine {
                 RunnerLiveness::Offline => text.push_str(" (offline)"),
             }
         }
+        if let Some(c) = &j.cancel {
+            text.push_str(&format!(
+                "; cancelled by {}, the runner has not released it",
+                c.by
+            ));
+        }
         text
     }
     pub(crate) async fn log(
@@ -668,6 +674,12 @@ fn reason_words(code: &ReasonCode) -> &'static str {
 fn finished_text(row: &JobRow, full: bool) -> String {
     let reason = crate::api::reason_of(row.cancel_reason.as_deref());
     let mut text = match (&reason, row.state) {
+        (Some(code @ ReasonCode::Rejected(RejectReason::RunnerOffline)), JobState::Cancelled) => {
+            format!(
+                "rejected after waiting an hour: {} ({code})",
+                reason_words(code)
+            )
+        }
         (Some(code), JobState::Cancelled) if code.is_rejection() => {
             format!("rejected at intake: {} ({code})", reason_words(code))
         }

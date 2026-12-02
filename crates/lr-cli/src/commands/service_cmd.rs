@@ -167,6 +167,19 @@ pub fn update_service_with(dry_run: bool, elevated: bool, installed: bool) -> Re
     Ok(if report.running_new { 0 } else { 1 })
 }
 
+/// The line printed before the service restarts: how many jobs run now, so the person sees what
+/// the restart touches.
+pub fn jobs_line(running: usize) -> String {
+    match running {
+        0 => "no job runs now".to_string(),
+        1 => "1 job runs now: the broker is down for the restart, see `localrunner status`"
+            .to_string(),
+        n => format!(
+            "{n} jobs run now: the broker is down for the restart, see `localrunner status`"
+        ),
+    }
+}
+
 /// `runner restart-service <names>`: starts the OS service of each runner again. Without
 /// administrator rights it is refused before any change.
 pub fn restart_runner_services(names: &[String], elevated: bool) -> Result<i32, String> {

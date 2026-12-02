@@ -112,10 +112,10 @@ async fn client_remove_revokes_the_key_and_drops_the_live_connection() {
         matches!(next_message(&*live).await, Err(TransportError::Closed)),
         "the engine drops the connection of the revoked key"
     );
-    assert_eq!(
+    assert!(matches!(
         admin(&layout, AdminRequest::ClientList).await,
-        AdminReply::Names { names: Vec::new() }
-    );
+        AdminReply::Names { names, .. } if names.is_empty()
+    ));
     let again = dialer.dial(&address, Some(&fingerprint)).await;
     let refusal = match again {
         Err(e) => e.to_string(),

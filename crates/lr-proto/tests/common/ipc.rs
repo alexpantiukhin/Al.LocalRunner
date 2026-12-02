@@ -153,6 +153,8 @@ pub fn admin_replies() -> Vec<AdminReply> {
         },
         AdminReply::Names {
             names: vec!["a".into()],
+            labels: vec!["dev".into()],
+            secrets: vec![vec!["token".into()]],
         },
         AdminReply::Failed {
             message: "denied".into(),

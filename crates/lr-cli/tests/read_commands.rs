@@ -10,7 +10,7 @@ use lr_cli::commands::read_cmd::{
 use lr_cli::commands::timefmt::{format_ms, format_time, parse_since, Since};
 use lr_cli::commands::view::{
     add_runners, is_plain_missing, job_lines, missing_job_error, not_serving_lines,
-    runner_note_lines, runner_note_lines_for, runners_of,
+    runner_note_lines, runner_note_lines_for, runners_of, runners_up_lines, unknown_queue_lines,
 };
 use lr_cli::commands::{Cli, Command, HistoryAction, OutboxAction, RunnerAction};
 use lr_cli::render::Out;
@@ -1653,4 +1653,101 @@ fn status_leaves_the_runners_offline_for_a_week_out_and_counts_them() {
     assert_eq!(doc["brokers"][0]["long_offline_hidden"], 1, "{doc}");
     let listed = doc["brokers"][0]["runners"].as_array().unwrap();
     assert_eq!(listed.len(), 1, "{doc}");
+}
+
+#[test]
+fn status_counts_the_runners_that_take_work_and_names_them() {
+    let per = vec![(
+        "local".to_string(),
+        vec![
+            runner_info("a", RunnerLiveness::Online, 1),
+            runner_info("b", RunnerLiveness::Offline, 100),
+            runner_info("c", RunnerLiveness::Online, 2),
+        ],
+    )];
+    assert_eq!(
+        runners_up_lines(&per),
+        vec!["broker local: runners: 2 of 3 up (a, c)".to_string()]
+    );
+}
+
+#[test]
+fn status_warns_when_no_runner_is_up_and_says_how_to_start_one() {
+    let per = vec![(
+        "local".to_string(),
+        vec![runner_info("a", RunnerLiveness::Offline, 100)],
+    )];
+    let lines = runners_up_lines(&per);
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    assert!(
+        lines[0].starts_with("warn: broker local: runners: 0 of 1 up")
+            && lines[0].contains("localrunner up"),
+        "{lines:?}"
+    );
+    assert!(runners_up_lines(&[("local".to_string(), Vec::new())]).is_empty());
+}
+
+#[test]
+fn an_unreachable_broker_has_an_unknown_queue_and_remembered_orders_are_last_known_state() {
+    let order = |broker: Option<&str>, outbox: bool, job: &str| lr_proto::HubOrder {
+        broker: broker.map(String::from),
+        outbox,
+        summary: summary(job, 1_700_000_000_000),
+        log: None,
+    };
+    let orders = vec![
+        order(Some("local"), false, "j1"),
+        order(Some("vps"), false, "j2"),
+        order(Some("local"), true, "j3"),
+    ];
+    let lines = unknown_queue_lines("local", Some(Timestamp(1_700_000_000_000)), &orders);
+    assert_eq!(
+        lines[0],
+        "broker local: the queue is unknown (the broker is unreachable)"
+    );
+    assert!(
+        lines[1].contains("1 order(s)") && lines[1].contains("last known state at"),
+        "{lines:?}"
+    );
+    assert!(
+        lines[2].contains("j1") && !lines.iter().any(|l| l.contains("j2") || l.contains("j3")),
+        "{lines:?}"
+    );
+    let none = unknown_queue_lines("local", None, &[]);
+    assert_eq!(none.len(), 1, "{none:?}");
+}
+
+#[test]
+fn explain_of_a_waiting_order_names_the_runners_of_the_other_brokers() {
+    use lr_cli::commands::read_cmd::other_broker_lines;
+    use lr_cli::dashboard::FitRow;
+    use lr_proto::{RunnerFit, RunnerLiveness};
+    let row = |broker: &str, runner: &str, fits: bool, reasons: &[&str]| FitRow {
+        broker: broker.into(),
+        fit: RunnerFit {
+            runner: runner.into(),
+            fits,
+            reasons: reasons.iter().map(|r| r.to_string()).collect(),
+            state: RunnerLiveness::Online,
+        },
+    };
+    let rows = vec![
+        row("local", "a", false, &["busy"]),
+        row("vps", "b", true, &[]),
+        row(
+            "lan",
+            "c",
+            false,
+            &["zone remote is not declared by the profile", "no tag x"],
+        ),
+    ];
+    let lines = other_broker_lines("local", &rows);
+    assert_eq!(
+        lines,
+        vec![
+            "broker vps, runner b: fits".to_string(),
+            "broker lan, runner c: does not fit: zone remote is not declared by the profile; no tag x".to_string(),
+        ]
+    );
+    assert!(other_broker_lines("vps", &rows[1..2]).is_empty());
 }

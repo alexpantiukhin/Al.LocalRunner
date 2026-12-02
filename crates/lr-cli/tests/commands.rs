@@ -223,6 +223,27 @@ fn status_json_has_project_source_label() {
         assert_eq!(item["label"], "agent-1", "{list}: {item}");
     }
     assert_eq!(brokers[0]["queue"][0]["wait_reason"], "runner busy");
+    assert_eq!(brokers[0]["running"][0]["finished"], false);
+    assert_eq!(brokers[0]["queue"][0]["finished"], false);
+}
+
+#[test]
+fn status_json_marks_a_finished_order_with_finished_true() {
+    let view = StatusView {
+        running: Vec::new(),
+        queue: Vec::new(),
+        recent: vec![summary("j3", JobState::Passed)],
+        pool: PoolLoad {
+            used_mem_mb: 0,
+            total_mem_mb: 1024,
+            used_cpu: 0,
+            total_cpu: 1,
+        },
+        next: None,
+        queue_total: None,
+    };
+    let json = status_json(&[("local".to_string(), view)]);
+    assert_eq!(json["brokers"][0]["recent"][0]["finished"], true);
 }
 
 fn queue_of(items: Vec<(&str, Option<i64>, &[&str])>) -> Vec<(String, StatusView)> {
@@ -829,7 +850,7 @@ fn cancel_without_as_names_the_label_of_a_known_job() {
     let d = detail_with_label(Some("agent-1"));
     assert_eq!(
         missing_label_text(Some("j1"), LabelLookup::Known(Some(&d))),
-        "cancel: --as <LABEL> is required; the label of j1 is agent-1 (use --force for a job of another label)"
+        "cancel: --as <LABEL> is required; the label of j1 is agent-1: run `localrunner cancel j1 --as agent-1` (--force for a job of another label)"
     );
 }
 

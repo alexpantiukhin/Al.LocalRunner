@@ -1,5 +1,5 @@
 [profile.rust-unit]
-command   = "python .github/scripts/test_budget.py cargo test --workspace --locked --no-fail-fast"
+command   = "python .github/scripts/test_budget.py cargo test --workspace --locked --no-fail-fast -j 3"
 timeout_s = 1800
 mem_mb    = 8192
 cpu       = 4
@@ -46,8 +46,8 @@ steps = [
 ]
 
 [profile.rust-fmt]
-command   = "cargo fmt --check"
-timeout_s = 120
+command   = "python .github/scripts/fmt_check.py"
+timeout_s = 600
 mem_mb    = 1024
 cpu       = 1
 tags      = ["cargo"]

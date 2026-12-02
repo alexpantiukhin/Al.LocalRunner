@@ -94,6 +94,7 @@ struct RawNeeds {
     cache: Option<Vec<String>>,
     services: Option<Vec<String>>,
     secrets: Option<Vec<String>>,
+    requires_env: Option<Vec<String>>,
     zone: Option<String>,
     zones: Option<Vec<String>>,
     platforms: Option<Vec<String>>,
@@ -117,6 +118,7 @@ struct RawProfile {
     cache: Option<Vec<String>>,
     services: Option<Vec<String>>,
     secrets: Option<Vec<String>>,
+    requires_env: Option<Vec<String>>,
     zone: Option<RawZone>,
     zones: Option<Vec<String>>,
     platforms: Option<Vec<String>>,
@@ -142,6 +144,7 @@ impl RawNeeds {
             cache: self.cache.or(base.cache),
             services: self.services.or(base.services),
             secrets: self.secrets.or(base.secrets),
+            requires_env: self.requires_env.or(base.requires_env),
             zone: self.zone.or(base.zone),
             zones: self.zones.or(base.zones),
             platforms: self.platforms.or(base.platforms),
@@ -237,7 +240,7 @@ fn build_one(
     check_variant_keys(name, &value)?;
     let raw: RawProfile = value
         .try_into()
-        .map_err(|e: toml::de::Error| ProfileError::invalid(name, "", e.to_string()))?;
+        .map_err(|e: toml::de::Error| ProfileError::invalid(name, "", with_version_hint(&e)))?;
     build(name.to_string(), raw, sets)
 }
 
@@ -437,6 +440,7 @@ fn build(
         cache: raw.cache,
         services: raw.services,
         secrets: raw.secrets,
+        requires_env: raw.requires_env,
         zone: max_zone,
         zones: raw.zones,
         platforms: raw.platforms,
@@ -548,6 +552,7 @@ fn build(
         cache: needs.cache.unwrap_or_default(),
         services: needs.services.unwrap_or_default(),
         secrets: needs.secrets.unwrap_or_default(),
+        requires_env: needs.requires_env.unwrap_or_default(),
         zones,
         steps,
         from_command,
@@ -734,6 +739,38 @@ fn build_steps(
             })
         })
         .collect()
+}
+
+/// The release that introduced a profile field, for the fields added after 0.4.0; an older
+/// installation that meets one names the release to upgrade to. Add a line for every new field.
+const FIELD_SINCE: &[(&str, &str)] = &[
+    ("labels", "0.5.0"),
+    ("zones", "0.6.0"),
+    ("variant", "0.12.0"),
+    ("full", "0.15.0"),
+];
+
+/// The version that introduced `field`, when the table knows it.
+pub fn field_since(field: &str) -> Option<&'static str> {
+    FIELD_SINCE
+        .iter()
+        .find(|(f, _)| *f == field)
+        .map(|(_, v)| *v)
+}
+
+/// The message of a TOML error; for an unknown field it adds which release brought the field, or
+/// that a newer release may know it.
+pub(crate) fn with_version_hint(e: &toml::de::Error) -> String {
+    let text = e.to_string();
+    if !e.message().starts_with("unknown field") {
+        return text;
+    }
+    let hint = match field_since(&error_key(e)) {
+        Some(v) => format!("the field is known since localrunner {v}: upgrade localrunner"),
+        None => "a typo, or a field of a release newer than this one: check the name, or upgrade localrunner"
+            .to_string(),
+    };
+    format!("{text}\n{hint}")
 }
 
 fn error_key(e: &toml::de::Error) -> String {

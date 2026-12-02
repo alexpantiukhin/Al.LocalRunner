@@ -566,7 +566,7 @@ pub async fn up_selected(
         }
         match start(argv) {
             Ok(pid) => {
-                println!("{}: started (pid {pid})", argv[..2].join(" "));
+                println!("{}", crate::os_service::launch::started_line(argv, pid));
                 started.push(argv.clone());
             }
             Err(e) => {

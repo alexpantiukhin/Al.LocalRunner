@@ -49,6 +49,12 @@ pub struct Capabilities {
     pub accept: Accept,
     /// Command names the owner declared for clients limited to named commands.
     pub commands: BTreeSet<String>,
+    /// Names of the `[secret.*]` the runner declares; `None` when the runner does not report
+    /// them (an older one), which counts as fitting.
+    pub secrets: Option<BTreeSet<String>>,
+    /// Names the runner provides to a job through `[job_env]` or `inherit`; `None` when the
+    /// runner does not report them.
+    pub job_env: Option<BTreeSet<String>>,
 }
 
 /// One reason a runner does not suit an order.
@@ -125,6 +131,16 @@ pub enum MismatchReason {
         /// Command name.
         name: String,
     },
+    /// A secret the order asks for is not declared by the runner.
+    SecretMissing {
+        /// Secret name.
+        name: String,
+    },
+    /// An environment variable the order needs is not provided by the runner.
+    EnvMissing {
+        /// Variable name.
+        name: String,
+    },
     /// The order is lighter than the owner's reserve.
     BelowAccept {
         /// Memory of the order.
@@ -170,6 +186,15 @@ impl fmt::Display for MismatchReason {
                 "no variant of the profile fits this runner in the zone {zone}"
             ),
             Self::CommandMissing { name } => write!(f, "command {name} is not described"),
+            Self::SecretMissing { name } => {
+                write!(f, "secret {name} is not declared by the runner")
+            }
+            Self::EnvMissing { name } => {
+                write!(
+                    f,
+                    "environment variable {name} is not provided by the runner"
+                )
+            }
             Self::BelowAccept { needed, min } => {
                 write!(
                     f,
@@ -261,6 +286,16 @@ pub fn satisfies(caps: &Capabilities, req: &Requirements) -> Result<(), Mismatch
     for name in &req.commands {
         if !caps.commands.contains(name) {
             reasons.push(MismatchReason::CommandMissing { name: name.clone() });
+        }
+    }
+    if let Some(declared) = &caps.secrets {
+        for name in req.secrets.iter().filter(|n| !declared.contains(*n)) {
+            reasons.push(MismatchReason::SecretMissing { name: name.clone() });
+        }
+    }
+    if let Some(provided) = &caps.job_env {
+        for name in req.env.iter().filter(|n| !provided.contains(*n)) {
+            reasons.push(MismatchReason::EnvMissing { name: name.clone() });
         }
     }
     if let Some(allowed) = &req.zones {

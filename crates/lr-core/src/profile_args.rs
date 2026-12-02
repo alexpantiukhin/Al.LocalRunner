@@ -22,6 +22,45 @@ pub struct ArgSpec {
     pub join: String,
 }
 
+impl ArgSpec {
+    /// Whether the submitter must give the value: the declaration has no default.
+    pub fn required(&self) -> bool {
+        self.default.is_none()
+    }
+
+    /// The declaration as one phrase for a message: the name, `required` or the default, and
+    /// what it accepts.
+    pub fn brief(&self) -> String {
+        let mut parts = vec![match &self.default {
+            Some(d) => format!("default {d}"),
+            None => "required".to_string(),
+        }];
+        if let Some(list) = &self.one_of {
+            parts.push(format!("one of {}", list.join("|")));
+        }
+        if let Some(p) = &self.pattern {
+            parts.push(format!("pattern {p}"));
+        }
+        if self.many {
+            parts.push("many".into());
+        }
+        format!("{} ({})", self.name, parts.join(", "))
+    }
+}
+
+/// The arguments a profile takes as one list for an error: each with `brief`, `none` when it
+/// declares nothing.
+pub fn declared_list(specs: &[ArgSpec]) -> String {
+    match specs.is_empty() {
+        true => "none".to_string(),
+        false => specs
+            .iter()
+            .map(ArgSpec::brief)
+            .collect::<Vec<_>>()
+            .join("; "),
+    }
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct RawArg {

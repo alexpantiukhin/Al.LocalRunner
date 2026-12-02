@@ -7,6 +7,7 @@
 mod actions;
 pub mod autostart;
 pub mod console_text;
+pub mod launch;
 pub mod plans;
 pub mod programs;
 pub mod quote;

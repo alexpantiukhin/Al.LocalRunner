@@ -122,7 +122,10 @@ fn wait_json_names_the_final_state_exit_code_and_reason() {
     };
     assert_eq!(
         ended_json(&job, &failed),
-        serde_json::json!({"job": "j-1", "state": "failed", "exit_code": 3, "reason": null})
+        serde_json::json!({
+            "job": "j-1", "state": "failed", "exit_code": 3, "reason": null,
+            "finished": true, "stopped_because": null, "runner": null, "moved": false
+        })
     );
     assert_eq!(failed.process_code(), 3);
     assert_eq!(Ended::Rejected.process_code(), 1);
@@ -130,6 +133,63 @@ fn wait_json_names_the_final_state_exit_code_and_reason() {
         ended_json(&job, &Ended::Rejected)["state"],
         serde_json::Value::Null
     );
+}
+
+#[test]
+fn a_wait_that_stopped_is_told_from_an_order_that_ended() {
+    use lr_cli::commands::jobs::{ended_json_at, Ended, EXIT_LOST, EXIT_TIMED_OUT};
+    use lr_cli::commands::wait_events::Place;
+    use lr_core::JobId;
+    let job = JobId("j-2".into());
+    let lost = Ended::Lost {
+        why: "closed".into(),
+    };
+    assert_eq!(lost.process_code(), EXIT_LOST);
+    assert_eq!(Ended::TimedOut.process_code(), EXIT_TIMED_OUT);
+    let json = ended_json_at(&job, &lost, &Place::default());
+    assert_eq!(json["finished"], false);
+    assert_eq!(json["stopped_because"], "connection_lost");
+    assert_eq!(json["state"], serde_json::Value::Null);
+    assert_eq!(
+        ended_json_at(&job, &Ended::TimedOut, &Place::default())["stopped_because"],
+        "timeout"
+    );
+    let text = lost.stop_notice(&job).unwrap();
+    assert!(
+        text.contains("the order may still be running") && text.contains("localrunner wait j-2"),
+        "{text}"
+    );
+    assert!(Ended::Rejected.finished() && Ended::Rejected.stop_notice(&job).is_none());
+}
+
+#[test]
+fn wait_says_where_the_order_ran_and_that_it_moved() {
+    use lr_cli::commands::wait_events::Place;
+    use lr_core::JobId;
+    use lr_proto::QueueEvent;
+    let job = JobId("j-3".into());
+    let mut place = Place::default();
+    assert_eq!(place.line(&job), None);
+    place.observe(
+        &QueueEvent::JobStarted {
+            job: job.clone(),
+            runner: "vps:vps-1b74".to_string(),
+        },
+        &job,
+    );
+    assert_eq!(
+        place.line(&job).unwrap(),
+        "job j-3: ran on runner vps:vps-1b74"
+    );
+    place.moved = true;
+    assert!(place.line(&job).unwrap().contains("moved"));
+}
+
+#[test]
+fn wait_takes_a_timeout() {
+    let root = command();
+    assert!(has_long(find(&root, &["wait"]), "timeout"));
+    assert!(Cli::try_parse_from(["localrunner", "wait", "j1", "--timeout", "90s"]).is_ok());
 }
 
 #[test]

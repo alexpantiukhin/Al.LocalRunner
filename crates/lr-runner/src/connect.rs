@@ -5,8 +5,8 @@ use crate::settings::MAX_HEARTBEAT_S;
 use lr_abstractions::{Frame, Level, Stop, Transport};
 use lr_core::{Endpoint, JobId};
 use lr_proto::{
-    receive, Ack, BrokerToRunner, Bye, CapabilitiesUpdate, Hello, PeerKind, ProtocolError,
-    ProtocolErrorCode, ReasonCode, Received, Resume, ResumePoint, RunnerToBroker,
+    receive, Ack, BrokerToRunner, Bye, CapabilitiesUpdate, DrainReason, Hello, PeerKind,
+    ProtocolError, ProtocolErrorCode, ReasonCode, Received, Resume, ResumePoint, RunnerToBroker,
     HEARTBEAT_INTERVAL_S, MISSED_HEARTBEATS_OFFLINE, PROTOCOL_VERSION,
 };
 use std::collections::{BTreeSet, VecDeque};
@@ -47,7 +47,7 @@ pub(crate) struct Session<'a> {
 fn stop_is_due(s: &Shared) -> bool {
     let at = {
         let st = s.state();
-        if st.draining && st.job.is_none() {
+        if st.draining && st.job.is_none() && st.drain_reason != Some(DrainReason::Lock) {
             st.stop_by
         } else {
             None
@@ -276,11 +276,18 @@ impl Session<'_> {
         let dirty = std::mem::take(&mut self.shared.state().caps_dirty);
         if dirty {
             let capabilities = self.shared.capabilities().await;
-            return self
+            let sent = self
                 .send_msg_reading(
                     &RunnerToBroker::CapabilitiesUpdate(CapabilitiesUpdate { capabilities }),
                     inbox,
                 )
+                .await;
+            if !sent {
+                return false;
+            }
+            let load = self.shared.machine_load();
+            return self
+                .send_msg_reading(&RunnerToBroker::Heartbeat { load }, inbox)
                 .await;
         }
         true
@@ -388,8 +395,11 @@ impl Session<'_> {
 
 /// Whether the runner was told to stop, runs no job and has no result left to deliver.
 pub(crate) async fn idle_and_stopping(s: &Shared) -> bool {
-    if !s.state().draining || s.state().job.is_some() {
-        return false;
+    {
+        let st = s.state();
+        if !st.draining || st.job.is_some() || st.drain_reason == Some(DrainReason::Lock) {
+            return false;
+        }
     }
     matches!(s.deps.store.pending_outbox().await, Ok(p) if p.is_empty())
 }

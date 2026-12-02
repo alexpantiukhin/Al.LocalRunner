@@ -74,7 +74,7 @@ fn run_has_no_no_detach_flag() {
 fn hint_block_names_the_order_and_ready_commands() {
     let hint = detach_hint(&JobId("j-7".into()), Some("unit"), "claude:t");
     let lines: Vec<&str> = hint.lines().collect();
-    assert_eq!(lines.len(), 4, "{hint}");
+    assert_eq!(lines.len(), 5, "{hint}");
     assert_eq!(lines[0], "queued j-7 (profile unit, label claude:t)");
     assert_eq!(
         lines[1],
@@ -82,9 +82,13 @@ fn hint_block_names_the_order_and_ready_commands() {
     );
     assert_eq!(
         lines[2],
-        "result:  localrunner log j-7 --tail 50   (never read the whole log)"
+        "log:     localrunner log j-7 --tail 50   (never read the whole log)"
     );
-    assert_eq!(lines[3], "cancel:  localrunner cancel j-7 --as claude:t");
+    assert_eq!(
+        lines[3],
+        "result:  localrunner wait j-7 --json   (one line with state and exit_code)"
+    );
+    assert_eq!(lines[4], "cancel:  localrunner cancel j-7 --as claude:t");
     assert!(hint.ends_with('\n'));
 }
 

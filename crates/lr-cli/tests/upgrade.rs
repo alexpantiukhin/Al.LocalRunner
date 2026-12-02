@@ -136,6 +136,8 @@ struct Case {
     service_runner: Option<Option<bool>>,
     pool_hangs: bool,
     service_rights: bool,
+    dashboard: bool,
+    dashboard_fails: bool,
 }
 
 struct Outcome {
@@ -151,6 +153,7 @@ struct Outcome {
     out: String,
     said: Vec<String>,
     service_starts: Vec<Vec<String>>,
+    dashboard_starts: usize,
 }
 
 async fn run(case: Case) -> Outcome {
@@ -160,6 +163,8 @@ async fn run(case: Case) -> Outcome {
     roles.service_runner = case.service_runner;
     roles.pool_hangs = case.pool_hangs;
     roles.service_rights = case.service_rights;
+    roles.dashboard = case.dashboard;
+    roles.dashboard_fails = case.dashboard_fails;
     let lock = lr_cli::upgrade_lock::lock_path(&layout);
     *roles.lock_file.lock().unwrap() = Some(lock.clone());
     *roles.after_restart.lock().unwrap() = case.after_restart.clone();
@@ -225,6 +230,9 @@ async fn run(case: Case) -> Outcome {
         out,
         said: roles.said(),
         service_starts,
+        dashboard_starts: roles
+            .dashboard_starts
+            .load(std::sync::atomic::Ordering::SeqCst),
     }
 }
 
@@ -248,7 +256,60 @@ fn case(old: &'static str, new: &'static str) -> Case {
         service_runner: None,
         pool_hangs: false,
         service_rights: true,
+        dashboard: false,
+        dashboard_fails: false,
     }
+}
+
+fn hub_case() -> Case {
+    let mut c = case("0.1.0 (protocol 1.0)", "0.1.1 (protocol 1.0)");
+    c.running = running(true, false, &["r1"]);
+    c.after_restart = vec![peer("local:r1", "local:alex", Some("0.1.1"), true)];
+    c
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_running_dashboard_is_named_in_the_plan_and_started_again_with_its_link() {
+    let mut c = hub_case();
+    c.dashboard = true;
+    let o = run(c).await;
+    assert!(o.result.is_ok(), "{:?}", o.result);
+    assert_eq!(o.dashboard_starts, 1);
+    assert!(
+        o.said
+            .iter()
+            .any(|l| l.contains("dashboard: started again: http://127.0.0.1:50000/?token=t")),
+        "{:?}",
+        o.said
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_dashboard_that_cannot_start_again_is_a_warning_with_the_command() {
+    let mut c = hub_case();
+    c.dashboard = true;
+    c.dashboard_fails = true;
+    let o = run(c).await;
+    assert!(o.result.is_ok(), "{:?}", o.result);
+    assert!(
+        o.said.iter().any(
+            |l| l.contains("dashboard: not started again (the port is busy)")
+                && l.contains("localrunner dashboard")
+        ),
+        "{:?}",
+        o.said
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn no_dashboard_is_started_when_none_ran_or_on_a_dry_run() {
+    let o = run(hub_case()).await;
+    assert_eq!(o.dashboard_starts, 0);
+    let mut c = hub_case();
+    c.dashboard = true;
+    c.dry_run = true;
+    let o = run(c).await;
+    assert_eq!(o.dashboard_starts, 0);
 }
 
 #[tokio::test(start_paused = true)]
