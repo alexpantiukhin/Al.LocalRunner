@@ -303,6 +303,9 @@ pub enum Command {
         /// Started by `dashboard` itself: hide or create the console.
         #[arg(long, hide = true, requires = "foreground")]
         background: bool,
+        /// Open the link in the default browser as well as print it.
+        #[arg(long)]
+        open: bool,
     },
     /// Stop runners, the hub and the broker: runners finish the current job (default) or
     /// cancel it.
@@ -790,7 +793,8 @@ pub async fn run(cli: Cli) -> i32 {
         Command::Dashboard {
             foreground,
             background,
-        } => crate::dashboard::run(&layout, foreground, background).await,
+            open,
+        } => crate::dashboard::run(&layout, foreground, background, open).await,
         Command::Reload { role, name } => reload_cmd::reload(&layout, role, name).await,
         Command::Down {
             names,

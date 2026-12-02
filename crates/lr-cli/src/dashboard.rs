@@ -315,12 +315,20 @@ impl DataSource for HubSource {
 /// it in the background first when none runs; the link is one line on stdout and carries a new
 /// one-time token. With `foreground`, serves in this process until Ctrl+C or until `down` stops
 /// the hub it serves. `background` marks the process this command started itself.
-pub async fn run(layout: &Layout, foreground: bool, background: bool) -> Result<i32, String> {
+pub async fn run(
+    layout: &Layout,
+    foreground: bool,
+    background: bool,
+    open: bool,
+) -> Result<i32, String> {
     if foreground {
-        return serve(layout, background).await;
+        return serve(layout, background, open).await;
     }
     let link = background_link(layout).await?;
-    println!("{link}");
+    println!("{}", link_text(&link, hyperlinks_supported()));
+    if open {
+        open_in_browser(&link)?;
+    }
     eprintln!("dashboard on loopback; `localrunner down` stops it");
     Ok(0)
 }
@@ -358,7 +366,54 @@ async fn start_background(layout: &Layout) -> Result<IpcClient, String> {
     })
 }
 
-async fn serve(layout: &Layout, background: bool) -> Result<i32, String> {
+/// The program and arguments that open `url` in the default browser of `os`; no shell is
+/// involved, so the characters of the token are not interpreted.
+pub fn open_command(os: crate::os_service::Os, url: &str) -> (String, Vec<String>) {
+    use crate::os_service::Os;
+    match os {
+        Os::Windows => (
+            "rundll32".into(),
+            vec!["url.dll,FileProtocolHandler".into(), url.into()],
+        ),
+        Os::MacOs => ("open".into(), vec![url.into()]),
+        _ => ("xdg-open".into(), vec![url.into()]),
+    }
+}
+
+/// Opens `url` in the default browser.
+pub fn open_in_browser(url: &str) -> Result<(), String> {
+    let (program, args) = open_command(crate::os_service::Os::current(), url);
+    std::process::Command::new(&program)
+        .args(&args)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .map(|_| ())
+        .map_err(|e| format!("cannot open the browser ({program}: {e}); open the link above by hand"))
+}
+
+/// `url` as the line is printed: with `hyperlinks` it is an OSC 8 link whose text is the URL
+/// itself, so a script that reads the line still finds the plain URL after the escape codes
+/// are removed; without them it is the plain URL.
+pub fn link_text(url: &str, hyperlinks: bool) -> String {
+    match hyperlinks {
+        true => format!("\x1b]8;;{url}\x1b\\{url}\x1b]8;;\x1b\\"),
+        false => url.to_string(),
+    }
+}
+
+fn hyperlinks_supported() -> bool {
+    use std::io::IsTerminal;
+    let no_color = std::env::var_os("NO_COLOR").is_some_and(|v| !v.is_empty());
+    std::io::stdout().is_terminal()
+        && !no_color
+        && ["WT_SESSION", "VTE_VERSION", "ITERM_SESSION_ID", "KITTY_WINDOW_ID"]
+            .iter()
+            .any(|v| std::env::var_os(v).is_some())
+}
+
+async fn serve(layout: &Layout, background: bool, open: bool) -> Result<i32, String> {
     if background {
         crate::os_service::background_console();
     }
@@ -377,8 +432,13 @@ async fn serve(layout: &Layout, background: bool) -> Result<i32, String> {
     if background {
         issuer.revoke_all();
     } else {
-        println!("{}", running.url());
+        println!("{}", link_text(&running.url(), hyperlinks_supported()));
         eprintln!("dashboard on loopback; Ctrl+C or down stops it");
+        if open {
+            if let Err(e) = open_in_browser(&running.url()) {
+                eprintln!("{e}");
+            }
+        }
     }
     tokio::select! {
         _ = tokio::signal::ctrl_c() => {}
