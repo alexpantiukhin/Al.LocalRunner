@@ -15,6 +15,17 @@ const TIMEOUT: Duration = Duration::from_secs(120);
 pub trait Fetch: Send + Sync {
     /// The body at `url`, or why it could not be read.
     fn get(&self, url: &str) -> Result<Vec<u8>, String>;
+
+    /// [`Fetch::get`] that reports the bytes read so far and the expected total (when the
+    /// server says it) after every chunk; the default reports nothing.
+    fn get_with(
+        &self,
+        url: &str,
+        progress: &mut dyn FnMut(u64, Option<u64>),
+    ) -> Result<Vec<u8>, String> {
+        let _ = progress;
+        self.get(url)
+    }
 }
 
 /// [`Fetch`] over HTTPS (rustls with the bundled web roots); a URL that is not `https://` is
@@ -23,6 +34,14 @@ pub struct UreqFetch;
 
 impl Fetch for UreqFetch {
     fn get(&self, url: &str) -> Result<Vec<u8>, String> {
+        self.get_with(url, &mut |_, _| {})
+    }
+
+    fn get_with(
+        &self,
+        url: &str,
+        progress: &mut dyn FnMut(u64, Option<u64>),
+    ) -> Result<Vec<u8>, String> {
         if !url.starts_with("https://") {
             return Err(format!("{url}: only https downloads are allowed"));
         }
@@ -31,12 +50,20 @@ impl Fetch for UreqFetch {
             .user_agent("localrunner-upgrade")
             .build();
         let response = agent.get(url).call().map_err(|e| format!("{url}: {e}"))?;
+        let total = response
+            .header("Content-Length")
+            .and_then(|v| v.trim().parse::<u64>().ok());
+        let mut reader = response.into_reader().take(MAX_DOWNLOAD + 1);
         let mut body = Vec::new();
-        response
-            .into_reader()
-            .take(MAX_DOWNLOAD + 1)
-            .read_to_end(&mut body)
-            .map_err(|e| format!("{url}: {e}"))?;
+        let mut chunk = vec![0u8; 64 * 1024];
+        loop {
+            let n = reader.read(&mut chunk).map_err(|e| format!("{url}: {e}"))?;
+            if n == 0 {
+                break;
+            }
+            body.extend_from_slice(&chunk[..n]);
+            progress(body.len() as u64, total);
+        }
         if body.len() as u64 > MAX_DOWNLOAD {
             return Err(format!("{url}: larger than {} MB", MAX_DOWNLOAD >> 20));
         }

@@ -3,11 +3,39 @@
 
 use super::args::UpgradeArgs;
 use crate::paths::Layout;
-use crate::release::{fetch_release, from_offline, latest_version, Fetch};
+use crate::release::{fetch_release_with, from_offline, latest_version, Fetch};
 use std::path::{Path, PathBuf};
 
 /// Runs the downloaded binary with an argument list and returns its exit code.
 pub type Spawn<'a> = dyn Fn(&Path, &[String]) -> Result<i32, String> + 'a;
+
+const REPORT_EVERY: u64 = 8 * 1024 * 1024;
+
+/// Decides which progress lines of a download are printed: one for every 8 MB and one when the
+/// file is complete, so a long download is never silent and a short one is not noisy.
+#[derive(Debug, Default)]
+pub struct Progress {
+    reported: u64,
+}
+
+impl Progress {
+    /// The line for `done` bytes of `name` (`total` when the server told it), if one is due.
+    pub fn observe(&mut self, name: &str, done: u64, total: Option<u64>) -> Option<String> {
+        let finished = total == Some(done);
+        if done < self.reported {
+            self.reported = 0;
+        }
+        if !finished && done - self.reported < REPORT_EVERY {
+            return None;
+        }
+        self.reported = done;
+        let mb = |n: u64| n.div_ceil(1024 * 1024);
+        Some(match total {
+            Some(total) => format!("  {name}: {} of {} MB", mb(done), mb(total)),
+            None => format!("  {name}: {} MB", mb(done)),
+        })
+    }
+}
 
 /// Whether `exe` is the file installed at `installed`.
 pub fn is_installed(exe: &Path, installed: &Path) -> bool {
@@ -92,7 +120,12 @@ pub fn fetch_and_relaunch(
                     None => latest_version(fetch)?,
                 };
                 println!("downloading {version}");
-                fetch_release(fetch, keys, &version, &dir)?
+                let mut progress = Progress::default();
+                fetch_release_with(fetch, keys, &version, &dir, &mut |name, done, total| {
+                    if let Some(line) = progress.observe(name, done, total) {
+                        println!("{line}");
+                    }
+                })?
             }
         };
         println!("the signature and the SHA-256 match");

@@ -578,7 +578,11 @@ impl Job<'_> {
             ));
         }
         println!("directory: {}", self.dir.display());
-        for line in self.activity.lines() {
+        let blocking = self.activity.blocking(&self.running.runners);
+        for line in blocking.lines() {
+            println!("{line}");
+        }
+        for line in self.activity.elsewhere_lines(&self.running.runners) {
             println!("{line}");
         }
         for line in plan_lines(self.pool, &self.new.text) {
@@ -615,7 +619,7 @@ impl Job<'_> {
         }
         let question = format!("upgrade {old_text} to {}?", self.new.text);
         let Some(mode) = choose(
-            self.activity,
+            &blocking,
             &self.running.runners,
             self.yes,
             self.cancel,
@@ -634,7 +638,7 @@ impl Job<'_> {
             self.layout,
             &UpgradeLock::of_this_process(&self.new.text, super::timefmt::now()),
         )?;
-        if !self.stop_roles(roles, mode, interrupt).await? {
+        if !self.stop_roles(roles, mode, &blocking, interrupt).await? {
             if !self.running.runners.is_empty() {
                 let _ = up_with(self.layout, Some(RoleArg::Runner), STARTED_WITHIN, start).await;
             }
@@ -771,6 +775,7 @@ impl Job<'_> {
         &self,
         roles: &dyn Roles,
         mode: Mode,
+        blocking: &super::upgrade_jobs::Activity,
         interrupt: impl Future<Output = ()>,
     ) -> Result<bool, String> {
         let cancel = mode == Mode::Cancel;
@@ -788,9 +793,9 @@ impl Job<'_> {
             if told != 0 {
                 return Err("a runner could not be told to stop: nothing replaced".into());
             }
-            let watching = mode == Mode::Wait && self.activity.busy();
+            let watching = mode == Mode::Wait && blocking.busy();
             let started = tokio::time::Instant::now();
-            let (progress, first) = WaitProgress::start(self.activity);
+            let (progress, first) = WaitProgress::start(blocking);
             if watching {
                 for line in first {
                     println!("{line}");
@@ -798,6 +803,7 @@ impl Job<'_> {
             }
             let shown = Mutex::new((progress, started + JOBS_REFRESH));
             let (names, shown) = (&runners, &shown);
+            let local = &self.running.runners;
             let any_answers = move || async move {
                 let mut any = false;
                 for n in names {
@@ -809,7 +815,7 @@ impl Job<'_> {
                     }
                 }
                 if any && watching {
-                    refresh_jobs(roles, shown, started).await;
+                    refresh_jobs(roles, shown, started, local).await;
                 }
                 any
             };
@@ -866,6 +872,7 @@ async fn refresh_jobs(
     roles: &dyn Roles,
     shown: &Mutex<(WaitProgress, tokio::time::Instant)>,
     started: tokio::time::Instant,
+    local: &std::collections::BTreeSet<String>,
 ) {
     let now = tokio::time::Instant::now();
     if now < shown.lock().unwrap().1 {
@@ -875,6 +882,7 @@ async fn refresh_jobs(
     let mut shown = shown.lock().unwrap();
     shown.1 = now + JOBS_REFRESH;
     let Some(jobs) = jobs else { return };
+    let jobs = super::upgrade_jobs::own(jobs, local);
     if let Some(line) = shown.0.observe(&jobs, now - started) {
         println!("{line}");
     }

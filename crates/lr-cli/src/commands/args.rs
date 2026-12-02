@@ -549,7 +549,8 @@ pub struct UpgradeArgs {
     /// Allow upgrading as root or administrator.
     #[arg(long)]
     pub allow_elevated: bool,
-    /// Print what would be done and change nothing.
+    /// Print what would be done and change nothing; the release is still downloaded and
+    /// verified, which can take minutes.
     #[arg(long)]
     pub dry_run: bool,
     /// With running jobs: stop waiting for them after this long (`90s`, `15m`, `2h`); nothing is
