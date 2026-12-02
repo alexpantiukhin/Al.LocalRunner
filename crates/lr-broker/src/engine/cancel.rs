@@ -2,7 +2,7 @@ use super::conn::ConnId;
 use super::retry::Retry;
 use super::{Cancel, Client, Engine, Job};
 use crate::policy::CancelOthers;
-use lr_abstractions::{Applied, Inbound, JobKey, OutboxKind, StoreError, Transition};
+use lr_abstractions::{Applied, Inbound, JobKey, Level, OutboxKind, StoreError, Transition};
 use lr_core::JobState;
 use lr_proto::{
     Ack, BrokerToHub, BrokerToRunner, CancelAck, CancelOutcome, HubCancel, ProtocolErrorCode,
@@ -117,6 +117,11 @@ impl Engine {
     }
 
     async fn apply_cancel(&mut self, key: &JobKey, c: &HubCancel) {
+        self.diag(
+            Level::Info,
+            "cancel of an order",
+            &[("job", &key.job.0), ("by", &c.by.label), ("code", &c.code.to_string())],
+        );
         let cancel = Cancel {
             by: c.by.label.clone(),
             reason: match &c.reason {

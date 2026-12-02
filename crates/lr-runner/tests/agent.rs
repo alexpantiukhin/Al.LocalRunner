@@ -555,3 +555,14 @@ async fn apply_settings_sends_a_capabilities_update_with_the_new_tags() {
     };
     assert!(update.capabilities.tags.contains("gpu"));
 }
+
+#[tokio::test]
+async fn a_cancel_of_an_order_the_runner_never_received_is_answered_with_a_cancelled_result() {
+    let rig = Rig::new();
+    let (_c, _h) = rig.start();
+    let b = Broker::accept(&rig).await;
+    b.cancel("lost-1", 2, ReasonCode::CancelledByUser).await;
+    let r = result_of(&b.until_result().await);
+    assert_eq!(r.state, JobState::Cancelled);
+    assert_eq!(r.reason, Some(ReasonCode::CancelledByUser));
+}

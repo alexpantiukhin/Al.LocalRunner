@@ -96,6 +96,11 @@ impl Engine {
         {
             return;
         }
+        self.diag(
+            Level::Info,
+            "order assigned to a runner",
+            &[("job", &self.queue[i].key.job.0), ("runner", &a.runner)],
+        );
         let mut job = self.queue.remove(i);
         job.zone = Some(a.zone);
         job.priority = Some(origin.priority);

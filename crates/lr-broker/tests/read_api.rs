@@ -762,6 +762,23 @@ async fn explain_of_a_granted_order_says_how_long_it_waits_and_when_the_runner_a
 }
 
 #[tokio::test]
+async fn explain_of_a_cancelled_order_the_runner_has_not_released_says_so() {
+    let h = Harness::start("");
+    let mut r = h.member_runner("r1", "10.0.0.7", linux()).await;
+    let mut alex = h.local_hub("alex").await;
+    alex.send(&order("j1", req(512, 1, 60))).await;
+    alex.accepted().await;
+    r.assign().await;
+    alex.send(&cancel("j1", 2)).await;
+    alex.sync().await;
+    let text = explain_text(alex.read(explain_of("j1")).await);
+    assert!(
+        text.contains("cancelled by") && text.contains("the runner has not released it"),
+        "{text}"
+    );
+}
+
+#[tokio::test]
 async fn explain_names_the_job_that_holds_the_only_slot() {
     let h = Harness::start("");
     let mut r = h.member_runner("r1", "10.0.0.7", linux()).await;

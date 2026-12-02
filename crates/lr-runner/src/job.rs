@@ -251,6 +251,26 @@ pub(crate) async fn on_assign(s: &mut Session<'_>, mut a: Assign) {
 }
 
 pub(crate) async fn on_cancel(s: &mut Session<'_>, c: RunnerCancel) {
+    if !known(s.shared, &c.job).await.unwrap_or(true) {
+        s.shared.diag.event(
+            Level::Warn,
+            "cancel of an order this runner never received: reported as cancelled so the broker frees it",
+            &[("job", &c.job.0)],
+        );
+        let f = Final {
+            state: JobState::Cancelled,
+            exit_code: None,
+            reason: Some(c.code),
+            detail: Some("the runner had no record of the order".into()),
+            peak_mem_mb: None,
+            peak_disk_mb: None,
+        };
+        s.shared
+            .outbox
+            .push_once(&c.job, &result_msg(&c.job, f), "job result not stored, dropped")
+            .await;
+        return;
+    }
     match accept(s, &c.job, c.seq).await {
         Seq::New => {
             s.ack(&c.job, c.seq).await;

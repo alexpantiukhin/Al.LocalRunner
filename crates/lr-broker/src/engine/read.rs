@@ -554,6 +554,12 @@ impl Engine {
                 RunnerLiveness::Offline => text.push_str(" (offline)"),
             }
         }
+        if let Some(c) = &j.cancel {
+            text.push_str(&format!(
+                "; cancelled by {}, the runner has not released it",
+                c.by
+            ));
+        }
         text
     }
     pub(crate) async fn log(
