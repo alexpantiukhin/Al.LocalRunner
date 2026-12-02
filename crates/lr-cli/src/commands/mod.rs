@@ -131,9 +131,11 @@ pub enum SourceArg {
 /// The commands.
 #[derive(Subcommand, Debug)]
 pub enum Command {
-    /// Place an order and print its JobId. The profiles come from
-    /// `.localrunner/profiles.toml` of the repository root; outside a repository, of the current
-    /// directory. The refusal for a missing file names the path it looked at.
+    /// Place an order and print its JobId.
+    ///
+    /// The profiles come from `.localrunner/profiles.toml` of the repository root; outside a
+    /// repository, of the current directory. The refusal for a missing file names the path it
+    /// looked at.
     Submit {
         /// Order fields.
         #[command(flatten)]
