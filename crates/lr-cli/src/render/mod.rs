@@ -139,6 +139,14 @@ impl Out {
         }
     }
 
+    /// The same output without shortening: every column in full, whatever the terminal's width.
+    pub fn unshortened(self) -> Out {
+        Out {
+            width: None,
+            ..self
+        }
+    }
+
     /// The width available, `None` when the text is not shortened.
     pub fn width(&self) -> Option<usize> {
         self.width

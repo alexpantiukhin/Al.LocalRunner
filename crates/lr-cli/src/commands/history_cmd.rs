@@ -46,10 +46,29 @@ pub fn is_rejected(s: &JobSummary) -> bool {
     s.state == JobState::Cancelled && matches!(s.reason, Some(ReasonCode::Rejected(_)))
 }
 
+/// Whether the record is the one a broker closed when it gave the order back: the order was not
+/// cancelled, it continues at another broker.
+pub fn is_moved(s: &JobSummary) -> bool {
+    s.state == JobState::Cancelled && s.reason == Some(ReasonCode::Moved)
+}
+
+/// The broker that holds the order a moved record continues at: another row of `rows` with the
+/// same job that is not itself moved.
+pub fn continues_at(rows: &[(String, JobSummary)], broker: &str, s: &JobSummary) -> Option<String> {
+    if !is_moved(s) {
+        return None;
+    }
+    rows.iter()
+        .find(|(b, o)| b != broker && o.job == s.job && !is_moved(o))
+        .map(|(b, _)| b.clone())
+}
+
 /// The state as `history` shows it: a refused order is `rejected`, not a plain cancellation.
 pub fn shown_state(s: &JobSummary) -> String {
     if is_rejected(s) {
         "rejected".into()
+    } else if is_moved(s) {
+        "moved".into()
     } else {
         state_name(s.state)
     }
@@ -377,12 +396,18 @@ pub async fn history(layout: &Layout, f: HistoryFilters) -> Result<i32, String> 
             .map(|(b, s)| {
                 let mut v = serde_json::to_value(s).unwrap_or(Value::Null);
                 v["broker"] = json!(b);
+                v["outcome"] = json!(shown_state(s));
+                v["continues"] = json!(continues_at(&rows, b, s));
                 v
             })
             .collect();
         print_json(&json!({ "jobs": jobs, "problems": problems }))?;
     } else {
-        for line in history_lines_for(&rows, &Out::detect()) {
+        let out = match f.wide {
+            true => Out::detect().unshortened(),
+            false => Out::detect(),
+        };
+        for line in history_lines_for(&rows, &out) {
             println!("{line}");
         }
         for p in &problems {

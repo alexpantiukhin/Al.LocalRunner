@@ -113,6 +113,9 @@ pub struct HistoryFilters {
     /// Print JSON.
     #[arg(long)]
     pub json: bool,
+    /// The table in full: no column is shortened to the width of the terminal.
+    #[arg(long)]
+    pub wide: bool,
 }
 
 /// `history [filters] | history show <job>`.
