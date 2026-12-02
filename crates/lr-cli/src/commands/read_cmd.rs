@@ -449,7 +449,7 @@ pub fn runner_table(runners: &[&RunnerInfo], wide: bool) -> Table {
             Cell::plain(listed(c.platforms.iter())),
             Cell::plain(memory_pair(r.free_mem_mb, c.mem_mb)),
             Cell::plain(format!("{}/{}", r.free_cpu, c.cpu)),
-            Cell::plain(format!("{} GB", c.disk_mb / 1024)),
+            Cell::plain(lr_core::scheduler::disk_text(c.disk_mb, false)),
             Cell::plain(listed(c.tags.iter())),
             ready_cell(r),
         ];

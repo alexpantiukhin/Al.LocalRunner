@@ -232,6 +232,31 @@ async fn heartbeat_carries_the_free_disk_of_the_job_root() {
 }
 
 #[tokio::test]
+async fn a_change_of_the_capabilities_is_followed_at_once_by_the_free_disk() {
+    let rig = Rig::new();
+    rig.load.set(Some(lr_abstractions::LoadSample {
+        free_mem_mb: 2048,
+        cpu_busy_percent: 40,
+        cpu_cores: 8,
+    }));
+    rig.disk.set(std::path::Path::new("/"), 44);
+    let (control, _h) = rig.start();
+    let b = Broker::accept(&rig).await;
+    let mut next = rig.settings.clone();
+    next.tags.insert("gpu".into());
+    control.apply_settings(next);
+    b.until(|m| matches!(m, RunnerToBroker::CapabilitiesUpdate(_)))
+        .await;
+    let beat = b
+        .until(|m| matches!(m, RunnerToBroker::Heartbeat { load: Some(_) }))
+        .await;
+    match beat {
+        RunnerToBroker::Heartbeat { load: Some(l) } => assert_eq!(l.free_disk_mb, Some(44)),
+        other => panic!("{other:?}"),
+    }
+}
+
+#[tokio::test]
 async fn silent_broker_is_dropped_after_45_seconds_and_redialed() {
     let rig = Rig::new();
     let (_c, _h) = rig.start();

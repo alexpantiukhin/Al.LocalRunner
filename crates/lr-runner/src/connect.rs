@@ -276,11 +276,18 @@ impl Session<'_> {
         let dirty = std::mem::take(&mut self.shared.state().caps_dirty);
         if dirty {
             let capabilities = self.shared.capabilities().await;
-            return self
+            let sent = self
                 .send_msg_reading(
                     &RunnerToBroker::CapabilitiesUpdate(CapabilitiesUpdate { capabilities }),
                     inbox,
                 )
+                .await;
+            if !sent {
+                return false;
+            }
+            let load = self.shared.machine_load();
+            return self
+                .send_msg_reading(&RunnerToBroker::Heartbeat { load }, inbox)
                 .await;
         }
         true
