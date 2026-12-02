@@ -256,11 +256,21 @@ fn shape(
     };
     let mut zone_steps = resolved.zone_steps_effective();
     bind_args(&mut resolved.steps, &profile.args, args).map_err(|e| invalid(e.to_string()))?;
-    for steps in zone_steps.values_mut() {
-        bind_args(steps, &profile.args, args).map_err(|e| invalid(e.to_string()))?;
-    }
     if let Some(allowed) = &requirements.zones {
         zone_steps.retain(|z, _| allowed.contains(z));
+    }
+    let restricted = zones.is_some();
+    for (zone, steps) in &mut zone_steps {
+        bind_args(steps, &profile.args, args).map_err(|e| {
+            let hint = if restricted {
+                String::new()
+            } else {
+                format!(
+                    "; the zone {zone} of the profile needs it: pass it, or limit the order to zones that do not (`--zones`)"
+                )
+            };
+            invalid(format!("{e}{hint}"))
+        })?;
     }
     let mut variants: Vec<lr_proto::OrderVariant> = resolved
         .variants
