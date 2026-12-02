@@ -473,7 +473,7 @@ pub async fn check(
             "variant_warnings": variant_lines,
             "runners": runners,
             "note": note,
-            "secrets": { "ok": secrets_ok, "lines": secret_lines },
+            "secrets": { "ok": !problems.iter().any(|p| p.check == "secrets" && p.level == "error"), "lines": secret_lines },
         });
         println!("{doc}");
         return Ok(i32::from(!ok));
