@@ -62,6 +62,20 @@ fn a_moved_record_names_the_broker_that_continues_it() {
 }
 
 #[test]
+fn a_record_of_another_client_with_the_same_id_is_not_the_continuation() {
+    let mut other = summary("j1", JobState::Passed, None);
+    other.client_label = "someone-else".into();
+    let rows = vec![
+        (
+            "local".to_string(),
+            summary("j1", JobState::Cancelled, Some(ReasonCode::Moved)),
+        ),
+        ("vps".to_string(), other),
+    ];
+    assert_eq!(continues_at(&rows, "local", &rows[0].1), None);
+}
+
+#[test]
 fn the_table_says_moved_in_the_state_column() {
     let rows = vec![(
         "local".to_string(),
