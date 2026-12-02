@@ -1,5 +1,5 @@
 use clap::Parser;
-use lr_cli::commands::args::label_flag_hint;
+use lr_cli::commands::args::{label_flag_hint, newer_release_hint};
 use lr_cli::commands::confirm::{confirm_short, Console};
 use lr_cli::commands::Cli;
 
@@ -71,4 +71,36 @@ fn the_short_question_takes_y_and_yes_and_shows_the_default() {
         ask("y\n", false).0,
         Err("x needs rights; confirm with --yes".into())
     );
+}
+
+#[test]
+fn an_unknown_flag_may_belong_to_a_newer_release() {
+    let hint = newer_release_hint("0.20.0");
+    assert!(hint.contains("newer release"), "{hint}");
+    assert!(hint.contains("0.20.0"), "{hint}");
+    assert!(hint.contains("localrunner upgrade"), "{hint}");
+}
+
+#[test]
+fn the_binary_adds_the_release_hint_to_an_unknown_flag() {
+    let out = std::process::Command::new(env!("CARGO_BIN_EXE_localrunner"))
+        .args(["status", "--no-such-flag-of-a-newer-release"])
+        .output()
+        .expect("the binary runs");
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(2), "{err}");
+    assert!(err.contains("unexpected argument '--no-such-flag-of-a-newer-release'"), "{err}");
+    assert!(err.contains("localrunner upgrade"), "{err}");
+    assert!(err.contains(env!("CARGO_PKG_VERSION")), "{err}");
+}
+
+#[test]
+fn the_label_hint_stays_the_more_specific_one() {
+    let out = std::process::Command::new(env!("CARGO_BIN_EXE_localrunner"))
+        .args(["jobs", "--label", "x"])
+        .output()
+        .expect("the binary runs");
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(err.contains("--as <label>"), "{err}");
+    assert!(!err.contains("localrunner upgrade"), "{err}");
 }
