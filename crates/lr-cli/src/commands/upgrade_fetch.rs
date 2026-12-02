@@ -124,32 +124,56 @@ pub fn fetch_and_relaunch(
         let binary = match &args.offline {
             Some(source) => {
                 println!("verifying {}", source.display());
-                from_offline(keys, source, &dir)?
+                let binary = from_offline(keys, source, &dir)?;
+                println!("the signature and the SHA-256 match");
+                binary
             }
             None => {
                 let version = match &args.version {
                     Some(v) => v.trim_start_matches('v').to_string(),
                     None => latest_version(fetch)?,
                 };
-                println!("downloading {version}");
-                let note = compose_note(&args.compose);
-                if !note.is_empty() {
-                    println!("{note}");
-                }
-                let mut progress = Progress::default();
-                fetch_release_with(fetch, keys, &version, &dir, &mut |name, done, total| {
-                    if let Some(line) = progress.observe(name, done, total) {
-                        println!("{line}");
+                if version == env!("CARGO_PKG_VERSION") {
+                    println!("{version} is installed: nothing to download");
+                    this_binary_copy(&dir)?
+                } else {
+                    println!("downloading {version}");
+                    let note = compose_note(&args.compose);
+                    if !note.is_empty() {
+                        println!("{note}");
                     }
-                })?
+                    let mut progress = Progress::default();
+                    let binary = fetch_release_with(
+                        fetch,
+                        keys,
+                        &version,
+                        &dir,
+                        &mut |name, done, total| {
+                            if let Some(line) = progress.observe(name, done, total) {
+                                println!("{line}");
+                            }
+                        },
+                    )?;
+                    println!("the signature and the SHA-256 match");
+                    binary
+                }
             }
         };
-        println!("the signature and the SHA-256 match");
         spawn(&binary, &relaunch_args(layout, args))
     };
     let result = run();
     let _ = std::fs::remove_dir_all(&dir);
     result
+}
+
+/// A copy of this binary in `dir`, which stands for the release when the release is the version
+/// installed: the copy is not the installed file, so it does the work and may replace it.
+fn this_binary_copy(dir: &Path) -> Result<PathBuf, String> {
+    let exe = std::env::current_exe().map_err(|e| format!("cannot find this binary: {e}"))?;
+    let name = exe.file_name().ok_or("this binary has no file name")?;
+    let copy = dir.join(name);
+    std::fs::copy(&exe, &copy).map_err(|e| format!("{}: {e}", copy.display()))?;
+    Ok(copy)
 }
 
 /// Runs `binary` with `argv` on this terminal and returns its exit code.

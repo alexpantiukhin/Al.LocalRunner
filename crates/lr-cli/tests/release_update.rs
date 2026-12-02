@@ -307,6 +307,25 @@ fn the_downloaded_binary_is_started_with_upgrade_and_the_remaining_flags() {
 }
 
 #[test]
+fn the_installed_version_is_not_downloaded_again() {
+    let dir = TempDir::new("relaunch_same");
+    let layout = Layout::new(dir.path().join("state"), dir.path().join("config"));
+    let same = MapFetch::new(Vec::new());
+    let mut args = upgrade_args();
+    args.version = Some(format!("v{}", env!("CARGO_PKG_VERSION")));
+    let calls = Mutex::new(Vec::new());
+    let spawn = |binary: &Path, argv: &[String]| {
+        assert!(binary.is_file(), "a copy of this binary stands for the release");
+        calls.lock().unwrap().push(argv.to_vec());
+        Ok(0)
+    };
+    let code = fetch_and_relaunch(&layout, &args, &same, &[], &spawn);
+    assert_eq!(code, Ok(0));
+    assert!(same.asked.lock().unwrap().is_empty(), "nothing is downloaded");
+    assert_eq!(calls.lock().unwrap().len(), 1, "the rest still runs");
+}
+
+#[test]
 fn nothing_is_started_when_the_release_does_not_verify() {
     let dir = TempDir::new("relaunch_bad");
     let layout = Layout::new(dir.path().join("state"), dir.path().join("config"));
