@@ -160,11 +160,11 @@
   }
   function askLoad() {
     if (!config.live) return;
-    var n = ++S.load.n, url = "/api/load?period=" + loadPeriod();
-    LD_FILTERS.forEach(function (k) { if (S.load[k]) url += "&" + k + "=" + encodeURIComponent(S.load[k]); });
+    var n = ++S.load.n, query = "period=" + loadPeriod();
+    LD_FILTERS.forEach(function (k) { if (S.load[k]) query += "&" + k + "=" + encodeURIComponent(S.load[k]); });
     S.load.asking = true;
     renderLoad();
-    fetch(url, { credentials: "same-origin" }).then(function (r) {
+    fetch("/api/load?" + query, { credentials: "same-origin" }).then(function (r) {
       return r.ok ? r.json() : r.text().then(function (t) { throw new Error(r.status + " " + t); });
     }).then(function (d) {
       if (n !== S.load.n) return;
