@@ -1,8 +1,27 @@
 use clap::{CommandFactory, FromArgMatches};
 use lr_cli::commands::{run, version_text, Cli};
 
-#[tokio::main]
-async fn main() {
+const STACK_BYTES: usize = 32 * 1024 * 1024;
+
+fn main() {
+    let code = std::thread::Builder::new()
+        .name("localrunner".into())
+        .stack_size(STACK_BYTES)
+        .spawn(|| {
+            tokio::runtime::Builder::new_multi_thread()
+                .enable_all()
+                .thread_stack_size(STACK_BYTES)
+                .build()
+                .expect("the async runtime starts")
+                .block_on(start())
+        })
+        .expect("the main thread starts")
+        .join()
+        .unwrap_or(101);
+    std::process::exit(code);
+}
+
+async fn start() -> i32 {
     let version: &'static str = Box::leak(version_text().into_boxed_str());
     let args: Vec<String> = std::env::args().collect();
     let matches = match Cli::command().version(version).try_get_matches_from(&args) {
@@ -21,5 +40,5 @@ async fn main() {
         Ok(c) => c,
         Err(e) => e.exit(),
     };
-    std::process::exit(run(cli).await);
+    run(cli).await
 }
