@@ -293,15 +293,19 @@ pub fn runner_rows(r: &RunnerInfo, jobs: &[RunnerJob]) -> Vec<CardRow> {
         c.secrets
             .iter()
             .map(|(n, s)| {
-                format!(
-                    "{n}: {}, {}",
-                    s.source,
-                    match (s.source.as_str(), s.set) {
-                        ("keychain", _) => "not checked",
-                        (_, true) => "set",
-                        (_, false) => "not set",
-                    }
-                )
+                let state = match (s.source.as_str(), s.set) {
+                    ("keychain", _) => "not checked",
+                    (_, true) => "set",
+                    (_, false) => "not set",
+                };
+                match s.checked_at {
+                    Some(at) if s.source != "keychain" => format!(
+                        "{n}: {}, {state}, checked {}",
+                        s.source,
+                        crate::commands::timefmt::format_time(lr_core::Timestamp(at))
+                    ),
+                    _ => format!("{n}: {}, {state}", s.source),
+                }
             })
             .collect::<Vec<_>>()
             .join("; "),

@@ -171,7 +171,10 @@ impl RunnerConfig {
                 "[job_env] inherit: {name} is a [secret.{name}] of this runner; secrets are never inherited from the process environment"
             )));
         }
-        settings.secrets = crate::secrets::ConfigSecrets::new(secrets.clone()).states();
+        let now_ms = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX));
+        settings.secrets = crate::secrets::ConfigSecrets::new(secrets.clone()).states(now_ms);
         Ok(RunnerConfig {
             settings,
             allow_elevated: extra.allow_elevated,

@@ -246,6 +246,42 @@ fn status_json_marks_a_finished_order_with_finished_true() {
     assert_eq!(json["brokers"][0]["recent"][0]["finished"], true);
 }
 
+#[test]
+fn a_monitor_that_reads_state_and_finished_sees_no_clock_in_them() {
+    let view = || StatusView {
+        running: vec![RunningView {
+            summary: summary("j1", JobState::Running),
+            steps: Vec::new(),
+            last_lines: Vec::new(),
+            last_output_ago_ms: None,
+            requested: None,
+            needs: None,
+        }],
+        queue: Vec::new(),
+        recent: Vec::new(),
+        pool: PoolLoad {
+            used_mem_mb: 0,
+            total_mem_mb: 1024,
+            used_cpu: 0,
+            total_cpu: 1,
+        },
+        next: None,
+        queue_total: None,
+    };
+    let at = |ms: u64| {
+        let mut json = status_json(&[("local".to_string(), view())]);
+        add_ages(&mut json, Timestamp(ms));
+        json["brokers"][0]["running"][0].clone()
+    };
+    let (early, late) = (at(10_000), at(70_000));
+    assert_ne!(early["age_s"], late["age_s"], "the age is the only clock here");
+    for key in ["state", "finished", "job", "profile"] {
+        assert_eq!(early[key], late[key], "{key} must not change with time");
+    }
+    assert_eq!(early["state"], "Running");
+    assert_eq!(early["finished"], false);
+}
+
 fn queue_of(items: Vec<(&str, Option<i64>, &[&str])>) -> Vec<(String, StatusView)> {
     let queue = items
         .into_iter()

@@ -593,6 +593,14 @@ pub struct UpgradeArgs {
     pub plugins: Option<crate::commands::plugin_update::Selection>,
 }
 
+/// The line that follows clap's refusal of an unknown flag: the flag may belong to a release newer
+/// than the installed `version`, whose instructions (a skill, a README) name it.
+pub fn newer_release_hint(version: &str) -> String {
+    format!(
+        "this is localrunner {version}: the flag may belong to a newer release; update with `localrunner upgrade`"
+    )
+}
+
 /// The commands whose submitter label is given with `--as`, never `--label`.
 const AS_COMMANDS: [&str; 7] = ["submit", "run", "wait", "jobs", "cancel", "status", "log"];
 

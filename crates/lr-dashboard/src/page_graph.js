@@ -41,7 +41,8 @@ function graphSecrets(map) {
   return Object.keys(map || {}).sort().map(function (name) {
     var s = map[name] || {};
     var state = s.source === "keychain" ? "not checked" : (s.set ? "set" : "not set");
-    return name + " (" + (s.source || "?") + ", " + state + ")";
+    var at = s.checked_at && s.source !== "keychain" ? ", checked " + new Date(s.checked_at).toISOString().slice(11, 19) + "Z" : "";
+    return name + " (" + (s.source || "?") + ", " + state + at + ")";
   });
 }
 

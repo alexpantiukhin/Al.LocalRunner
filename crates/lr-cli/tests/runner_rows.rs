@@ -44,6 +44,7 @@ fn runner() -> RunnerInfo {
                     WireSecret {
                         source: "env".into(),
                         set: false,
+                        checked_at: Some(1_700_000_000_000),
                     },
                 ),
                 (
@@ -51,6 +52,7 @@ fn runner() -> RunnerInfo {
                     WireSecret {
                         source: "keychain".into(),
                         set: false,
+                        checked_at: None,
                     },
                 ),
             ]),
@@ -182,7 +184,7 @@ fn secrets_and_job_env_show_names_never_values() {
     let rows = runner_rows(&runner(), &[]);
     assert_eq!(
         row(&rows, "secrets").value,
-        "NPM_TOKEN: env, not set; VAULT: keychain, not checked"
+        "NPM_TOKEN: env, not set, checked 2023-11-14 22:13:20Z; VAULT: keychain, not checked"
     );
     let env = &row(&rows, "job_env").value;
     assert!(env.starts_with("CI, HOME"), "{env}");
