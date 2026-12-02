@@ -120,7 +120,7 @@
         return td;
       }));
       if (S.as && r.client_label === S.as) tr.classList.add("pinned");
-      if (r.j.stale) tr.classList.add("stale");
+      if (r.j.stale) { tr.classList.add("stale"); tr.title = staleNote(r.j.broker); }
       if (i === S.sel) tr.classList.add("sel");
       tr.addEventListener("click", function () { setSel(i); markSel(body); openJob(r.j, false); });
       return tr;
@@ -360,6 +360,10 @@
       .then(function (d) { c.fits = d && Array.isArray(d.fits) ? d.fits : null; }, function () { c.fits = null; })
       .then(function () { if (S.cur === c) showTab(); });
   }
+  function staleNote(broker) {
+    var b = ((S.data && S.data.brokers) || []).filter(function (x) { return x.name === broker; })[0];
+    return "stale: the broker " + (broker || "") + " is unreachable" + (b && b.since ? " since " + when(b.since) : "") + "; this is its last known state";
+  }
   function noVerdicts(broker) {
     var b = ((S.data && S.data.brokers) || []).filter(function (x) { return x.name === broker; })[0];
     var name = broker ? "The broker " + broker + (b && b.version ? " (version " + b.version + ")" : "") : "The broker";
@@ -572,7 +576,7 @@
       var live = (d.steps || []).filter(function (st) { return st.state === "running"; })[0];
       S.step = live ? live.name : "";
     }
-    $("card-title").textContent = s.job + " · " + shown(s) + (j.stale ? " (stale)" : "");
+    $("card-title").textContent = s.job + " · " + shown(s) + (j.stale ? " (stale: " + staleNote(j.broker).replace(/^stale: /, "") + ")" : "");
     var f = [["Project", s.project], ["Source", d.source], ["Run", d.github_run_url], ["Client label (--as)", s.label], ["Profile labels", (s.labels || []).join(", ")], ["Priority", j.priority], ["Client", s.client_label], ["Note", d.note],
       ["Directory", d.cwd], ["Profile", s.profile], ["Platform", s.platform], ["Runner", runnerOf(j.broker, s.runner)], ["Zone", s.zone], ["Rule", s.rule],
       ["Requests", j.requested ? j.requested.mem_mb + " MB, " + j.requested.cpu + " CPU" + (j.requested.tags && j.requested.tags.length ? ", tags " + j.requested.tags.join(", ") : "") : null],
