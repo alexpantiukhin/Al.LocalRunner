@@ -3,7 +3,7 @@ mod common;
 use common::fake_roles::{with_runner, FakeControl, FakeElevator};
 use common::TempDir;
 use lr_cli::commands::secret_cmd::{
-    list_lines, remove_with, set_with, valid_name, SetArgs, ValueSource,
+    list_lines, list_lines_with, remove_with, set_with, valid_name, SetArgs, ValueSource,
 };
 use lr_cli::paths::Layout;
 use std::io::Cursor;
@@ -167,4 +167,33 @@ async fn list_without_runners_reads_the_template_every_runner_will_copy() {
         lines.contains("default  TOKEN  env:LR_SURELY_UNSET_VARIABLE"),
         "{lines}"
     );
+}
+
+#[tokio::test]
+async fn list_shows_the_state_the_runner_reports_not_this_machines_view() {
+    let dir = TempDir::new("secret-reported");
+    let layout = layout(&dir);
+    set(&layout, args("TOKEN", ValueSource::Stdin), "s3cret")
+        .await
+        .0
+        .unwrap();
+    let local = list_lines(&layout, None).await.unwrap().join("\n");
+    assert!(local.contains("available"), "{local}");
+    let told = std::collections::BTreeMap::from([(
+        "r1".to_string(),
+        std::collections::BTreeMap::from([(
+            "TOKEN".to_string(),
+            lr_proto::WireSecret {
+                source: "file".into(),
+                set: false,
+                checked_at: Some(1_700_000_000_000),
+            },
+        )]),
+    )]);
+    let lines = list_lines_with(&layout, None, &told).await.unwrap().join("\n");
+    assert!(
+        lines.contains("not available (as the runner reports, checked 2023-11-14 22:13:20Z)"),
+        "{lines}"
+    );
+    assert!(!lines.contains("s3cret"), "{lines}");
 }
