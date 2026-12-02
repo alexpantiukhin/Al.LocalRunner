@@ -199,6 +199,33 @@ pub fn choose_log(found: Vec<(String, String)>) -> Option<(String, String)> {
         .or(first)
 }
 
+/// The lines of `text` that contain `needle`, with `around` lines before and after each one;
+/// groups that do not touch are told apart by a line `--`. Empty when nothing matches.
+pub fn grep_lines(text: &str, needle: &str, around: usize) -> String {
+    let lines: Vec<&str> = text.split_inclusive('\n').collect();
+    let hits: Vec<usize> = (0..lines.len()).filter(|i| lines[*i].contains(needle)).collect();
+    let mut out = String::new();
+    let mut next = 0usize;
+    for hit in hits {
+        let from = hit.saturating_sub(around).max(next);
+        let to = (hit + around + 1).min(lines.len());
+        if from >= to {
+            continue;
+        }
+        if next > 0 && from > next && around > 0 {
+            out.push_str("--\n");
+        }
+        for line in &lines[from..to] {
+            out.push_str(line);
+            if !line.ends_with('\n') {
+                out.push('\n');
+            }
+        }
+        next = to;
+    }
+    out
+}
+
 /// `log <job>`.
 pub async fn log(layout: &Layout, a: LogArgs) -> Result<i32, String> {
     let client = hub(layout).await?;
@@ -211,7 +238,17 @@ pub async fn log(layout: &Layout, a: LogArgs) -> Result<i32, String> {
     let mut stdout = std::io::stdout();
     let json = a.json;
     let job = q.job.clone();
+    let grep = a.grep.clone();
+    let around = a.around;
     let mut print = |text: &str| {
+        let filtered;
+        let text = match &grep {
+            Some(needle) => {
+                filtered = grep_lines(text, needle, around);
+                filtered.as_str()
+            }
+            None => text,
+        };
         if text.is_empty() {
             return;
         }
