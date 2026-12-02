@@ -10,7 +10,7 @@ use lr_cli::commands::read_cmd::{
 use lr_cli::commands::timefmt::{format_ms, format_time, parse_since, Since};
 use lr_cli::commands::view::{
     add_runners, is_plain_missing, job_lines, missing_job_error, not_serving_lines,
-    runner_note_lines, runner_note_lines_for, runners_of,
+    runner_note_lines, runner_note_lines_for, runners_of, runners_up_lines,
 };
 use lr_cli::commands::{Cli, Command, HistoryAction, OutboxAction, RunnerAction};
 use lr_cli::render::Out;
@@ -1653,4 +1653,35 @@ fn status_leaves_the_runners_offline_for_a_week_out_and_counts_them() {
     assert_eq!(doc["brokers"][0]["long_offline_hidden"], 1, "{doc}");
     let listed = doc["brokers"][0]["runners"].as_array().unwrap();
     assert_eq!(listed.len(), 1, "{doc}");
+}
+
+#[test]
+fn status_counts_the_runners_that_take_work_and_names_them() {
+    let per = vec![(
+        "local".to_string(),
+        vec![
+            runner_info("a", RunnerLiveness::Online, 1),
+            runner_info("b", RunnerLiveness::Offline, 100),
+            runner_info("c", RunnerLiveness::Online, 2),
+        ],
+    )];
+    assert_eq!(
+        runners_up_lines(&per),
+        vec!["broker local: runners: 2 of 3 up (a, c)".to_string()]
+    );
+}
+
+#[test]
+fn status_warns_when_no_runner_is_up_and_says_how_to_start_one() {
+    let per = vec![(
+        "local".to_string(),
+        vec![runner_info("a", RunnerLiveness::Offline, 100)],
+    )];
+    let lines = runners_up_lines(&per);
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    assert!(
+        lines[0].starts_with("warn: broker local: runners: 0 of 1 up") && lines[0].contains("localrunner up"),
+        "{lines:?}"
+    );
+    assert!(runners_up_lines(&[("local".to_string(), Vec::new())]).is_empty());
 }

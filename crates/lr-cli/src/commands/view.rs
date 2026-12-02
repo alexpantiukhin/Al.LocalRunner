@@ -433,6 +433,37 @@ pub fn runner_note_lines_for(per: &[(String, Vec<RunnerInfo>)], current: &str) -
     out
 }
 
+/// One line per broker with runners: how many of them take work, by name; with none up, a warning
+/// and the command that starts one, since a queue that waits for a runner that is not there looks
+/// like a busy one. A broker with no runners at all gets nothing.
+pub fn runners_up_lines(per: &[(String, Vec<RunnerInfo>)]) -> Vec<String> {
+    let mut out = Vec::new();
+    for (broker, runners) in per {
+        let known: Vec<&RunnerInfo> = runners.iter().filter(|r| !r.long_offline()).collect();
+        if known.is_empty() {
+            continue;
+        }
+        let up: Vec<&str> = known
+            .iter()
+            .filter(|r| not_serving(r).is_none())
+            .map(|r| r.name.as_str())
+            .collect();
+        match up.is_empty() {
+            true => out.push(format!(
+                "warn: broker {broker}: runners: 0 of {} up: nothing runs until one is started (`localrunner up`, the skill up-runner)",
+                known.len()
+            )),
+            false => out.push(format!(
+                "broker {broker}: runners: {} of {} up ({})",
+                up.len(),
+                known.len(),
+                up.join(", ")
+            )),
+        }
+    }
+    out
+}
+
 /// The lines of `status` for runners that are `stale` or `offline`; empty when all serve.
 pub fn not_serving_lines(per: &[(String, Vec<RunnerInfo>)]) -> Vec<String> {
     let mut out = Vec::new();
@@ -713,6 +744,9 @@ pub async fn status(layout: &Layout, args: StatusArgs, json_out: bool) -> Result
             for line in recent_lines_for(&views, &out) {
                 println!("{line}");
             }
+        }
+        for line in runners_up_lines(&per_runners) {
+            println!("{line}");
         }
         for line in not_serving_lines(&per_runners) {
             println!("{line}");
