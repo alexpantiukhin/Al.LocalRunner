@@ -123,3 +123,79 @@ pub fn system_restart(
     }
     Restart::ByHand(format!("sudo {}", base.join(" ")))
 }
+
+/// The probe that asks the real service managers of this machine.
+pub struct SystemProbe;
+
+fn succeeded(program: &str, args: &[&str]) -> bool {
+    std::process::Command::new(program)
+        .args(args)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status()
+        .is_ok_and(|s| s.success())
+}
+
+impl ServiceProbe for SystemProbe {
+    fn system_unit_enabled(&self, unit: &str) -> bool {
+        cfg!(target_os = "linux") && succeeded("systemctl", &["is-enabled", "--quiet", unit])
+    }
+
+    fn user_unit_exists(&self, unit: &str) -> bool {
+        super::home_dir()
+            .is_ok_and(|h| h.join(".config/systemd/user").join(unit).is_file())
+    }
+
+    fn windows_service_exists(&self, name: &str) -> bool {
+        cfg!(windows) && succeeded("sc.exe", &["query", name])
+    }
+
+    fn main_pid(&self, mode: &LaunchMode) -> Option<u32> {
+        let (scope, unit): (&[&str], &str) = match mode {
+            LaunchMode::SystemUnit(u) => (&[], u),
+            LaunchMode::UserUnit(u) => (&["--user"], u),
+            _ => return None,
+        };
+        let out = std::process::Command::new("systemctl")
+            .args(scope)
+            .args(["show", "-p", "MainPID", "--value", unit])
+            .output()
+            .ok()?;
+        String::from_utf8_lossy(&out.stdout)
+            .trim()
+            .parse::<u32>()
+            .ok()
+            .filter(|p| *p != 0)
+    }
+}
+
+/// Restarts the system unit `unit` with administrator rights and returns the pid it reports
+/// (0 when it has none yet). Without rights and without a terminal nothing is waited for: the
+/// error names the exact command to run by hand.
+pub fn restart_system_unit(unit: &str, probe: &dyn ServiceProbe) -> std::io::Result<u32> {
+    use std::io::IsTerminal;
+    let plan = system_restart(
+        unit,
+        crate::host::is_elevated(),
+        std::io::stdin().is_terminal(),
+        |argv| succeeded(&argv[0], &argv[1..].iter().map(String::as_str).collect::<Vec<_>>()),
+    );
+    match plan {
+        Restart::Run(argv) => {
+            let status = std::process::Command::new(&argv[0]).args(&argv[1..]).status()?;
+            if !status.success() {
+                return Err(std::io::Error::other(format!(
+                    "`{}` failed",
+                    argv.join(" ")
+                )));
+            }
+            Ok(probe
+                .main_pid(&LaunchMode::SystemUnit(unit.to_string()))
+                .unwrap_or(0))
+        }
+        Restart::ByHand(command) => Err(std::io::Error::other(format!(
+            "the unit {unit} needs administrator rights and there is no terminal for `sudo`; the upgrade mark is released, run: {command}"
+        ))),
+    }
+}

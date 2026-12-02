@@ -193,6 +193,12 @@ pub fn unit_starter(exe: PathBuf) -> impl Fn(&[String]) -> std::io::Result<u32> 
     let owner = std::process::id();
     move |argv: &[String]| {
         if cfg!(target_os = "linux") {
+            let probe = crate::os_service::launch::SystemProbe;
+            if let crate::os_service::launch::LaunchMode::SystemUnit(unit) =
+                crate::os_service::launch::launch_mode(crate::os_service::Os::Linux, argv, &probe)
+            {
+                return crate::os_service::launch::restart_system_unit(&unit, &probe);
+            }
             let unit = crate::os_service::autostart::unit_for_argv(argv);
             let file = unit.as_ref().and_then(|u| {
                 crate::os_service::home_dir()
@@ -207,7 +213,10 @@ pub fn unit_starter(exe: PathBuf) -> impl Fn(&[String]) -> std::io::Result<u32> 
                             .status()
                     })?;
                     return if status.success() {
-                        Ok(0)
+                        use crate::os_service::launch::{LaunchMode, ServiceProbe};
+                        Ok(probe
+                            .main_pid(&LaunchMode::UserUnit(unit.clone()))
+                            .unwrap_or(0))
                     } else {
                         Err(std::io::Error::other(format!(
                             "systemctl --user start {unit} failed"
