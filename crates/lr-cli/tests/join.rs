@@ -62,11 +62,13 @@ async fn hub_and_runners_join_with_codes_and_keep_the_pinned_broker() {
     assert_eq!(links[0].address, address);
     assert!(!links[0].fingerprint.is_empty());
     assert_eq!(
-        admin(&layout, AdminRequest::ClientList).await,
-        AdminReply::Names {
-            names: vec!["ci-hub".into()]
-        }
+        names_of(admin(&layout, AdminRequest::ClientList).await),
+        vec!["ci-hub".to_string()]
     );
+    match admin(&layout, AdminRequest::ClientList).await {
+        AdminReply::Names { labels, .. } => assert_eq!(labels.len(), 1, "a label for each client key"),
+        other => panic!("{other:?}"),
+    }
     assert!(
         hub_join(&hub, &address, &hub_code, None).await.is_err(),
         "a code served twice"
@@ -108,10 +110,8 @@ async fn hub_and_runners_join_with_codes_and_keep_the_pinned_broker() {
         assert!(parsed["job_env"].get("TEMP").is_none());
     }
     assert_eq!(
-        admin(&layout, AdminRequest::RunnerList).await,
-        AdminReply::Names {
-            names: vec!["box-1".into(), "box-2".into()]
-        }
+        names_of(admin(&layout, AdminRequest::RunnerList).await),
+        vec!["box-1".to_string(), "box-2".to_string()]
     );
     let again = runner_join(&node, join).await;
     assert!(again.unwrap_err().contains("already"));
@@ -159,4 +159,11 @@ fn a_container_reads_the_mounted_runner_toml_and_keeps_no_copy() {
         settings_text(&own, "mem_mb = 64\n", false).unwrap(),
         "mem_mb = 8\n"
     );
+}
+
+fn names_of(reply: AdminReply) -> Vec<String> {
+    match reply {
+        AdminReply::Names { names, .. } => names,
+        other => panic!("{other:?}"),
+    }
 }

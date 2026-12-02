@@ -455,13 +455,26 @@ impl BrokerAdmin {
     async fn names(&self, kind: MachineKind) -> AdminReply {
         match self.registry.machines().await {
             Err(e) => failed(e.to_string()),
-            Ok(m) => AdminReply::Names {
-                names: m
+            Ok(m) => {
+                let rows: Vec<_> = m
                     .into_iter()
                     .filter(|m| m.kind == kind && m.revoked_at.is_none())
-                    .map(|m| m.name)
-                    .collect(),
-            },
+                    .collect();
+                let policy = (kind == MachineKind::Hub)
+                    .then(|| read(&self.policy_path).ok().and_then(|t| load(&t).ok()))
+                    .flatten();
+                AdminReply::Names {
+                    labels: rows.iter().map(|m| m.label.clone()).collect(),
+                    secrets: policy
+                        .map(|p| {
+                            rows.iter()
+                                .map(|m| p.secrets_allowed(&m.label).to_vec())
+                                .collect()
+                        })
+                        .unwrap_or_default(),
+                    names: rows.into_iter().map(|m| m.name).collect(),
+                }
+            }
         }
     }
 }
