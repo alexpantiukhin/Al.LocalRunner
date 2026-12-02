@@ -673,7 +673,8 @@ pub async fn wait_jobs(
                 set.spawn_local(async move {
                     let ended = match client.send(&CliRequest::Wait { job: job.clone() }).await {
                         Ok(()) => {
-                            let run = follow_to_end_with(&client, &job, &redactor, &mut |_| {}, false);
+                            let mut sink = |_: &str| {};
+                            let run = follow_to_end_with(&client, &job, &redactor, &mut sink, false);
                             match timeout {
                                 Some(limit) => tokio::time::timeout(limit, run)
                                     .await
