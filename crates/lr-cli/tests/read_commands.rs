@@ -1706,3 +1706,33 @@ fn an_unreachable_broker_has_an_unknown_queue_and_remembered_orders_are_last_kno
     let none = unknown_queue_lines("local", None, &[]);
     assert_eq!(none.len(), 1, "{none:?}");
 }
+
+#[test]
+fn explain_of_a_waiting_order_names_the_runners_of_the_other_brokers() {
+    use lr_cli::commands::read_cmd::other_broker_lines;
+    use lr_cli::dashboard::FitRow;
+    use lr_proto::{RunnerFit, RunnerLiveness};
+    let row = |broker: &str, runner: &str, fits: bool, reasons: &[&str]| FitRow {
+        broker: broker.into(),
+        fit: RunnerFit {
+            runner: runner.into(),
+            fits,
+            reasons: reasons.iter().map(|r| r.to_string()).collect(),
+            state: RunnerLiveness::Online,
+        },
+    };
+    let rows = vec![
+        row("local", "a", false, &["busy"]),
+        row("vps", "b", true, &[]),
+        row("lan", "c", false, &["zone remote is not declared by the profile", "no tag x"]),
+    ];
+    let lines = other_broker_lines("local", &rows);
+    assert_eq!(
+        lines,
+        vec![
+            "broker vps, runner b: fits".to_string(),
+            "broker lan, runner c: does not fit: zone remote is not declared by the profile; no tag x".to_string(),
+        ]
+    );
+    assert!(other_broker_lines("vps", &rows[1..2]).is_empty());
+}
