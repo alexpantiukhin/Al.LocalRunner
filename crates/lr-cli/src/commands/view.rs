@@ -704,6 +704,17 @@ pub struct StatusArgs {
     pub recent: Option<Recent>,
 }
 
+/// The orders the hub itself refused at intake, which no broker has a record of.
+pub async fn refused_at_intake(
+    client: &IpcClient,
+    filter: lr_proto::HistoryFilter,
+) -> Vec<lr_proto::JobSummary> {
+    match read(client, "hub", ReadRequest::History(filter)).await {
+        Ok(ReadReply::History { jobs, .. }) => jobs,
+        _ => Vec::new(),
+    }
+}
+
 /// `status`.
 pub async fn status(layout: &Layout, args: StatusArgs, json_out: bool) -> Result<i32, String> {
     let StatusArgs {
@@ -746,6 +757,37 @@ pub async fn status(layout: &Layout, args: StatusArgs, json_out: bool) -> Result
             }
             Ok(other) => problems.push(format!("broker {}: {other:?}", b.name)),
             Err(e) => problems.push(e),
+        }
+    }
+    if recent.is_some() && broker.as_deref().is_none_or(|b| b == "hub") {
+        let refused = refused_at_intake(
+            &client,
+            lr_proto::HistoryFilter {
+                label: filter.label.clone(),
+                project: filter.project.clone(),
+                since: filter.recent.as_ref().and_then(|r| r.since),
+                limit: filter.recent.as_ref().and_then(|r| r.count),
+                ..Default::default()
+            },
+        )
+        .await;
+        if !refused.is_empty() {
+            views.push((
+                "hub".to_string(),
+                StatusView {
+                    running: Vec::new(),
+                    queue: Vec::new(),
+                    recent: refused,
+                    pool: lr_proto::PoolLoad {
+                        used_mem_mb: 0,
+                        total_mem_mb: 0,
+                        used_cpu: 0,
+                        total_cpu: 0,
+                    },
+                    next: None,
+                    queue_total: None,
+                },
+            ));
         }
     }
     let remembered = match down.is_empty() {

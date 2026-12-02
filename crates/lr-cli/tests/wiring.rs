@@ -103,6 +103,7 @@ cpu = 1
         zones: None,
         detach: false,
         wait: true,
+        intake_wait_s: None,
     });
     let job = match client
         .call::<_, CliReply>(&submit)

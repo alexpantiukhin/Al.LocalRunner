@@ -78,6 +78,7 @@ fn request(wait: bool) -> SubmitRequest {
         zones: None,
         detach: false,
         wait,
+        intake_wait_s: None,
     }
 }
 
@@ -137,4 +138,63 @@ async fn run_waits_on_the_same_channel_and_never_says_done() {
     let frames = seen.lock().unwrap().clone();
     assert_eq!(frames.len(), 1, "{frames:?}");
     assert!(matches!(&frames[0], CliRequest::Submit(s) if s.wait));
+}
+
+#[test]
+fn a_submit_that_does_not_wait_holds_its_answer_for_the_brokers_verdict() {
+    use lr_cli::commands::jobs::intake_wait;
+    assert_eq!(intake_wait(false, false), Some(5));
+    assert_eq!(intake_wait(false, true), None, "--no-intake-check");
+    assert_eq!(intake_wait(true, false), None, "a waiting submit sees it in the stream");
+}
+
+#[test]
+fn no_intake_check_is_a_flag_of_submit() {
+    use clap::Parser;
+    use lr_cli::commands::{Cli, Command};
+    let parsed = Cli::try_parse_from(["localrunner", "submit", "unit", "--as", "x", "--no-intake-check"])
+        .unwrap();
+    match parsed.command {
+        Command::Submit { order, .. } => assert!(order.no_intake_check),
+        other => panic!("{other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn a_refusal_answers_the_submit_and_prints_no_job_id() {
+    let peer = Peer {
+        endpoint: Endpoint::Ipc {
+            os_user: "alex".into(),
+        },
+        key: None,
+        access: PeerAccess::Local,
+    };
+    let clock = Arc::new(ManualClock::new(Timestamp(0)));
+    let (cli, hub) = channel_pair(clock, peer.clone(), peer);
+    let task = tokio::spawn(async move {
+        let _hello = hub.recv().await.expect("hello");
+        let ready = IpcOpenReply::Ready {
+            version: PROTOCOL_VERSION,
+        };
+        hub.send(Frame::json(&ready).unwrap()).await.unwrap();
+        let _submit = hub.recv().await.expect("submit");
+        let refused = CliReply::Rejected {
+            code: lr_proto::ReasonCode::Rejected(lr_proto::RejectReason::NoMatchingRunner),
+            detail: "needs a timeout of 99999 s, the runner ceiling is 3600 s".into(),
+        };
+        hub.send(Frame::json(&refused).unwrap()).await.unwrap();
+    });
+    let client = IpcClient::open(Box::new(cli), IpcChannel::Cli).await.unwrap();
+    let mut printed = String::new();
+    let code = submit_on(
+        client,
+        request(false),
+        false,
+        &Arc::new(Redactor::new(&[])),
+        &mut |t| printed.push_str(t),
+    )
+    .await;
+    task.await.unwrap();
+    assert_eq!(code, Ok(1));
+    assert_eq!(printed, "", "a refused order is not queued");
 }

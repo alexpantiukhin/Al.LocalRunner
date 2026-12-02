@@ -117,6 +117,10 @@ pub struct OrderArgs {
     /// the sending process exits.
     #[arg(long)]
     pub detach: bool,
+    /// Print the job id at once instead of waiting up to 5 s for the broker to take the order or
+    /// refuse it: a refusal is then found by `wait` or `history show`, not by `submit`.
+    #[arg(long)]
+    pub no_intake_check: bool,
 }
 
 /// `--source` of `status`.

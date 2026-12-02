@@ -7,6 +7,13 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use tokio::sync::{mpsc, Notify};
 
+/// The `Submitted` answer the hub holds back until the broker has taken the order or refused it.
+pub(crate) struct Intake {
+    pub(crate) reply: mpsc::Sender<CliReply>,
+    pub(crate) warnings: Vec<String>,
+    pub(crate) until: Timestamp,
+}
+
 /// A CLI connection following a job; `hangup` closes the connection.
 pub(crate) type Watcher = (ConnId, mpsc::Sender<CliReply>, Arc<Notify>);
 
@@ -48,6 +55,8 @@ pub(crate) struct Track {
     pub(crate) last_output: String,
     /// The seq gap the broker repeats for this order: what was expected, what came, how often.
     pub(crate) gap: Option<(u64, u64, u32)>,
+    /// The answer of a `submit` that asked to hear the broker's verdict; `None` once sent.
+    pub(crate) intake: Option<Intake>,
 }
 
 impl Track {
@@ -104,6 +113,7 @@ impl Track {
             moved_until: None,
             last_output: String::new(),
             gap: None,
+            intake: None,
         }
     }
 

@@ -292,6 +292,8 @@ impl Engine {
 
     async fn finish(&mut self, job: &JobId, line: String, reply: CliReply, state: JobState) {
         self.log_copy(job, &line).await;
+        let refusal = matches!(reply, CliReply::Rejected { .. }).then(|| reply.clone());
+        self.release_intake(job, refusal);
         self.notify(job, &reply);
         if let Err(e) = self.s.store.finish(job).await {
             self.store_failed("storage failed: finished job stays in hub.db", job, &e);

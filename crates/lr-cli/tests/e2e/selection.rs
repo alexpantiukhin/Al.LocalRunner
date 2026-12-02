@@ -113,6 +113,7 @@ async fn refused_at_once(layout: &Layout, repo: &Path, profile: &str) -> (Reason
         zones: None,
         detach: false,
         wait: true,
+        intake_wait_s: None,
     });
     let reply = client.call::<_, CliReply>(&req).await.expect("submit");
     client.close().await;

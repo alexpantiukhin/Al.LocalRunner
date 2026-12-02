@@ -166,15 +166,24 @@ impl Engine {
         if req.wait {
             track.watchers.push((conn, reply.clone(), hangup.clone()));
         }
+        let held = req.intake_wait_s.filter(|s| *s > 0 && !req.wait);
+        if let Some(seconds) = held {
+            track.intake = Some(crate::track::Intake {
+                reply: reply.clone(),
+                warnings: warnings.clone(),
+                until: now.plus_secs(u64::from(seconds)),
+            });
+        }
         self.tracks.insert(job.clone(), track);
         self.log_copy(&job, &header).await;
         self.submitted.entry(conn).or_default().insert(job.clone());
-        if reply
-            .try_send(CliReply::Submitted {
-                job: job.clone(),
-                warnings,
-            })
-            .is_err()
+        if held.is_none()
+            && reply
+                .try_send(CliReply::Submitted {
+                    job: job.clone(),
+                    warnings,
+                })
+                .is_err()
         {
             self.s
                 .diag(Level::Warn, "CLI reply dropped: client not reading", &[]);
@@ -342,7 +351,36 @@ impl Engine {
         }
     }
 
-    fn rejected_here(&self, os_user: &str, request: &ReadRequest) -> Option<CliReply> {
+    fn refused_at_intake(&self, os_user: &str, filter: &lr_proto::HistoryFilter) -> CliReply {
+        let limit = usize::try_from(filter.effective_limit()).unwrap_or(usize::MAX);
+        let jobs: Vec<lr_proto::JobSummary> = self
+            .recent
+            .iter()
+            .rev()
+            .filter(|(_, f)| f.os_user == os_user && matches!(f.reply, CliReply::Rejected { .. }))
+            .map(|(_, f)| &f.summary)
+            .filter(|s| filter.label.as_ref().is_none_or(|l| s.label.as_ref() == Some(l)))
+            .filter(|s| filter.project.as_ref().is_none_or(|p| s.project.as_ref() == Some(p)))
+            .filter(|s| filter.profile.as_ref().is_none_or(|p| s.profile.as_ref() == Some(p)))
+            .filter(|s| filter.since.is_none_or(|t| s.queued_at >= t))
+            .take(limit)
+            .cloned()
+            .collect();
+        CliReply::Read {
+            broker: "hub".to_string(),
+            reply: lr_proto::ReadReply::History {
+                jobs,
+                next: None,
+                total: None,
+            },
+        }
+    }
+
+    fn rejected_here(&self, os_user: &str, r: &CliRead) -> Option<CliReply> {
+        let request = &r.request;
+        if let (Some("hub"), ReadRequest::History(filter)) = (r.broker.as_deref(), request) {
+            return Some(self.refused_at_intake(os_user, filter));
+        }
         let (ReadRequest::Explain { job, .. } | ReadRequest::HistoryShow { job, .. }) = request
         else {
             return None;
@@ -387,7 +425,7 @@ impl Engine {
         r: CliRead,
         reply: &mpsc::Sender<CliReply>,
     ) -> Option<CliReply> {
-        if let Some(answer) = self.rejected_here(os_user, &r.request) {
+        if let Some(answer) = self.rejected_here(os_user, &r) {
             return Some(answer);
         }
         if matches!(
