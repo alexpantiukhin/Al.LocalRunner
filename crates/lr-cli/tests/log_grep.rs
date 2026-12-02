@@ -1,4 +1,5 @@
-use lr_cli::commands::log_cmd::grep_lines;
+use lr_cli::commands::log_cmd::{grep_lines, no_log_error};
+use lr_core::JobId;
 
 const LOG: &str = "a\nb\nERROR one\nc\nd\ne\nf\nERROR two\ng\n";
 
@@ -37,4 +38,16 @@ fn log_takes_full_and_grep_but_not_both_with_tail_or_follow() {
     assert!(parse(&["--full", "--tail", "5"]).is_err());
     assert!(parse(&["--grep", "x", "-f"]).is_err());
     assert!(parse(&["--around", "2"]).is_err());
+}
+
+#[test]
+fn a_recorded_order_without_a_log_is_not_reported_as_missing() {
+    let job = JobId("j7".into());
+    let said = no_log_error(
+        &job,
+        "job j7\nbroker local\nwaits rejected: no matching runner (rejected_no_matching_runner)",
+    );
+    assert!(said.starts_with("job j7 has no log"), "{said}");
+    assert!(said.contains("rejected: no matching runner"), "{said}");
+    assert!(!said.contains("not found"), "{said}");
 }
