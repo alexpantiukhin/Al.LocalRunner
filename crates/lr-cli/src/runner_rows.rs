@@ -278,6 +278,16 @@ pub fn runner_rows(r: &RunnerInfo, jobs: &[RunnerJob]) -> Vec<CardRow> {
         CardTone::Plain,
     );
     add("commands", listed(&c.commands), CardTone::Plain);
+    let names_reported = c.version.as_deref().is_some_and(lr_proto::reports_names);
+    add(
+        "names of secrets and variables",
+        if names_reported {
+            String::new()
+        } else {
+            "not reported by this runner: upgrade it".to_string()
+        },
+        CardTone::Warn,
+    );
     add(
         "secrets",
         c.secrets
