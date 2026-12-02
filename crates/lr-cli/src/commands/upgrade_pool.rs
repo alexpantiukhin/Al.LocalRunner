@@ -246,9 +246,15 @@ pub fn report_lines(
     let others: Vec<PoolRunner> = pool
         .iter()
         .filter(|r| !restarted.iter().any(|(n, _)| is_own(r, n)))
+        .filter(|r| r.version.as_deref() != Some(new.text.as_str()))
         .cloned()
         .collect();
-    out.extend(unreported_names_lines(&others));
+    let unreported = if lr_proto::reports_names(&new.text) {
+        unreported_names_lines(&others)
+    } else {
+        Vec::new()
+    };
+    out.extend(unreported);
     lost.append(&mut out);
     lost
 }
