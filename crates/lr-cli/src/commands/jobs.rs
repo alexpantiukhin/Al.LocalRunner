@@ -3,6 +3,7 @@
 
 use super::confirm::{proceed, Console, Stdio};
 use super::log_cmd::{cli_redactor, LogPrinter};
+use super::wait_events::Place;
 use super::OrderArgs;
 use crate::facts::{collect_github, collect_session};
 use crate::ipc_client::IpcClient;
@@ -72,7 +73,22 @@ pub enum Ended {
     },
     /// The hub refused the order.
     Rejected,
+    /// The connection to the hub was lost and did not come back: the order may still be alive.
+    Lost {
+        /// What the connection reported.
+        why: String,
+    },
+    /// `--timeout` ran out: the order is not over and keeps running.
+    TimedOut,
 }
+
+/// The exit code of a wait that ended because the connection to the hub was lost.
+pub const EXIT_LOST: i32 = 3;
+/// The exit code of a wait that ended because `--timeout` ran out.
+pub const EXIT_TIMED_OUT: i32 = 4;
+
+/// How long `wait` tries to get the hub back before it gives up with [`EXIT_LOST`].
+pub const RECONNECT_WITHIN: std::time::Duration = std::time::Duration::from_secs(60);
 
 impl Ended {
     /// The exit code for the process.
@@ -84,6 +100,35 @@ impl Ended {
                 ..
             } => exit_code(*state, *code),
             Ended::Rejected => 1,
+            Ended::Lost { .. } => EXIT_LOST,
+            Ended::TimedOut => EXIT_TIMED_OUT,
+        }
+    }
+
+    /// Whether the order is over (the wait stopped for no other reason).
+    pub fn finished(&self) -> bool {
+        matches!(self, Ended::Exit { .. } | Ended::Rejected)
+    }
+
+    /// Why a wait that did not see the end stopped: `connection_lost` or `timeout`.
+    pub fn stopped_because(&self) -> Option<&'static str> {
+        match self {
+            Ended::Lost { .. } => Some("connection_lost"),
+            Ended::TimedOut => Some("timeout"),
+            _ => None,
+        }
+    }
+
+    /// The sentence on standard error for a wait that stopped before the order ended.
+    pub fn stop_notice(&self, job: &JobId) -> Option<String> {
+        match self {
+            Ended::Lost { why } => Some(format!(
+                "job {job}: the connection to the hub is lost ({why}); the order may still be running: run `localrunner wait {job}` again"
+            )),
+            Ended::TimedOut => Some(format!(
+                "job {job}: the wait stopped at --timeout; the order is not over and keeps running: run `localrunner wait {job}` again"
+            )),
+            _ => None,
         }
     }
 }
@@ -139,7 +184,11 @@ async fn follow_to_end_with(
                 out(&rest);
             }
         }
-        match reply? {
+        let reply = match reply {
+            Ok(r) => r,
+            Err(why) => return Ok(Ended::Lost { why }),
+        };
+        match reply {
             CliReply::Output { job: j, text } if &j == job => {
                 let done = printer.push(&text);
                 if !done.is_empty() {
@@ -174,34 +223,31 @@ async fn follow_to_end_with(
 /// The `wait --json` line: the job, its final state, exit code and reason (`null` when the
 /// hub refused the order).
 pub fn ended_json(job: &JobId, ended: &Ended) -> serde_json::Value {
-    match ended {
+    ended_json_at(job, ended, &Place::default())
+}
+
+/// [`ended_json`] with where the order ran: `finished` tells the end of the order from a wait
+/// that stopped (`stopped_because`: `connection_lost` or `timeout`), `runner` and `moved` say
+/// where it ran.
+pub fn ended_json_at(job: &JobId, ended: &Ended, place: &Place) -> serde_json::Value {
+    let (state, exit_code, reason) = match ended {
         Ended::Exit {
             state,
             exit_code,
             reason,
-        } => serde_json::json!({
-            "job": job,
-            "state": state,
-            "exit_code": exit_code,
-            "reason": reason,
-        }),
-        Ended::Rejected => serde_json::json!({
-            "job": job,
-            "state": null,
-            "exit_code": null,
-            "reason": null,
-        }),
-    }
-}
-
-async fn follow_to_stdout(layout: &Layout, client: &IpcClient, job: &JobId) -> Result<i32, String> {
-    let mut stdout = std::io::stdout();
-    let redactor = cli_redactor(layout);
-    follow(client, job, &redactor, &mut |text| {
-        let _ = stdout.write_all(text.as_bytes());
-        let _ = stdout.flush();
+        } => (serde_json::json!(state), serde_json::json!(exit_code), serde_json::json!(reason)),
+        _ => (serde_json::Value::Null, serde_json::Value::Null, serde_json::Value::Null),
+    };
+    serde_json::json!({
+        "job": job,
+        "state": state,
+        "exit_code": exit_code,
+        "reason": reason,
+        "finished": ended.finished(),
+        "stopped_because": ended.stopped_because(),
+        "runner": place.runner,
+        "moved": place.moved,
     })
-    .await
 }
 
 /// How many last lines of the log `wait` prints without `--full`.
@@ -383,33 +429,91 @@ pub async fn submit_on(
     follow(&client, &job, redactor, out).await
 }
 
-/// `wait <job> [--json] [--full]`: the status line, the last [`WAIT_TAIL_LINES`] lines of the
-/// log and, when lines were left out, a hint on reading all of it; `full` streams the whole
-/// log instead. With `--json` the output goes to stderr and stdout gets one line,
-/// [`ended_json`].
-pub async fn wait(layout: &Layout, job: &str, json: bool, full: bool) -> Result<i32, String> {
+/// Follows `job` on `client` until it ends; when the connection drops, asks the hub again for
+/// up to [`RECONNECT_WITHIN`] and resumes waiting for the same order. With `timeout` the wait
+/// stops as [`Ended::TimedOut`] when it runs out.
+async fn follow_resuming(
+    layout: &Layout,
+    client: IpcClient,
+    job: &JobId,
+    redactor: &Arc<Redactor>,
+    out: &mut dyn FnMut(&str),
+    timeout: Option<std::time::Duration>,
+) -> Result<Ended, String> {
+    let run = async {
+        let mut client = client;
+        loop {
+            let ended = follow_to_end(&client, job, redactor, out).await?;
+            let Ended::Lost { why } = &ended else {
+                return Ok(ended);
+            };
+            eprintln!("job {job}: the connection to the hub is lost ({why}); asking again");
+            let back = super::up_cmd::poll_until(
+                || async {
+                    let c = hub(layout).await.ok()?;
+                    c.send(&CliRequest::Wait { job: job.clone() }).await.ok()?;
+                    Some(c)
+                },
+                |c: &Option<IpcClient>| c.is_some(),
+                RECONNECT_WITHIN,
+            )
+            .await;
+            match back {
+                Some(c) => client = c,
+                None => return Ok(ended),
+            }
+        }
+    };
+    match timeout {
+        Some(limit) => tokio::time::timeout(limit, run)
+            .await
+            .unwrap_or(Ok(Ended::TimedOut)),
+        None => run.await,
+    }
+}
+
+/// `wait <job> [--json] [--full] [--timeout T]`: the status line, the last [`WAIT_TAIL_LINES`]
+/// lines of the log and, when lines were left out, a hint on reading all of it; `full` streams
+/// the whole log instead. With `--json` the output goes to stderr and stdout gets one line,
+/// [`ended_json_at`]. A lost hub is waited for and, when it does not return, ends the wait with
+/// [`EXIT_LOST`]; `--timeout` ends it with [`EXIT_TIMED_OUT`]; the order is not touched.
+pub async fn wait(
+    layout: &Layout,
+    job: &str,
+    json: bool,
+    full: bool,
+    timeout: Option<std::time::Duration>,
+) -> Result<i32, String> {
     let job = JobId(job.to_string());
     let client = hub(layout).await?;
     client.send(&CliRequest::Wait { job: job.clone() }).await?;
-    if full && !json {
-        return follow_to_stdout(layout, &client, &job).await;
-    }
     let redactor = cli_redactor(layout);
+    let place = Arc::new(std::sync::Mutex::new(Place::default()));
     let mut stderr = std::io::stderr();
     let mut tail = Tail::new(WAIT_TAIL_LINES);
-    let watch = super::wait_events::watch(layout, job.clone(), json);
-    let ended = if full {
+    let watch = super::wait_events::watch(layout, job.clone(), json, place.clone());
+    let ended = if full && !json {
+        let mut stdout = std::io::stdout();
+        let mut sink = |text: &str| {
+            let _ = stdout.write_all(text.as_bytes());
+            let _ = stdout.flush();
+        };
+        tokio::select! {
+            e = follow_resuming(layout, client, &job, &redactor, &mut sink, timeout) => e,
+            () = watch => unreachable!("the watch never ends"),
+        }
+    } else if full {
         let mut sink = |text: &str| {
             let _ = stderr.write_all(text.as_bytes());
         };
         tokio::select! {
-            e = follow_to_end(&client, &job, &redactor, &mut sink) => e,
+            e = follow_resuming(layout, client, &job, &redactor, &mut sink, timeout) => e,
             () = watch => unreachable!("the watch never ends"),
         }
     } else {
         let mut sink = |text: &str| tail.push(text);
         tokio::select! {
-            e = follow_to_end(&client, &job, &redactor, &mut sink) => e,
+            e = follow_resuming(layout, client, &job, &redactor, &mut sink, timeout) => e,
             () = watch => unreachable!("the watch never ends"),
         }
     };
@@ -430,8 +534,14 @@ pub async fn wait(layout: &Layout, job: &str, json: bool, full: bool) -> Result<
         }
     }
     let ended = ended?;
+    let place = place.lock().map(|p| p.clone()).unwrap_or_default();
+    if let Some(notice) = ended.stop_notice(&job) {
+        eprintln!("{notice}");
+    } else if let Some(line) = place.line(&job) {
+        eprintln!("{line}");
+    }
     if json {
-        println!("{}", ended_json(&job, &ended));
+        println!("{}", ended_json_at(&job, &ended, &place));
     }
     Ok(ended.process_code())
 }
@@ -490,6 +600,8 @@ pub fn wait_line(job: &JobId, profile: Option<&str>, ended: &Ended) -> String {
     let state = match ended {
         Ended::Exit { state, .. } => format!("{state:?}"),
         Ended::Rejected => "Rejected".to_string(),
+        Ended::Lost { .. } => "ConnectionLost".to_string(),
+        Ended::TimedOut => "TimedOut".to_string(),
     };
     format!("{job} {} {state}", profile.unwrap_or("-"))
 }
@@ -526,6 +638,7 @@ pub async fn wait_jobs(
     json: bool,
     full: bool,
     broker: Option<String>,
+    timeout: Option<std::time::Duration>,
 ) -> Result<i32, String> {
     if let Some(b) = broker.as_deref() {
         let client = hub(layout).await?;
@@ -544,7 +657,7 @@ pub async fn wait_jobs(
     };
     let targets = wait_targets(&ids, label.as_deref(), &active, &recent)?;
     if let [(job, _)] = targets.as_slice() {
-        return wait(layout, &job.0, json, full).await;
+        return wait(layout, &job.0, json, full, timeout).await;
     }
     let redactor = cli_redactor(layout);
     let local = tokio::task::LocalSet::new();
@@ -560,7 +673,13 @@ pub async fn wait_jobs(
                 set.spawn_local(async move {
                     let ended = match client.send(&CliRequest::Wait { job: job.clone() }).await {
                         Ok(()) => {
-                            follow_to_end_with(&client, &job, &redactor, &mut |_| {}, false).await
+                            let run = follow_to_end_with(&client, &job, &redactor, &mut |_| {}, false);
+                            match timeout {
+                                Some(limit) => tokio::time::timeout(limit, run)
+                                    .await
+                                    .unwrap_or(Ok(Ended::TimedOut)),
+                                None => run.await,
+                            }
                         }
                         Err(e) => Err(e),
                     };

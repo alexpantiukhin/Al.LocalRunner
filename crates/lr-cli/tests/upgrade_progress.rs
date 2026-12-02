@@ -1,4 +1,5 @@
-use lr_cli::commands::upgrade_fetch::Progress;
+use lr_cli::commands::service_cmd::jobs_line;
+use lr_cli::commands::upgrade_fetch::{compose_note, Progress};
 
 const MB: u64 = 1024 * 1024;
 
@@ -46,4 +47,19 @@ fn a_second_file_starts_counting_again() {
     let mut p = Progress::default();
     p.observe("a.zip", 20 * MB, Some(20 * MB));
     assert_eq!(p.observe("b.zip", MB, Some(30 * MB)), None);
+}
+
+#[test]
+fn compose_files_are_named_as_edited_in_place_and_without_them_nothing_is_said() {
+    assert_eq!(compose_note(&[]), "");
+    let note = compose_note(&["a/compose.yml".into(), "b.yml".into()]);
+    assert!(note.contains("a/compose.yml, b.yml") && note.contains("in place"), "{note}");
+    assert!(note.contains("downloaded and verified first"), "{note}");
+}
+
+#[test]
+fn the_update_service_line_names_the_running_jobs() {
+    assert_eq!(jobs_line(0), "no job runs now");
+    assert!(jobs_line(1).starts_with("1 job runs now"));
+    assert!(jobs_line(3).starts_with("3 jobs run now"));
 }

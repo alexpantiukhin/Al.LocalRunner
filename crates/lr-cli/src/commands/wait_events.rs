@@ -55,6 +55,39 @@ pub fn needs_reexplain(event: &QueueEvent) -> bool {
     )
 }
 
+/// Where the order ran, as far as the event stream of the hub told while `wait` followed it.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Place {
+    /// The runner it started on (with its broker when the hub names it).
+    pub runner: Option<String>,
+    /// A broker gave the order back and it started at another one.
+    pub moved: bool,
+}
+
+impl Place {
+    /// Takes in `event` when it concerns `job`.
+    pub fn observe(&mut self, event: &QueueEvent, job: &JobId) {
+        match event {
+            QueueEvent::JobStarted { job: j, runner } if j == job => {
+                self.runner = Some(runner.to_string());
+            }
+            QueueEvent::JobFinished {
+                job: j,
+                reason: Some(ReasonCode::Moved),
+                ..
+            } if j == job => self.moved = true,
+            _ => {}
+        }
+    }
+
+    /// The line printed after the result: where the order ran; `None` when that is not known.
+    pub fn line(&self, job: &JobId) -> Option<String> {
+        let runner = self.runner.as_deref()?;
+        let moved = if self.moved { ", moved from the broker that took it first" } else { "" };
+        Some(format!("job {job}: ran on runner {runner}{moved}"))
+    }
+}
+
 /// One JSON object for `text`.
 pub fn line_json(job: &JobId, text: &str) -> String {
     serde_json::json!({ "job": job, "event": text }).to_string()
@@ -73,7 +106,12 @@ fn print(job: &JobId, text: &str, json: bool) {
 /// reason it waits now (asked again when the queue changes, printed only when it differs), then
 /// the lines of [`event_line`]. A hub or an event stream that does not answer ends the printing
 /// quietly: `wait` itself goes on.
-pub async fn watch(layout: &Layout, job: JobId, json: bool) {
+pub async fn watch(
+    layout: &Layout,
+    job: JobId,
+    json: bool,
+    place: std::sync::Arc<std::sync::Mutex<Place>>,
+) {
     let Ok(client) = hub(layout).await else {
         return std::future::pending().await;
     };
@@ -92,6 +130,9 @@ pub async fn watch(layout: &Layout, job: JobId, json: bool) {
     }
     while let Ok(reply) = client.recv::<CliReply>().await {
         let CliReply::Event(e) = reply else { continue };
+        if let Ok(mut p) = place.lock() {
+            p.observe(&e.event, &job);
+        }
         if let Some(line) = event_line(&e.event, &job) {
             ask(&mut last, line);
         } else if needs_reexplain(&e.event) && last.starts_with("waits") {

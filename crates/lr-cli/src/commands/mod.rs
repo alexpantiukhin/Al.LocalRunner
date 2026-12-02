@@ -175,6 +175,11 @@ pub enum Command {
         /// A moved order is still followed to the broker that holds it.
         #[arg(long)]
         broker: Option<String>,
+        /// Stop waiting after this long (`90s`, `15m`, `2h`): exit code 4 and `finished: false`
+        /// in the JSON; the order is not touched. A lost connection to the hub ends the wait with
+        /// exit code 3 after a minute of asking again.
+        #[arg(long, value_parser = crate::commands::upgrade_cmd::parse_duration)]
+        timeout: Option<std::time::Duration>,
     },
     /// Own jobs (label `--as` and OS user).
     Jobs {
@@ -726,7 +731,8 @@ pub async fn run(cli: Cli) -> i32 {
             json,
             full,
             broker,
-        } => jobs::wait_jobs(&layout, jobs, label, json, full, broker).await,
+            timeout,
+        } => jobs::wait_jobs(&layout, jobs, label, json, full, broker, timeout).await,
         Command::Jobs {
             label,
             active,
