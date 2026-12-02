@@ -453,6 +453,10 @@ pub struct WaitDetail {
     /// jobs ahead, in seconds: the wait is no longer than this, and with several runners or
     /// jobs that run in parallel it is shorter.
     pub bound_s: u64,
+    /// How long the wait typically is, in seconds, by the finished runs of the profiles ahead;
+    /// filled by the reader, never by the broker.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub typical_s: Option<u64>,
 }
 
 fn span(s: u64) -> String {

@@ -226,7 +226,37 @@ pub fn wait_tail(q: &QueueItem) -> String {
         (Some("runner_busy"), b) if !b.is_empty() => format!(" with {b}"),
         _ => String::new(),
     };
-    format!("{holders}; {}", d.bound())
+    let typical = d
+        .typical_s
+        .map(|s| format!("; {} (by finished runs of the same profiles)", super::wait_estimate::typical_text(s)))
+        .unwrap_or_default();
+    format!("{holders}{typical}; {}", d.bound())
+}
+
+/// Fills `typical_s` of the wait details of the queued orders of `views` from the passed runs of
+/// each broker's history; an order whose blockers have no run to go by keeps none.
+pub async fn add_typical_waits(client: &IpcClient, views: &mut [(String, StatusView)]) {
+    for (broker, v) in views.iter_mut() {
+        if v.queue.iter().all(|q| q.detail.is_none()) {
+            continue;
+        }
+        let filter = lr_proto::HistoryFilter {
+            state: Some(lr_core::JobState::Passed),
+            limit: Some(200),
+            ..Default::default()
+        };
+        let Ok(ReadReply::History { jobs, .. }) =
+            read(client, broker, ReadRequest::History(filter)).await
+        else {
+            continue;
+        };
+        let m = super::wait_estimate::medians(&jobs);
+        for q in &mut v.queue {
+            if let Some(d) = &mut q.detail {
+                d.typical_s = super::wait_estimate::typical_wait_s(d, &m);
+            }
+        }
+    }
 }
 
 /// The `recent` block of `status --recent` without colors; see [`recent_lines_for`].
@@ -790,6 +820,7 @@ pub async fn status(layout: &Layout, args: StatusArgs, json_out: bool) -> Result
             ));
         }
     }
+    add_typical_waits(&client, &mut views).await;
     let remembered = match down.is_empty() {
         true => Vec::new(),
         false => crate::dashboard_model::hub_orders(&client).await,
