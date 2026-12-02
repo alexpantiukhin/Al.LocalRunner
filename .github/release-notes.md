@@ -1,7 +1,11 @@
-**Changed:** the Stats tab of the dashboard shows the load of brokers, runners and clients instead of statistics per profile. Group by broker (a row expands into its runners), runner or client; metric busy time, runs or resource fill (memory and CPU, brokers only); period 1 hour, 24 hours, 7 days or custom; filters broker, runner and client. Blocks: load by group, hub wait, jobs and resources, why the skew (which orders fit only one runner), lost runs and the orders a broker refused at intake. The tab is computed on demand from the stored jobs and asks only when it opens, on Refresh and when a control changes; a broker too old to answer is named in a note. The CLI `stats` is unchanged.
+**Added:** `localrunner wait` reconnects after a lost connection, exits 3 when the connection is lost for good and 4 on `--timeout`; its JSON and `status --json` carry `finished`, `stopped_because`, `runner` and `moved`. `log --full`, `--grep` and `--around`; `history --wide`; `profile show`; `upgrade --plugins`; `dashboard --open`.
 
-**Added:** the broker answers a new read for these statistics (`GET /api/load` on the dashboard); percentiles of several brokers are merged from histograms.
+**Added:** the profile field `requires_env`: a runner must declare the job variables an order needs (runners older than 0.18 report no names and count as fitting). `profile check` prints a totals line, problems and `--verbose`; a field of a newer release gets a hint; `client list` shows the label and the secrets of each key.
 
-**Fixed:** the common filter bar is hidden on the Stats tab, where it filtered nothing.
+**Changed:** `upgrade` detects how the node was launched (system unit, user unit, Windows service, by hand), restarts services through the unit, shows download progress, brings the dashboard back and says what `--compose` edits. A moved order is its own state in `history`; an order a broker recorded without a log says why instead of "not found".
 
-**Changed:** the plugin is at 0.20.0.
+**Fixed:** a cancel of an order the runner never received frees it; `rejected_runner_offline` reads as a rejection after an hour; `explain` names the runners of other brokers; the debug build of `localrunner` overflowed its stack at startup on Windows; `install.sh` names the package of a missing tool; `lr-abstractions` builds alone.
+
+**Known limits:** `history` and `status --recent` do not list orders refused at intake (`history show <id>`, `explain` and `log` do answer for them).
+
+**Changed:** the plugin is at 0.21.0.
