@@ -338,6 +338,7 @@ pub async fn run(layout: &Layout, action: ProfileAction) -> Result<i32, String> 
             cpu,
             json,
             verbose,
+            strict,
         } => {
             let shape = Shape {
                 platform,
@@ -357,6 +358,7 @@ pub async fn run(layout: &Layout, action: ProfileAction) -> Result<i32, String> 
                 &shape,
                 json,
                 verbose,
+                strict,
             )
             .await
         }
@@ -379,7 +381,7 @@ async fn runners_of_hub(
 }
 
 /// `profile check [profile] [--label L] [--file path] [--platform P] [--arg n=v] [--zones Z]
-/// [--timeout S] [--mem SIZE] [--cpu N] [--json]`: the summary, the warnings, the verdict of every runner of the hub and the secrets
+/// [--timeout S] [--mem SIZE] [--cpu N] [--json] [--strict]`: the summary, the warnings, the verdict of every runner of the hub and the secrets
 /// report.
 pub async fn check(
     layout: &Layout,
@@ -389,6 +391,7 @@ pub async fn check(
     shape: &Shape,
     json: bool,
     verbose: bool,
+    strict: bool,
 ) -> Result<i32, String> {
     let default = Path::new(".localrunner").join("profiles.toml");
     let path = file.unwrap_or(&default);
@@ -465,7 +468,7 @@ pub async fn check(
         problems.push(finding("", "run", "warning", w.clone()));
     }
     let counted = totals(profiles.len() + broken.len(), &problems);
-    let ok = counted.errors == 0;
+    let ok = counted.passes(strict);
     let variant_lines: Vec<String> = variant_lines.into_iter().chain(run_lines).collect();
     if json {
         let doc = serde_json::json!({
