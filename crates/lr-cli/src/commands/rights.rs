@@ -4,7 +4,7 @@
 //! to the terminal the user typed in. Nothing is elevated without an interactive terminal,
 //! without a yes at the question, or with `--no-elevate`.
 
-use super::confirm::{confirm, Console, Stdio};
+use super::confirm::{Console, Stdio};
 use crate::config_edit::{elevated_command_line_as, rerun_elevated_as, Elevator, OsElevator};
 use crate::os_service::{service_account, service_binary, Os};
 use crate::paths::Layout;

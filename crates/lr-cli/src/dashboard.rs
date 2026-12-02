@@ -439,10 +439,10 @@ async fn serve(layout: &Layout, background: bool, open: bool) -> Result<i32, Str
     if background {
         issuer.revoke_all();
     } else {
-        println!("{}", link_text(&running.url(), hyperlinks_supported()));
+        println!("{}", link_text(running.url(), hyperlinks_supported()));
         eprintln!("dashboard on loopback; Ctrl+C or down stops it");
         if open {
-            if let Err(e) = open_in_browser(&running.url()) {
+            if let Err(e) = open_in_browser(running.url()) {
                 eprintln!("{e}");
             }
         }
