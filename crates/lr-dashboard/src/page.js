@@ -519,6 +519,7 @@
   function render() {
     document.querySelectorAll(".tabs button[data-tab]").forEach(function (b) { b.setAttribute("aria-selected", String(b.dataset.tab === S.tab)); });
     document.querySelectorAll(".tab").forEach(function (t) { t.hidden = t.id !== "tab-" + S.tab; });
+    $("filters").hidden = S.tab === "stats";
     var shownSort = S.sort.col || S.tab !== "history" ? S.sort : { col: "finished", dir: -1 };
     document.querySelectorAll("th[data-sort]").forEach(function (th) {
       th.classList.toggle("asc", th.dataset.sort === shownSort.col && shownSort.dir > 0);

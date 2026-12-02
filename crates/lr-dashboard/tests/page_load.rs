@@ -143,6 +143,23 @@ fn refresh_asks_again_and_changing_a_control_asks_again() {
 }
 
 #[test]
+fn the_common_filter_bar_is_hidden_on_the_stats_tab_only() {
+    let out = run(
+        r##"
+  out.queue = $("filters").hidden;
+  press("g"); press("s"); await tick();
+  out.stats = $("filters").hidden;
+  press("g"); press("q"); await tick();
+  out.back = $("filters").hidden;
+"##,
+        "the_common_filter_bar_is_hidden_on_the_stats_tab_only",
+    );
+    assert_eq!(out["queue"], false, "{out}");
+    assert_eq!(out["stats"], true, "{out}");
+    assert_eq!(out["back"], false, "{out}");
+}
+
+#[test]
 fn the_ask_carries_period_and_filters() {
     let out = run(
         r##"
