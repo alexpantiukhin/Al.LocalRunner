@@ -46,4 +46,15 @@ async fn an_order_that_waits_an_hour_for_offline_runners_is_given_back_with_its_
     let back = returned(&mut hub).await;
     assert_eq!(back.job.0, "j1");
     assert_eq!(back.code, ReasonCode::Rejected(RejectReason::RunnerOffline));
+    let ReadReply::Explain { text, .. } = hub
+        .read(ReadRequest::Explain {
+            job: back.job.clone(),
+            client: None,
+        })
+        .await
+    else {
+        panic!("explain")
+    };
+    assert!(text.contains("rejected after waiting an hour"), "{text}");
+    assert!(!text.contains("at intake"), "{text}");
 }
