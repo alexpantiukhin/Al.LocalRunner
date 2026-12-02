@@ -113,6 +113,24 @@ fn describe(r: &PoolRunner) -> String {
     }
 }
 
+/// The line about the online runners of `pool` that report no names of secrets and variables
+/// (a version before 0.18.0, or none): orders that need them are not matched against those
+/// runners. Empty when every online runner reports them.
+pub fn unreported_names_lines(pool: &[PoolRunner]) -> Vec<String> {
+    let silent: Vec<&str> = pool
+        .iter()
+        .filter(|r| r.online && !r.version.as_deref().is_some_and(lr_proto::reports_names))
+        .map(|r| r.name.as_str())
+        .collect();
+    if silent.is_empty() {
+        return Vec::new();
+    }
+    vec![format!(
+        "runners that do not report the names of secrets and variables, so an order that needs them is not checked against them (upgrade them): {}",
+        silent.join(", ")
+    )]
+}
+
 /// The plan's lines about the other runners: who they are and that this command leaves them
 /// alone. `new` is the version being installed.
 pub fn plan_lines(pool: &[PoolRunner], new: &str) -> Vec<String> {
@@ -123,6 +141,7 @@ pub fn plan_lines(pool: &[PoolRunner], new: &str) -> Vec<String> {
         "other runners of the pool (not touched; each machine runs its own `localrunner upgrade` to {new}):"
     )];
     out.extend(pool.iter().map(describe));
+    out.extend(unreported_names_lines(pool));
     out
 }
 
@@ -224,6 +243,12 @@ pub fn report_lines(
                 .into(),
         );
     }
+    let others: Vec<PoolRunner> = pool
+        .iter()
+        .filter(|r| !restarted.iter().any(|(n, _)| is_own(r, n)))
+        .cloned()
+        .collect();
+    out.extend(unreported_names_lines(&others));
     lost.append(&mut out);
     lost
 }

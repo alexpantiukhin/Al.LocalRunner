@@ -139,6 +139,7 @@ impl Requirements {
         let mut cpu = 0;
         let mut tags: BTreeSet<String> = p.tags.iter().cloned().collect();
         let mut secrets: BTreeSet<String> = p.secrets.iter().cloned().collect();
+        let mut env: BTreeSet<String> = p.requires_env.iter().cloned().collect();
         let allowed = |z: &Zone| zones.as_ref().is_none_or(|list| list.contains(z));
         for step in zone_steps
             .iter()
@@ -149,6 +150,7 @@ impl Requirements {
             cpu = cpu.max(step.cpu.or(p.cpu).unwrap_or(0));
             tags.extend(step.tags.iter().flatten().cloned());
             secrets.extend(step.secrets.iter().cloned());
+            env.extend(step.requires_env.iter().cloned());
         }
         let mut programs: Vec<Program> = Vec::new();
         for program in &p.programs {
@@ -184,7 +186,7 @@ impl Requirements {
             exclusive: p.exclusive.iter().cloned().collect(),
             services: p.services.clone(),
             secrets,
-            env: p.requires_env.iter().cloned().collect(),
+            env,
             cache: p.cache.clone(),
             zones,
             commands: BTreeSet::new(),

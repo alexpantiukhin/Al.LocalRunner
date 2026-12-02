@@ -183,6 +183,7 @@ pub fn step(name: &str, command: &str, timeout_s: u64) -> StepSpec {
         tags: None,
         secrets: Vec::new(),
         continue_on_failure: false,
+        requires_env: Vec::new(),
     }
 }
 

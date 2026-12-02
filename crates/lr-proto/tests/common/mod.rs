@@ -68,6 +68,7 @@ pub fn steps() -> Vec<StepSpec> {
         tags: Some(vec!["extra".into()]),
         secrets: vec!["registry_auth".into()],
         continue_on_failure: true,
+        requires_env: Vec::new(),
     }]
 }
 

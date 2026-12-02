@@ -59,6 +59,8 @@ struct RawStep {
     secrets: Vec<String>,
     #[serde(default)]
     continue_on_failure: bool,
+    #[serde(default)]
+    requires_env: Vec<String>,
 }
 
 #[derive(Deserialize)]
@@ -763,6 +765,7 @@ fn build_steps(
                 tags: s.tags,
                 secrets: s.secrets,
                 continue_on_failure: s.continue_on_failure,
+                requires_env: s.requires_env,
             })
         })
         .collect()

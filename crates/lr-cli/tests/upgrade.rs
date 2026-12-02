@@ -1257,3 +1257,22 @@ async fn every_page_of_the_queue_is_read_and_listed() {
         "a token that comes back unchanged ends the reading"
     );
 }
+
+#[test]
+fn plan_lines_name_the_runners_that_do_not_report_secret_and_variable_names() {
+    let pool = [
+        peer("old", "ci-1", Some("0.17.2"), true),
+        peer("unknown", "ci-2", None, true),
+        peer("new", "ci-3", Some("0.21.0"), true),
+        peer("gone", "ci-4", Some("0.10.0"), false),
+    ];
+    let planned = plan_lines(&pool, "0.22.0").join("\n");
+    let line = planned
+        .lines()
+        .find(|l| l.contains("do not report the names of secrets and variables"))
+        .unwrap_or_else(|| panic!("{planned}"));
+    assert!(line.contains("old") && line.contains("unknown"), "{line}");
+    assert!(!line.contains("new") && !line.contains("gone"), "{line}");
+    let reported = report_lines(&pool, &[], &v("0.22.0 (protocol 2.0)"), false).join("\n");
+    assert!(reported.contains("do not report the names of secrets and variables"), "{reported}");
+}
