@@ -126,7 +126,7 @@ pub fn ask_for_rights_as(
         "sudo"
     };
     let question = format!("ask for them now ({how})?");
-    if !confirm(need.what, &question, false, console)? {
+    if !super::confirm::confirm_short(need.what, &question, false, console)? {
         let _ = writeln!(
             console.out,
             "not run: administrator rights were not granted"

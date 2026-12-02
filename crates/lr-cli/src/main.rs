@@ -4,7 +4,19 @@ use lr_cli::commands::{run, version_text, Cli};
 #[tokio::main]
 async fn main() {
     let version: &'static str = Box::leak(version_text().into_boxed_str());
-    let matches = Cli::command().version(version).get_matches();
+    let args: Vec<String> = std::env::args().collect();
+    let matches = match Cli::command().version(version).try_get_matches_from(&args) {
+        Ok(m) => m,
+        Err(e) => {
+            if e.kind() == clap::error::ErrorKind::UnknownArgument {
+                if let Some(hint) = lr_cli::commands::args::label_flag_hint(&args) {
+                    eprintln!("error: unexpected argument '--label' found\n\n  {hint}");
+                    std::process::exit(2);
+                }
+            }
+            e.exit()
+        }
+    };
     let cli = match Cli::from_arg_matches(&matches) {
         Ok(c) => c,
         Err(e) => e.exit(),

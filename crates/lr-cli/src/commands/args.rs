@@ -575,3 +575,18 @@ pub struct UpgradeArgs {
     #[arg(long, value_name = "WHICH", value_parser = crate::commands::plugin_update::Selection::parse)]
     pub plugins: Option<crate::commands::plugin_update::Selection>,
 }
+
+/// The commands whose submitter label is given with `--as`, never `--label`.
+const AS_COMMANDS: [&str; 7] = ["submit", "run", "wait", "jobs", "cancel", "status", "log"];
+
+/// The sentence for a command line that gives the label of the submitter as `--label`: it is
+/// `--as <label>` on these commands; `None` for any other command line.
+pub fn label_flag_hint(args: &[String]) -> Option<String> {
+    let command = args.iter().skip(1).find(|a| !a.starts_with('-'))?;
+    if !AS_COMMANDS.contains(&command.as_str()) {
+        return None;
+    }
+    args.iter()
+        .any(|a| a == "--label" || a.starts_with("--label="))
+        .then(|| format!("there is no --label on `{command}`: the label is given with `--as <label>`"))
+}

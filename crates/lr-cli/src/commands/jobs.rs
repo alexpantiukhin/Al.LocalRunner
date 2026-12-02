@@ -338,7 +338,8 @@ pub fn detach_hint(job: &JobId, profile: Option<&str>, label: &str) -> String {
     format!(
         "queued {job} (profile {profile}, label {label})\n\
          follow:  localrunner wait {job}   (run it as a background task; interrupting it cancels nothing)\n\
-         result:  localrunner log {job} --tail 50   (never read the whole log)\n\
+         log:     localrunner log {job} --tail 50   (never read the whole log)\n\
+         result:  localrunner wait {job} --json   (one line with state and exit_code)\n\
          cancel:  localrunner cancel {job} --as {label}\n"
     )
 }
@@ -864,7 +865,7 @@ pub fn missing_label_text(job: Option<&str>, lookup: LabelLookup<'_>) -> String 
     match lookup {
         LabelLookup::Known(detail) => match detail.and_then(|d| d.summary.label.as_deref()) {
             Some(label) => format!(
-                "{base}; the label of {job} is {label} (use --force for a job of another label)"
+                "{base}; the label of {job} is {label}: run `localrunner cancel {job} --as {label}` (--force for a job of another label)"
             ),
             None => format!(
                 "{base}; the label of {job} is not shown to you (use --force for a job of another label)"
