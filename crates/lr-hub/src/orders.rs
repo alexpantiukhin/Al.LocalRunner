@@ -353,7 +353,11 @@ pub(crate) async fn build(
         .read(&path)
         .await
         .map_err(|e| invalid(e.to_string()))?
-        .ok_or_else(|| invalid(format!("{origin} does not exist")))?;
+        .ok_or_else(|| {
+            invalid(format!(
+                "{origin} does not exist: profiles are read from the repository root, or from the current directory outside a repository"
+            ))
+        })?;
     let tree_profile = pick(parse(&bytes, &origin)?, req.profile.as_deref(), &origin)?;
     let code = WireCode::WorkTree {
         cwd: id.cwd.display().to_string(),

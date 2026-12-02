@@ -111,8 +111,8 @@ impl fmt::Display for RegistryError {
                 f.write_str("the joining key is not the key proven on this connection")
             }
             RegistryError::MachineIdClash => f.write_str(concat!(
-                "the joining MachineId is the broker's own; ",
-                "give the installation its own state directory"
+                "the runner and the broker use the same state directory and so the same machine id; ",
+                "start the runner with its own --state-dir <path>"
             )),
             RegistryError::Invalid(why) => f.write_str(why),
             RegistryError::Store(e) => e.fmt(f),

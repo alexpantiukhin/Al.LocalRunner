@@ -292,7 +292,7 @@ where
         if !state.redeem(&token) {
             return (
                 StatusCode::UNAUTHORIZED,
-                "wrong or already used launch token; run `localrunner dashboard` again",
+                "this link is one-time and already used (or wrong); `localrunner dashboard` prints a fresh one and restarts nothing",
             )
                 .into_response();
         }

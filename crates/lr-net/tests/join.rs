@@ -310,6 +310,7 @@ async fn joining_with_the_broker_machine_id_refused() {
         .await
         .unwrap_err();
     assert_eq!(err, RegistryError::MachineIdClash);
+    assert!(err.to_string().contains("--state-dir"), "{err}");
     assert_eq!(err.to_protocol().code, ProtocolErrorCode::MachineIdClash);
     let fresh = b.issue(MachineKind::Runner, 1).await;
     b.registry
