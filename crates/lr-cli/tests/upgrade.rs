@@ -261,7 +261,8 @@ fn case(old: &'static str, new: &'static str) -> Case {
 
 fn hub_case() -> Case {
     let mut c = case("0.1.0 (protocol 1.0)", "0.1.1 (protocol 1.0)");
-    c.running = running(false, true, &["r1"]);
+    c.running = running(true, false, &["r1"]);
+    c.after_restart = vec![peer("local:r1", "local:alex", Some("0.1.1"), true)];
     c
 }
 
