@@ -181,7 +181,8 @@ pub async fn find_log_with(
         out(&text);
         return Ok(b);
     }
-    if let Ok((_, text, _)) = super::read_cmd::explain_with_detail(client, &q.job, broker, None).await
+    if let Ok((_, text, _)) =
+        super::read_cmd::explain_with_detail(client, &q.job, broker, None).await
     {
         return Err(no_log_error(&q.job, &text));
     }
