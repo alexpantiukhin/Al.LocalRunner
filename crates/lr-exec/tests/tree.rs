@@ -306,5 +306,8 @@ async fn every_line_of_a_multi_line_command_runs() {
     let outcome = finish(task).await;
     let text = out.text();
     assert_eq!(outcome.state, JobState::Passed, "{text}");
-    assert!(text.contains("first-line") && text.contains("second-line"), "{text}");
+    assert!(
+        text.contains("first-line") && text.contains("second-line"),
+        "{text}"
+    );
 }
