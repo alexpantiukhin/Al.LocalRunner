@@ -653,7 +653,11 @@ impl Job<'_> {
         let dashboard_line = match dashboard_was_running && !self.dry_run {
             false => None,
             true => Some(match roles.start_dashboard().await {
-                Ok(link) => (Level::Info, format!("dashboard: started again: {link}")),
+                Ok(_) => (
+                    Level::Info,
+                    "dashboard: started again; the old link stopped working, get a new one with `localrunner dashboard`"
+                        .to_string(),
+                ),
                 Err(e) => (
                     Level::Warn,
                     format!(

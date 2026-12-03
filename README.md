@@ -696,7 +696,7 @@ The broker as an OS service keeps its own copy of the binary (Windows: `%Program
 
 ## Security
 
-- The dashboard listens only on `127.0.0.1` and `::1`. `localrunner dashboard` starts it in the background and prints the link (with a one-time token) on one line; a repeated call asks the running one for a fresh link through a per-user local channel (a named pipe or a Unix socket, never TCP). The token is printed to the terminal only and never logged.
+- The dashboard listens only on `127.0.0.1` and `::1`. `localrunner dashboard` starts it in the background and prints the link (with a one-time token) on one line; a repeated call asks the running one for a fresh link through a per-user local channel (a named pipe or a Unix socket, never TCP). The token is printed to the terminal only and never logged. `upgrade` starts a running dashboard again and says so without repeating the link (the old one stops working with the hub); a page that cannot reconnect for a minute says "run `localrunner dashboard` for a new link".
 - A member joins by a one-time code; the broker's certificate is pinned by the fingerprint from the code. After that a revocable member key works: `client remove`, `runner remove`.
 - The broker never runs under a privileged account.
 - Only whoever sits at the broker machine edits the policy; `policy reload` is accepted only over the local channel.

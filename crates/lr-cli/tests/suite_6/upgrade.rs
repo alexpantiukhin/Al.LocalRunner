@@ -269,17 +269,21 @@ fn hub_case() -> Case {
 }
 
 #[tokio::test(start_paused = true)]
-async fn a_running_dashboard_is_named_in_the_plan_and_started_again_with_its_link() {
+async fn a_running_dashboard_is_named_in_the_plan_and_started_again_and_the_old_link_is_not_repeated() {
     let mut c = hub_case();
     c.dashboard = true;
     let o = run(c).await;
     assert!(o.result.is_ok(), "{:?}", o.result);
     assert_eq!(o.dashboard_starts, 1);
     assert!(
-        o.said
-            .iter()
-            .any(|l| l.contains("dashboard: started again: http://127.0.0.1:50000/?token=t")),
+        o.said.iter().any(|l| l.contains("dashboard: started again")
+            && l.contains("localrunner dashboard")),
         "{:?}",
+        o.said
+    );
+    assert!(
+        !o.said.join("\n").contains("token="),
+        "the link with its secret is not printed again: {:?}",
         o.said
     );
 }
