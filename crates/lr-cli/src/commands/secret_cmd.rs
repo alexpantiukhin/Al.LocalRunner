@@ -206,7 +206,12 @@ async fn reported_states(layout: &Layout) -> BTreeMap<String, BTreeMap<String, W
     per.into_iter()
         .flat_map(|(_, runners)| runners)
         .filter(|r| r.online && !r.caps.secrets.is_empty())
-        .map(|r| (r.name.trim_start_matches("local:").to_string(), r.caps.secrets))
+        .map(|r| {
+            (
+                r.name.trim_start_matches("local:").to_string(),
+                r.caps.secrets,
+            )
+        })
         .collect()
 }
 

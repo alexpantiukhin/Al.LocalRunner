@@ -1272,5 +1272,8 @@ fn plan_lines_name_the_runners_that_do_not_report_secret_and_variable_names() {
     assert!(line.contains("old") && line.contains("unknown"), "{line}");
     assert!(!line.contains("new") && !line.contains("gone"), "{line}");
     let reported = report_lines(&pool, &[], &v("0.22.0 (protocol 2.0)"), false).join("\n");
-    assert!(reported.contains("do not report the names of secrets and variables"), "{reported}");
+    assert!(
+        reported.contains("do not report the names of secrets and variables"),
+        "{reported}"
+    );
 }

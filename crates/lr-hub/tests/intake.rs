@@ -17,9 +17,15 @@ async fn the_answer_waits_for_the_broker_to_take_the_order() {
     rig.start();
     let cli = rig.cli().await;
     cli.send(CliRequest::Submit(held("unit"))).await;
-    until(&local, "order reaches the broker", || local.orders().len() == 1).await;
+    until(&local, "order reaches the broker", || {
+        local.orders().len() == 1
+    })
+    .await;
     settle().await;
-    assert!(cli.recv_frame().await.is_none(), "no answer before the verdict");
+    assert!(
+        cli.recv_frame().await.is_none(),
+        "no answer before the verdict"
+    );
     let job = local.orders()[0].job.clone();
     local
         .send(BrokerToHub::Accepted(Accepted {
@@ -65,7 +71,10 @@ async fn a_broker_that_does_not_answer_in_time_leaves_the_order_queued() {
     rig.start();
     let cli = rig.cli().await;
     cli.send(CliRequest::Submit(held("unit"))).await;
-    until(&local, "order reaches the broker", || local.orders().len() == 1).await;
+    until(&local, "order reaches the broker", || {
+        local.orders().len() == 1
+    })
+    .await;
     rig.step(6).await;
     match cli.reply().await {
         CliReply::Submitted { job, .. } => assert_eq!(job, local.orders()[0].job),
@@ -80,7 +89,10 @@ async fn without_the_hold_the_answer_comes_at_once() {
     rig.start();
     let cli = rig.cli().await;
     let job = cli.submit(submit("unit", None)).await;
-    until(&local, "order reaches the broker", || local.orders().len() == 1).await;
+    until(&local, "order reaches the broker", || {
+        local.orders().len() == 1
+    })
+    .await;
     assert_eq!(local.orders()[0].job, job);
 }
 

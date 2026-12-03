@@ -29,7 +29,10 @@ pub fn medians(history: &[JobSummary]) -> BTreeMap<String, (u64, usize)> {
 /// The typical wait in seconds for the jobs ahead in `detail`, run one after another: what is
 /// left of the typical run for a running job, all of it for a queued one. `None` when a job
 /// ahead is unnamed or its profile has no finished run to go by.
-pub fn typical_wait_s(detail: &WaitDetail, medians: &BTreeMap<String, (u64, usize)>) -> Option<u64> {
+pub fn typical_wait_s(
+    detail: &WaitDetail,
+    medians: &BTreeMap<String, (u64, usize)>,
+) -> Option<u64> {
     if detail.unnamed > 0 {
         return None;
     }
@@ -51,6 +54,10 @@ pub fn typical_text(seconds: u64) -> String {
         0 => "typically any moment now".to_string(),
         1..=59 => format!("typically about {seconds} s"),
         60..=3599 => format!("typically about {} min", seconds.div_ceil(60)),
-        _ => format!("typically about {} h {} min", seconds / 3600, seconds / 60 % 60),
+        _ => format!(
+            "typically about {} h {} min",
+            seconds / 3600,
+            seconds / 60 % 60
+        ),
     }
 }

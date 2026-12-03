@@ -188,7 +188,10 @@ async fn list_shows_the_state_the_runner_reports_not_this_machines_view() {
             },
         )]),
     )]);
-    let lines = list_lines_with(&layout, None, &told).await.unwrap().join("\n");
+    let lines = list_lines_with(&layout, None, &told)
+        .await
+        .unwrap()
+        .join("\n");
     assert!(
         lines.contains("not available (as the runner reports, checked 2023-11-14 22:13:20Z)"),
         "{lines}"

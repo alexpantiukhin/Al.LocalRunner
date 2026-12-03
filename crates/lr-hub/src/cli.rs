@@ -359,9 +359,24 @@ impl Engine {
             .rev()
             .filter(|(_, f)| f.os_user == os_user && matches!(f.reply, CliReply::Rejected { .. }))
             .map(|(_, f)| &f.summary)
-            .filter(|s| filter.label.as_ref().is_none_or(|l| s.label.as_ref() == Some(l)))
-            .filter(|s| filter.project.as_ref().is_none_or(|p| s.project.as_ref() == Some(p)))
-            .filter(|s| filter.profile.as_ref().is_none_or(|p| s.profile.as_ref() == Some(p)))
+            .filter(|s| {
+                filter
+                    .label
+                    .as_ref()
+                    .is_none_or(|l| s.label.as_ref() == Some(l))
+            })
+            .filter(|s| {
+                filter
+                    .project
+                    .as_ref()
+                    .is_none_or(|p| s.project.as_ref() == Some(p))
+            })
+            .filter(|s| {
+                filter
+                    .profile
+                    .as_ref()
+                    .is_none_or(|p| s.profile.as_ref() == Some(p))
+            })
             .filter(|s| filter.since.is_none_or(|t| s.queued_at >= t))
             .take(limit)
             .cloned()

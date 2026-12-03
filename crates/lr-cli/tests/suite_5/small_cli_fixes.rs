@@ -89,7 +89,10 @@ fn the_binary_adds_the_release_hint_to_an_unknown_flag() {
         .expect("the binary runs");
     let err = String::from_utf8_lossy(&out.stderr);
     assert_eq!(out.status.code(), Some(2), "{err}");
-    assert!(err.contains("unexpected argument '--no-such-flag-of-a-newer-release'"), "{err}");
+    assert!(
+        err.contains("unexpected argument '--no-such-flag-of-a-newer-release'"),
+        "{err}"
+    );
     assert!(err.contains("localrunner upgrade"), "{err}");
     assert!(err.contains(env!("CARGO_PKG_VERSION")), "{err}");
 }

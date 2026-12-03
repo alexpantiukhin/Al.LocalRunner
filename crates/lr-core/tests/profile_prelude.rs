@@ -29,7 +29,10 @@ fn the_prelude_comes_before_the_command_of_every_step() {
     assert_eq!(unit.steps[0].command, "set -e\ncargo test");
     let gate = profiles.iter().find(|p| p.name == "gate").unwrap();
     let commands: Vec<&str> = gate.steps.iter().map(|s| s.command.as_str()).collect();
-    assert_eq!(commands, ["set -e\ncargo fmt --check", "set -e\ncargo clippy"]);
+    assert_eq!(
+        commands,
+        ["set -e\ncargo fmt --check", "set -e\ncargo clippy"]
+    );
 }
 
 #[test]
@@ -54,7 +57,10 @@ command = "cargo test --lib"
 fn without_defaults_commands_stay_as_written() {
     let text = FILE.replace("[defaults]\nprelude = \"set -e\"\n", "");
     let profiles = parse_profiles(&text).unwrap();
-    assert_eq!(profiles.iter().find(|p| p.name == "unit").unwrap().steps[0].command, "cargo test");
+    assert_eq!(
+        profiles.iter().find(|p| p.name == "unit").unwrap().steps[0].command,
+        "cargo test"
+    );
 }
 
 #[test]

@@ -14,7 +14,6 @@ pub mod plugin_update;
 pub mod policy_edit_cmd;
 pub mod profile_cmd;
 pub mod profile_summary;
-pub mod wait_estimate;
 pub mod read_args;
 pub mod read_cmd;
 pub mod reload_cmd;
@@ -37,6 +36,7 @@ pub mod upgrade_jobs;
 pub mod upgrade_pool;
 pub mod variant_check;
 pub mod view;
+pub mod wait_estimate;
 pub mod wait_events;
 
 pub use args::*;

@@ -1,5 +1,7 @@
 use lr_cli::commands::confirm::Console;
-use lr_cli::commands::rights::{ask_for_rights, ask_for_rights_consent, retry_if_denied, Need, Outcome, Session};
+use lr_cli::commands::rights::{
+    ask_for_rights, ask_for_rights_consent, retry_if_denied, Need, Outcome, Session,
+};
 use lr_cli::config_edit::Elevator;
 use lr_cli::os_service::Os;
 use std::cell::RefCell;

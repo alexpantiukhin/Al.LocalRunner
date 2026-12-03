@@ -1,5 +1,5 @@
-use async_trait::async_trait;
 use crate::common::TempDir;
+use async_trait::async_trait;
 use lr_abstractions::{Listener, Peer};
 use lr_cli::admin::{serve, AdminApi};
 use lr_cli::commands::down_cmd::{drained, stop_broker};

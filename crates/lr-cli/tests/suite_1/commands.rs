@@ -272,7 +272,10 @@ fn a_monitor_that_reads_state_and_finished_sees_no_clock_in_them() {
         json["brokers"][0]["running"][0].clone()
     };
     let (early, late) = (at(10_000), at(70_000));
-    assert_ne!(early["age_s"], late["age_s"], "the age is the only clock here");
+    assert_ne!(
+        early["age_s"], late["age_s"],
+        "the age is the only clock here"
+    );
     for key in ["state", "finished", "job", "profile"] {
         assert_eq!(early[key], late[key], "{key} must not change with time");
     }

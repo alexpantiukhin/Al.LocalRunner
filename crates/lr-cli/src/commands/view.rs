@@ -228,7 +228,12 @@ pub fn wait_tail(q: &QueueItem) -> String {
     };
     let typical = d
         .typical_s
-        .map(|s| format!("; {} (by finished runs of the same profiles)", super::wait_estimate::typical_text(s)))
+        .map(|s| {
+            format!(
+                "; {} (by finished runs of the same profiles)",
+                super::wait_estimate::typical_text(s)
+            )
+        })
         .unwrap_or_default();
     format!("{holders}{typical}; {}", d.bound())
 }

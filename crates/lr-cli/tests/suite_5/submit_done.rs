@@ -143,15 +143,26 @@ fn a_submit_that_does_not_wait_holds_its_answer_for_the_brokers_verdict() {
     use lr_cli::commands::jobs::intake_wait;
     assert_eq!(intake_wait(false, false), Some(5));
     assert_eq!(intake_wait(false, true), None, "--no-intake-check");
-    assert_eq!(intake_wait(true, false), None, "a waiting submit sees it in the stream");
+    assert_eq!(
+        intake_wait(true, false),
+        None,
+        "a waiting submit sees it in the stream"
+    );
 }
 
 #[test]
 fn no_intake_check_is_a_flag_of_submit() {
     use clap::Parser;
     use lr_cli::commands::{Cli, Command};
-    let parsed = Cli::try_parse_from(["localrunner", "submit", "unit", "--as", "x", "--no-intake-check"])
-        .unwrap();
+    let parsed = Cli::try_parse_from([
+        "localrunner",
+        "submit",
+        "unit",
+        "--as",
+        "x",
+        "--no-intake-check",
+    ])
+    .unwrap();
     match parsed.command {
         Command::Submit { order, .. } => assert!(order.no_intake_check),
         other => panic!("{other:?}"),
@@ -182,7 +193,9 @@ async fn a_refusal_answers_the_submit_and_prints_no_job_id() {
         };
         hub.send(Frame::json(&refused).unwrap()).await.unwrap();
     });
-    let client = IpcClient::open(Box::new(cli), IpcChannel::Cli).await.unwrap();
+    let client = IpcClient::open(Box::new(cli), IpcChannel::Cli)
+        .await
+        .unwrap();
     let mut printed = String::new();
     let code = submit_on(
         client,

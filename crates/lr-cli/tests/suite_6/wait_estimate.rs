@@ -44,8 +44,11 @@ fn the_typical_duration_of_a_profile_is_the_median_of_its_passed_runs() {
 
 #[test]
 fn a_running_blocker_counts_what_is_left_of_its_typical_run_and_a_queued_one_all_of_it() {
-    let m: BTreeMap<String, (u64, usize)> =
-        [("unit".to_string(), (200, 5)), ("lint".to_string(), (30, 5))].into();
+    let m: BTreeMap<String, (u64, usize)> = [
+        ("unit".to_string(), (200, 5)),
+        ("lint".to_string(), (30, 5)),
+    ]
+    .into();
     let detail = WaitDetail {
         blocking: vec![
             blocker(Some("unit"), true, 50),

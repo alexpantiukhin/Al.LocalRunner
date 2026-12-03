@@ -92,7 +92,7 @@ pattern = "[0-9]+"
 default = "14"
 
 [profile.rust-fmt-fix]
-command   = "cargo fmt --all"
+command   = "python .github/scripts/fmt_check.py --fix"
 timeout_s = 120
 mem_mb    = 1024
 cpu       = 1

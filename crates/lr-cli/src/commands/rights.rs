@@ -105,7 +105,9 @@ pub fn ask_for_rights_as(
     user: Option<&str>,
     err: &mut dyn Write,
 ) -> Result<Outcome, String> {
-    ask_for_rights_consent(need, session, args, console, elevator, os, exe, user, false, err)
+    ask_for_rights_consent(
+        need, session, args, console, elevator, os, exe, user, false, err,
+    )
 }
 
 /// [`ask_for_rights_as`] where `yes` says the user has already agreed (`--yes` of the command

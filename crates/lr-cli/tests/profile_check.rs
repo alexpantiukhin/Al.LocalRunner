@@ -99,12 +99,24 @@ fn a_file_source_is_checked_for_existence_and_never_read() {
 #[test]
 fn strict_turns_a_warning_into_a_failure() {
     use lr_cli::commands::profile_summary::Totals;
-    let warned = Totals { profiles: 1, errors: 0, warnings: 2 };
+    let warned = Totals {
+        profiles: 1,
+        errors: 0,
+        warnings: 2,
+    };
     assert!(warned.passes(false));
     assert!(!warned.passes(true));
-    let broken = Totals { profiles: 1, errors: 1, warnings: 0 };
+    let broken = Totals {
+        profiles: 1,
+        errors: 1,
+        warnings: 0,
+    };
     assert!(!broken.passes(false));
-    let clean = Totals { profiles: 1, errors: 0, warnings: 0 };
+    let clean = Totals {
+        profiles: 1,
+        errors: 0,
+        warnings: 0,
+    };
     assert!(clean.passes(true));
 }
 
@@ -114,7 +126,9 @@ fn profile_check_takes_strict() {
     use lr_cli::commands::{args::ProfileAction, Cli, Command};
     let cli = Cli::try_parse_from(["localrunner", "profile", "check", "--strict"]).unwrap();
     match cli.command {
-        Command::Profile { action: ProfileAction::Check { strict, .. } } => assert!(strict),
+        Command::Profile {
+            action: ProfileAction::Check { strict, .. },
+        } => assert!(strict),
         other => panic!("{other:?}"),
     }
 }

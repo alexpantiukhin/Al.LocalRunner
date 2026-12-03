@@ -30,5 +30,8 @@ fn the_variables_of_every_step_join_those_of_the_profile() {
 fn a_step_variable_stays_on_its_step() {
     let profiles = parse_profiles(FILE).unwrap();
     assert_eq!(profiles[0].steps[0].requires_env, ["JAVA_HOME"]);
-    assert_eq!(profiles[0].steps[1].requires_env, ["NPM_REGISTRY", "JAVA_HOME"]);
+    assert_eq!(
+        profiles[0].steps[1].requires_env,
+        ["NPM_REGISTRY", "JAVA_HOME"]
+    );
 }
