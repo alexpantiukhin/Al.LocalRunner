@@ -240,23 +240,30 @@ async fn an_order_refused_for_drain_runs_when_the_broker_sends_it_again() {
     let flag = upgrade_flag(true);
     rig.upgrade_live = Some(flag.clone());
     rig.files.mkdir(Path::new("/w/tree"));
+    rig.script("job-1", JobScript::new(vec![StepScript::new(30 * SEC, 0)]));
     rig.script(
         "job-2",
         JobScript::new(vec![StepScript::new(Duration::ZERO, 0)]),
     );
-    let spec = worktree_spec("/w/tree", vec![step("b", "make", 60)], 60);
+    let spec = worktree_spec("/w/tree", vec![step("b", "make", 120)], 120);
     let (c, h) = rig.start();
     let b = Broker::accept(&rig).await;
+    b.assign("job-1", 1, spec.clone()).await;
+    b.next_job_msg().await.unwrap();
     c.drain(lr_proto::DrainReason::Upgrade).await;
     b.until(|m| matches!(m, RunnerToBroker::Drain { .. })).await;
     b.assign("job-2", 1, spec.clone()).await;
     let r = result_of(&b.until_result().await);
+    assert_eq!(r.job.0, "job-2");
     assert_eq!(r.reason, Some(ReasonCode::RunnerDraining));
     flag.store(false, std::sync::atomic::Ordering::SeqCst);
     rig.advance(16 * SEC).await;
     while b.recv().await.is_some() {}
     rig.advance(2 * SEC).await;
     let b2 = Broker::accept(&rig).await;
+    rig.advance(15 * SEC).await;
+    let done = result_of(&b2.until_result().await);
+    assert_eq!(done.job.0, "job-1");
     b2.assign("job-2", 1, spec).await;
     let r = result_of(&b2.until_result().await);
     assert_eq!(
@@ -272,21 +279,23 @@ async fn a_refusal_for_drain_not_yet_acked_when_the_runner_restarts_is_still_for
 {
     let mut rig = Rig::new();
     rig.files.mkdir(Path::new("/w/tree"));
-    rig.script(
-        "job-2",
-        JobScript::new(vec![StepScript::new(Duration::ZERO, 0)]),
-    );
-    let spec = worktree_spec("/w/tree", vec![step("b", "make", 60)], 60);
+    rig.script("job-1", JobScript::new(vec![StepScript::new(30 * SEC, 0)]));
+    let spec = worktree_spec("/w/tree", vec![step("b", "make", 120)], 120);
     let (c, h) = rig.start();
     let mut b = Broker::accept(&rig).await;
     b.auto_ack = false;
+    b.assign("job-1", 1, spec.clone()).await;
+    b.next_job_msg().await.unwrap();
     c.drain(lr_proto::DrainReason::Down).await;
     b.until(|m| matches!(m, RunnerToBroker::Drain { .. })).await;
     b.assign("job-2", 1, spec.clone()).await;
     let first = result_of(&b.until_result().await);
     assert_eq!(first.reason, Some(ReasonCode::RunnerDraining));
+    let waiting = |entries: Vec<lr_abstractions::OutboxEntry>| {
+        entries.iter().filter(|e| e.job.0 == "job-2").count()
+    };
     assert_eq!(
-        rig.pending().await.len(),
+        waiting(rig.pending().await),
         1,
         "the refusal waits for its ack"
     );
@@ -294,7 +303,12 @@ async fn a_refusal_for_drain_not_yet_acked_when_the_runner_restarts_is_still_for
     let (c2, _h2) = rig.start();
     let mut b2 = Broker::accept(&rig).await;
     b2.auto_ack = false;
-    let again = result_of(&b2.until_result().await);
+    let again = loop {
+        let r = result_of(&b2.until_result().await);
+        if r.job.0 == "job-2" {
+            break r;
+        }
+    };
     assert_eq!(
         again.reason,
         Some(ReasonCode::RunnerDraining),
@@ -306,7 +320,7 @@ async fn a_refusal_for_drain_not_yet_acked_when_the_runner_restarts_is_still_for
     }))
     .await;
     rig.settle().await;
-    assert!(rig.pending().await.is_empty());
+    assert_eq!(waiting(rig.pending().await), 0);
     assert_eq!(
         rig.store.last_seq(&JobId("job-2".into())).await.unwrap(),
         0,
