@@ -1,0 +1,14 @@
+#[path = "../common/mod.rs"]
+mod common;
+
+mod up_processes;
+mod upgrade;
+mod upgrade_blocking;
+mod upgrade_compose;
+mod upgrade_config_refusal;
+mod upgrade_lock;
+mod upgrade_progress;
+mod variant_check;
+mod wait_estimate;
+mod wait_events;
+mod wiring;
