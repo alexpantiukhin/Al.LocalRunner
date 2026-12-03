@@ -155,8 +155,14 @@ fn a_page_that_cannot_reconnect_for_a_minute_says_to_ask_for_a_new_link() {
     let text = out["after_a_minute"]["text"].as_str().unwrap();
     assert!(text.contains("localrunner dashboard"), "{text}");
     assert!(!text.contains("token"), "no secret on the page: {text}");
-    assert_eq!(out["back"]["hidden"], true, "the hint goes with the outage: {out}");
-    assert_eq!(out["new_outage"]["hidden"], true, "the minute counts from the new outage: {out}");
+    assert_eq!(
+        out["back"]["hidden"], true,
+        "the hint goes with the outage: {out}"
+    );
+    assert_eq!(
+        out["new_outage"]["hidden"], true,
+        "the minute counts from the new outage: {out}"
+    );
 }
 
 #[test]

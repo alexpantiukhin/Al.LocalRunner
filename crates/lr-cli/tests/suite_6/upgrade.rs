@@ -269,15 +269,17 @@ fn hub_case() -> Case {
 }
 
 #[tokio::test(start_paused = true)]
-async fn a_running_dashboard_is_named_in_the_plan_and_started_again_and_the_old_link_is_not_repeated() {
+async fn a_running_dashboard_is_named_in_the_plan_and_started_again_and_the_old_link_is_not_repeated(
+) {
     let mut c = hub_case();
     c.dashboard = true;
     let o = run(c).await;
     assert!(o.result.is_ok(), "{:?}", o.result);
     assert_eq!(o.dashboard_starts, 1);
     assert!(
-        o.said.iter().any(|l| l.contains("dashboard: started again")
-            && l.contains("localrunner dashboard")),
+        o.said
+            .iter()
+            .any(|l| l.contains("dashboard: started again") && l.contains("localrunner dashboard")),
         "{:?}",
         o.said
     );
@@ -1371,4 +1373,36 @@ fn the_plan_says_the_service_update_follows_and_what_agrees_to_it() {
         "{plan}"
     );
     assert!(!plan.contains("does not touch"), "{plan}");
+}
+
+#[test]
+fn a_second_console_made_on_another_thread_does_not_wait_for_the_first() {
+    use lr_cli::commands::confirm::Stdio;
+    let _held = Stdio::new();
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let _other = Stdio::new();
+        let _ = tx.send(());
+    });
+    assert!(
+        rx.recv_timeout(std::time::Duration::from_secs(60)).is_ok(),
+        "the rights prompt of the service step deadlocked on the standard input held by upgrade"
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_step_that_never_answers_ends_after_its_limit_and_a_quick_one_returns_its_result() {
+    use lr_cli::commands::down_cmd::within;
+    use std::time::Duration;
+    let (release, stuck) = std::sync::mpsc::channel::<()>();
+    let started = tokio::time::Instant::now();
+    let never = within(Duration::from_secs(300), move || {
+        let _ = stuck.recv();
+        7
+    })
+    .await;
+    assert_eq!(never, None);
+    assert_eq!(started.elapsed(), Duration::from_secs(300));
+    drop(release);
+    assert_eq!(within(Duration::from_secs(300), || 5).await, Some(5));
 }

@@ -23,6 +23,22 @@ const POLL: Duration = Duration::from_millis(200);
 const ROLE_GONE_WITHIN: Duration = Duration::from_secs(15);
 const STOPPED_WITHIN: Duration = Duration::from_secs(3);
 const CANCELLED_EXIT_WITHIN: Duration = Duration::from_secs(30);
+/// How long `upgrade` waits for the step that starts the runner services again (the rights
+/// prompt and the service manager together).
+pub const SERVICES_WITHIN: Duration = Duration::from_secs(300);
+
+/// Runs `work` on its own thread and waits at most `limit` for its result; `None` when it did
+/// not finish (the thread is left to end on its own, the process does not wait for it).
+pub async fn within<T: Send + 'static>(
+    limit: Duration,
+    work: impl FnOnce() -> T + Send + 'static,
+) -> Option<T> {
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    std::thread::spawn(move || {
+        let _ = tx.send(work());
+    });
+    tokio::time::timeout(limit, rx).await.ok()?.ok()
+}
 
 /// What `down` stops.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -534,7 +550,11 @@ impl Roles for IpcRoles<'_> {
         };
         let names = names.to_vec();
         let yes = self.yes;
-        tokio::task::spawn_blocking(move || {
+        let by_hand = std::env::current_exe().map_or_else(
+            |_| "localrunner runner restart-service".to_string(),
+            |exe| crate::config_edit::elevated_command_line_as(Os::current(), &exe, &args, None),
+        );
+        let started = within(SERVICES_WITHIN, move || {
             let Ok(exe) = std::env::current_exe() else {
                 return Vec::new();
             };
@@ -570,8 +590,14 @@ impl Roles for IpcRoles<'_> {
                 Vec::new()
             }
         })
-        .await
-        .unwrap_or_default()
+        .await;
+        started.unwrap_or_else(|| {
+            eprintln!(
+                "runner services: no answer within {} s from the rights prompt or the service manager; the services of the runners are not started: run as an administrator: {by_hand}",
+                SERVICES_WITHIN.as_secs()
+            );
+            Vec::new()
+        })
     }
 
     async fn broker_service_state(&self) -> ServiceState {
