@@ -121,10 +121,10 @@ async fn the_hub_list_of_refused_orders_honours_the_state_filter() {
         } => jobs.len(),
         other => panic!("{other:?}"),
     };
-    cli.send(CliRequest::Read(ask(lr_proto::JobState::Passed)))
+    cli.send(CliRequest::Read(ask(lr_core::JobState::Passed)))
         .await;
     assert_eq!(count(cli.reply().await), 0);
-    cli.send(CliRequest::Read(ask(lr_proto::JobState::Rejected)))
+    cli.send(CliRequest::Read(ask(lr_core::JobState::Rejected)))
         .await;
     assert_eq!(count(cli.reply().await), 1);
 }
