@@ -212,3 +212,62 @@ fn a_file_already_on_the_new_version_or_without_a_tag_is_left_alone() {
     assert!(lines.contains("no al-localrunner image tag"), "{lines}");
     assert!(calls.0.lock().unwrap().is_empty());
 }
+
+struct Running(Vec<(&'static str, &'static str)>);
+
+impl lr_cli::commands::upgrade_compose::Containers for Running {
+    fn compose_containers(&self) -> Vec<(String, String)> {
+        self.0
+            .iter()
+            .map(|(i, f)| (i.to_string(), f.to_string()))
+            .collect()
+    }
+}
+
+const OLD: &str =
+    "services:\n  r1:\n    image: al-localrunner:0.21.0\n    command: runner run --name r1\n";
+
+#[test]
+fn a_running_container_of_an_old_compose_file_gets_the_ready_command_and_nothing_is_changed() {
+    let seen = std::cell::RefCell::new(Vec::new());
+    let lines = lr_cli::commands::upgrade_compose::hint_lines(
+        &Running(vec![
+            ("al-localrunner:0.21.0", "/srv/lr/compose.yml"),
+            ("al-localrunner:0.21.0", "/srv/lr/compose.yml"),
+            ("postgres:16", "/srv/db/compose.yml"),
+            ("al-localrunner:0.22.0", "/srv/ok/compose.yml"),
+            ("al-localrunner:0.21.0", ""),
+        ]),
+        "0.22.0",
+        |p| {
+            seen.borrow_mut().push(p.to_path_buf());
+            Some(if p.ends_with("ok/compose.yml") {
+                OLD.replace("0.21.0", "0.22.0")
+            } else {
+                OLD.to_string()
+            })
+        },
+    );
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    assert!(
+        lines[0].contains("localrunner upgrade --compose \"/srv/lr/compose.yml\""),
+        "{lines:?}"
+    );
+    assert!(lines[0].contains("0.21.0"), "{lines:?}");
+    assert!(
+        !seen.borrow().iter().any(|p| p.ends_with("db/compose.yml")),
+        "a foreign image is not read"
+    );
+}
+
+#[test]
+fn without_docker_or_with_an_unreadable_file_there_is_no_hint() {
+    use lr_cli::commands::upgrade_compose::hint_lines;
+    assert!(hint_lines(&Running(vec![]), "0.22.0", |_| Some(OLD.into())).is_empty());
+    assert!(hint_lines(
+        &Running(vec![("al-localrunner:0.21.0", "/gone.yml")]),
+        "0.22.0",
+        |_| None
+    )
+    .is_empty());
+}

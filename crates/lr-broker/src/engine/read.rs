@@ -8,8 +8,8 @@ use crate::MAX_SUBSCRIPTIONS;
 use lr_abstractions::{Frame, JobFilter, JobKey, JobRecord, JobRow, StatsQuery};
 use lr_core::{JobId, JobState};
 use lr_proto::{
-    split_text, BlockingJob, BrokerToHub, DrainReason, JobNeeds, JobSummary, LogChunk, PoolLoad, QueueItem,
-    ReadAnswer, ReadCall, ReadReply, ReadRequest, ReasonCode, RejectReason, Requested,
+    split_text, BlockingJob, BrokerToHub, DrainReason, JobNeeds, JobSummary, LogChunk, PoolLoad,
+    QueueItem, ReadAnswer, ReadCall, ReadReply, ReadRequest, ReasonCode, RejectReason, Requested,
     RunnerLiveness, RunningView, StatsFilter, StatusFilter, StatusView, WaitDetail, WireSource,
     CHUNK_TEXT_LIMIT,
 };

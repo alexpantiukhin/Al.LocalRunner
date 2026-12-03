@@ -319,6 +319,10 @@ pub fn is_relay(args: &UpgradeArgs) -> bool {
         .is_ok_and(|exe| super::upgrade_fetch::is_installed(&exe, &dir.join(binary_name())))
 }
 
+/// The plan's line about a broker that runs as an OS service: the step at the end of the run
+/// and what agrees to it.
+pub const BROKER_SERVICE_PLAN: &str = "the broker runs as an OS service with its own copy of the binary: at the end this command updates it with `localrunner broker update-service` (administrator rights: a UAC prompt or sudo; `--yes` agrees to it, `--no-elevate` leaves it to you); the service restarts for a moment and running jobs go on";
+
 /// Whether `upgrade` ends with the offer to update the broker service: only the process that
 /// replaced the binaries, after a real run, on a machine whose broker is a service.
 pub fn offers_service_update(relay: bool, dry_run: bool, broker_is_service: bool) -> bool {
@@ -538,9 +542,7 @@ impl Job<'_> {
             again.retain(|r| *r != RoleArg::Runner);
         }
         if self.running.broker && service {
-            println!(
-                "the broker runs as an OS service with its own copy of the binary: this command does not touch it; update it afterwards with `localrunner broker update-service`, which needs administrator rights (see README, \"Update\")"
-            );
+            println!("{BROKER_SERVICE_PLAN}");
         }
         for name in &services {
             roles.say(&crate::os_service::runner_service::upgrade_line(

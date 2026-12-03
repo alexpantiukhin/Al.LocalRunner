@@ -1087,6 +1087,15 @@ pub async fn run(cli: Cli) -> i32 {
                 ) {
                     println!("{line}");
                 }
+                if compose.is_empty() && !dry_run {
+                    for line in upgrade_compose::hint_lines(
+                        &upgrade_compose::OsDocker,
+                        env!("CARGO_PKG_VERSION"),
+                        |p| std::fs::read_to_string(p).ok(),
+                    ) {
+                        println!("{line}");
+                    }
+                }
                 if !compose.is_empty() {
                     let busy: std::collections::BTreeSet<String> = upgrade_jobs::activity(&layout)
                         .await
@@ -1128,7 +1137,7 @@ pub async fn run(cli: Cli) -> i32 {
                 args.extend(["broker".into(), "update-service".into()]);
                 let session = rights::session(false, no_elevate, elevated_child);
                 let upgraded = code.unwrap_or(0);
-                let updated = rights::offer(&need, &session, &args);
+                let updated = rights::offer_consent(&need, &session, &args, yes);
                 let os = crate::os_service::Os::current();
                 let read = upgrade_cmd::installed_version(&crate::os_service::service_binary(os))
                     .map(|v| v.text);

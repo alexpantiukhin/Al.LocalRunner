@@ -957,7 +957,10 @@ fn a_runner_that_did_not_come_back_or_keeps_its_secret_in_the_keychain_is_not_ju
     )];
     let back = unset_secret_lines(&listed, &[("r1".into(), Reconnected::No)]);
     assert!(back.is_empty(), "{back:?}");
-    let other = unset_secret_lines(&listed, &[("r1".into(), Reconnected::OtherVersion("0.1.0".into()))]);
+    let other = unset_secret_lines(
+        &listed,
+        &[("r1".into(), Reconnected::OtherVersion("0.1.0".into()))],
+    );
     assert_eq!(other.len(), 1, "{other:?}");
 }
 
@@ -1172,7 +1175,11 @@ fn the_runners_of_this_installation_are_not_part_of_the_pool() {
         .collect();
     assert_eq!(names, [("r1", Some("ci-9")), ("peer", Some("ci-1"))]);
     let mut declared = info("s1", "ci-1", "0.1.0");
-    for (name, source, set) in [("kc", "keychain", false), ("f", "file", false), ("e", "env", true)] {
+    for (name, source, set) in [
+        ("kc", "keychain", false),
+        ("f", "file", false),
+        ("e", "env", true),
+    ] {
         declared.caps.secrets.insert(
             name.into(),
             lr_proto::WireSecret {
@@ -1345,4 +1352,19 @@ fn plan_lines_name_the_runners_that_do_not_report_secret_and_variable_names() {
         reported.contains("do not report the names of secrets and variables"),
         "{reported}"
     );
+}
+
+#[test]
+fn the_plan_says_the_service_update_follows_and_what_agrees_to_it() {
+    use lr_cli::commands::upgrade_cmd::BROKER_SERVICE_PLAN as plan;
+    assert!(plan.contains("broker update-service"), "{plan}");
+    assert!(
+        plan.contains("at the end this command updates it"),
+        "{plan}"
+    );
+    assert!(
+        plan.contains("--yes") && plan.contains("--no-elevate"),
+        "{plan}"
+    );
+    assert!(!plan.contains("does not touch"), "{plan}");
 }

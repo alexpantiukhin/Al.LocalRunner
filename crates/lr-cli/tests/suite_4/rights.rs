@@ -240,6 +240,46 @@ fn without_a_terminal_the_broker_user_line_is_printed() {
 }
 
 #[test]
+fn a_yes_without_a_terminal_elevates_and_a_no_elevate_still_wins() {
+    let e = fake(Ok(0));
+    let mut input = Cursor::new(Vec::new());
+    let mut shown = Vec::new();
+    let mut err = Vec::new();
+    let args = vec!["broker".to_string(), "update-service".to_string()];
+    let mut run = |session: Session| {
+        let mut console = Console {
+            terminal: false,
+            input: &mut input,
+            out: &mut shown,
+        };
+        ask_for_rights_consent(
+            &NEED,
+            &session,
+            &args,
+            &mut console,
+            &e,
+            Os::Linux,
+            Path::new("/usr/bin/localrunner"),
+            None,
+            true,
+            &mut err,
+        )
+    };
+    assert_eq!(run(plain()), Ok(Outcome::Elevated(0)));
+    assert_eq!(e.calls.borrow().len(), 1);
+    let refused = run(Session {
+        no_elevate: true,
+        ..plain()
+    })
+    .unwrap_err();
+    assert!(
+        refused.contains("needs administrator rights; run: sudo"),
+        "{refused}"
+    );
+    assert_eq!(e.calls.borrow().len(), 1, "--no-elevate never elevates");
+}
+
+#[test]
 fn a_user_who_already_said_yes_is_not_asked_again_and_nothing_waits_for_an_answer() {
     let e = fake(Ok(0));
     let mut input = Cursor::new(Vec::new());

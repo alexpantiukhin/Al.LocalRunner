@@ -195,7 +195,10 @@ pub enum Reconnected {
 /// what the runner itself reported to its broker after the restart (so a unit's environment
 /// file counts the same as the shell): names and sources only, never values. A runner that did
 /// not come back is not judged here.
-pub fn unset_secret_lines(listed: &[PoolRunner], restarted: &[(String, Reconnected)]) -> Vec<String> {
+pub fn unset_secret_lines(
+    listed: &[PoolRunner],
+    restarted: &[(String, Reconnected)],
+) -> Vec<String> {
     let mut out = Vec::new();
     for (name, back) in restarted {
         if !matches!(back, Reconnected::Yes | Reconnected::OtherVersion(_)) {

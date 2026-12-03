@@ -240,7 +240,10 @@ async fn an_order_refused_for_drain_runs_when_the_broker_sends_it_again() {
     let flag = upgrade_flag(true);
     rig.upgrade_live = Some(flag.clone());
     rig.files.mkdir(Path::new("/w/tree"));
-    rig.script("job-2", JobScript::new(vec![StepScript::new(Duration::ZERO, 0)]));
+    rig.script(
+        "job-2",
+        JobScript::new(vec![StepScript::new(Duration::ZERO, 0)]),
+    );
     let spec = worktree_spec("/w/tree", vec![step("b", "make", 60)], 60);
     let (c, h) = rig.start();
     let b = Broker::accept(&rig).await;
@@ -265,10 +268,14 @@ async fn an_order_refused_for_drain_runs_when_the_broker_sends_it_again() {
 }
 
 #[tokio::test]
-async fn a_refusal_for_drain_not_yet_acked_when_the_runner_restarts_is_still_forgotten_once_acked() {
+async fn a_refusal_for_drain_not_yet_acked_when_the_runner_restarts_is_still_forgotten_once_acked()
+{
     let mut rig = Rig::new();
     rig.files.mkdir(Path::new("/w/tree"));
-    rig.script("job-2", JobScript::new(vec![StepScript::new(Duration::ZERO, 0)]));
+    rig.script(
+        "job-2",
+        JobScript::new(vec![StepScript::new(Duration::ZERO, 0)]),
+    );
     let spec = worktree_spec("/w/tree", vec![step("b", "make", 60)], 60);
     let (c, h) = rig.start();
     let mut b = Broker::accept(&rig).await;
@@ -278,13 +285,21 @@ async fn a_refusal_for_drain_not_yet_acked_when_the_runner_restarts_is_still_for
     b.assign("job-2", 1, spec.clone()).await;
     let first = result_of(&b.until_result().await);
     assert_eq!(first.reason, Some(ReasonCode::RunnerDraining));
-    assert_eq!(rig.pending().await.len(), 1, "the refusal waits for its ack");
+    assert_eq!(
+        rig.pending().await.len(),
+        1,
+        "the refusal waits for its ack"
+    );
     h.abort();
     let (c2, _h2) = rig.start();
     let mut b2 = Broker::accept(&rig).await;
     b2.auto_ack = false;
     let again = result_of(&b2.until_result().await);
-    assert_eq!(again.reason, Some(ReasonCode::RunnerDraining), "replayed after the restart");
+    assert_eq!(
+        again.reason,
+        Some(ReasonCode::RunnerDraining),
+        "replayed after the restart"
+    );
     b2.send(BrokerToRunner::Ack(lr_proto::Ack {
         job: JobId("job-2".into()),
         seq: 1,
