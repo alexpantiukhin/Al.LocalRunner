@@ -107,10 +107,14 @@ async fn a_broker_that_refused_the_order_at_intake_is_offered_it_again_after_the
     until(&lan, "order placed", || lan.orders().len() == 1).await;
     rig.step(16).await;
     until(&far, "the far broker refused it", || far.orders().len() == 1).await;
-    until(&lan, "the order is back at the first broker", || {
-        lan.orders().len() == 2
-    })
-    .await;
+    rig.step(3).await;
+    assert_eq!(
+        lan.orders().len(),
+        2,
+        "lan {:?} far {:?}",
+        lan.received(),
+        far.received()
+    );
     far.set(|s| s.on_order = OnOrder::Accept);
     rig.step(200).await;
     assert_eq!(far.orders().len(), 1, "no second try while the exclusion lasts");
