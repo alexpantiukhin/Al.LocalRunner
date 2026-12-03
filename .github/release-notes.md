@@ -1,7 +1,7 @@
-**Added:** `[grace] start_s` (default 120 s): an order assigned to a runner that never starts it goes back to the queue; `explain` names the runner state (drain) and the time left. `upgrade` updates the broker OS service at its end after one rights prompt (`--yes` agrees, also without a terminal; `--no-elevate` leaves the line to you). Without `--compose`, `upgrade` prints the ready `upgrade --compose FILE` command for the compose files of running localrunner containers.
+**Added:** `localrunner reserve take|release|list`: a reservation holds memory, cores and tags of the pool like a running job, so the broker no longer starts its own orders on top of load it does not run, such as the jobs of the GitHub Actions runner on the same machine (#292). The hooks `ACTIONS_RUNNER_HOOK_JOB_STARTED` and `ACTIONS_RUNNER_HOOK_JOB_COMPLETED` take and release it; `install-runner` writes them. A reservation lapses after `--ttl` (6 hours by default) if it is never released, is kept in `broker.db` (schema 8) and is shown on the pool line of `runners` and in the pool use of `status`.
 
-**Changed:** the secrets of a restarted runner are checked after the restart by what the runner reports (the warning before the restart is gone). `upgrade` does not print the dashboard link again; a dashboard page that cannot reconnect for a minute says to run `localrunner dashboard` for a new link.
+**Changed:** `explain` and the capabilities probe name an intake refusal of a broker instead of reporting that the order fits (#295). When every broker refuses an order at intake, the hub rejects it with their code and figures.
 
-**Fixed:** `upgrade` without a terminal hung on a node with runner OS services: the step that starts them took the standard-input lock twice (#285, #281); the step now ends within 5 minutes and names the command to run by hand. A runner that refused an order while draining recorded it as received, so the broker's second assignment was dropped and the order stayed assigned forever (#286).
+**Fixed:** a broker that refused an order at intake stayed excluded for that order forever; it is now offered the order again after 300 s (#296).
 
-**Changed:** the plugin is at 0.23.0.
+**Changed:** the plugin is at 0.24.0.
