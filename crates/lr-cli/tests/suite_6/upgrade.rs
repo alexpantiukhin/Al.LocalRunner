@@ -1391,7 +1391,7 @@ fn a_second_console_made_on_another_thread_does_not_wait_for_the_first() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn a_step_that_never_answers_ends_after_its_limit_and_a_quick_one_returns_its_result() {
+async fn a_step_that_never_answers_ends_after_its_limit() {
     use lr_cli::commands::down_cmd::within;
     use std::time::Duration;
     let (release, stuck) = std::sync::mpsc::channel::<()>();
@@ -1404,5 +1404,13 @@ async fn a_step_that_never_answers_ends_after_its_limit_and_a_quick_one_returns_
     assert_eq!(never, None);
     assert_eq!(started.elapsed(), Duration::from_secs(300));
     drop(release);
-    assert_eq!(within(Duration::from_secs(300), || 5).await, Some(5));
+}
+
+#[tokio::test]
+async fn a_step_that_finishes_returns_its_result_to_the_caller() {
+    use lr_cli::commands::down_cmd::within;
+    assert_eq!(
+        within(std::time::Duration::from_secs(300), || 5).await,
+        Some(5)
+    );
 }
