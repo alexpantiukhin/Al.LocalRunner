@@ -24,7 +24,6 @@ async fn an_order_the_runner_never_starts_goes_back_to_the_queue_and_is_assigned
     hub.send(&order("a", req(512, 1, 60))).await;
     hub.accepted().await;
     assert_eq!(r.assign().await.job, JobId("a".into()));
-    r.acked(1).await;
     pass(&h, &r, &hub, 29).await;
     r.quiet().await;
     assert_eq!(

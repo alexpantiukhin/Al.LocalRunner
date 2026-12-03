@@ -103,6 +103,7 @@ async fn a_push_cut_off_after_its_write_is_not_lost_from_the_next_replay() {
         }),
         wake: Arc::new(Notify::new()),
         tail: Default::default(),
+        refused: Default::default(),
     };
     let job = JobId("j".into());
     let mut replay = Replay::default();
