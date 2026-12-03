@@ -673,3 +673,32 @@ fn a_start_now_answer_round_trips() {
         })
     ));
 }
+
+#[test]
+fn a_refusal_in_a_capabilities_reply_round_trips_and_is_absent_from_older_brokers() {
+    let v = serde_json::to_value(BrokerToHub::CapabilitiesReply(CapabilitiesReply {
+        req: 9,
+        zone: Zone::Remote,
+        runners: Vec::new(),
+        start_now: Some(false),
+        refusal: Some(IntakeRefusal {
+            code: ReasonCode::Rejected(RejectReason::SecretNotAllowed),
+            detail: "secret x is not allowed".into(),
+        }),
+    }))
+    .unwrap();
+    assert_eq!(v["refusal"]["code"], "rejected_secret_not_allowed");
+    let back: BrokerToHub = serde_json::from_value(v).unwrap();
+    let BrokerToHub::CapabilitiesReply(r) = back else {
+        panic!("a reply")
+    };
+    assert_eq!(r.refusal.unwrap().detail, "secret x is not allowed");
+    let old: BrokerToHub = serde_json::from_value(
+        json!({"type": "capabilities_reply", "req": 4, "zone": "lan", "runners": []}),
+    )
+    .unwrap();
+    let BrokerToHub::CapabilitiesReply(old) = old else {
+        panic!("a reply")
+    };
+    assert_eq!(old.refusal, None);
+}
