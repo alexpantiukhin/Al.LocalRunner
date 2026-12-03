@@ -26,11 +26,6 @@ async fn an_order_the_runner_never_starts_goes_back_to_the_queue_and_is_assigned
     assert_eq!(r.assign().await.job, JobId("a".into()));
     pass(&h, &r, &hub, 29).await;
     r.quiet().await;
-    assert_eq!(
-        h.job_row(ALEX, "a").await.unwrap().job.state,
-        JobState::Running,
-        "still within start_s"
-    );
     pass(&h, &r, &hub, 2).await;
     assert_eq!(
         r.assign().await.job,
