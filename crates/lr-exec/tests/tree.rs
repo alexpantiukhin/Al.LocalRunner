@@ -293,3 +293,18 @@ async fn linux_scope_probe_does_not_stall_a_single_threaded_runtime() {
     let outcome = finish(task).await;
     assert_eq!(outcome.state, JobState::Passed);
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn every_line_of_a_multi_line_command_runs() {
+    let (_manual, clock) = clock();
+    let spec = job(
+        "t",
+        600,
+        vec![step("s", "echo first-line\necho second-line", 30)],
+    );
+    let (task, out, _stop) = start(spec, clock);
+    let outcome = finish(task).await;
+    let text = out.text();
+    assert_eq!(outcome.state, JobState::Passed, "{text}");
+    assert!(text.contains("first-line") && text.contains("second-line"), "{text}");
+}
