@@ -99,6 +99,7 @@ fn zero_durations_and_sizes_refused() {
         ("orphans", "absent_after_min"),
         ("grace", "lost_min"),
         ("grace", "upgrade_hold_s"),
+        ("grace", "start_s"),
         ("results", "keep_hours"),
         ("pool", "mem_mb"),
         ("pool", "cpu"),

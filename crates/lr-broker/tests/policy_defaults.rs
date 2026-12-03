@@ -183,6 +183,12 @@ fn default_commands_trust_the_client() {
 }
 
 #[test]
+fn start_s_defaults_to_120_seconds_and_is_set_by_the_policy() {
+    assert_eq!(ok("").grace.start_s.get(), 120);
+    assert_eq!(ok("[grace]\nstart_s = 45\n").grace.start_s.get(), 45);
+}
+
+#[test]
 fn upgrade_hold_defaults_to_120_seconds() {
     assert_eq!(ok("").grace.upgrade_hold_s.get(), 120);
     assert_eq!(
