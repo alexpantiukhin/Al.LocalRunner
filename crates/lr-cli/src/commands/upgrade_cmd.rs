@@ -521,7 +521,7 @@ impl Job<'_> {
             );
             if self.layout.broker_is_service() {
                 println!(
-                    "the broker service keeps answering on the old protocol until `localrunner broker update-service` (administrator rights): this command does not update it, and the new hub and runners cannot use it before that"
+                    "the broker service keeps answering on the old protocol until it is updated: this command updates it at its end with `localrunner broker update-service` (administrator rights), and the new hub and runners cannot use it before that"
                 );
             }
         }
