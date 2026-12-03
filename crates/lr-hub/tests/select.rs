@@ -314,6 +314,64 @@ async fn rejection_by_every_broker_reaches_the_waiting_cli() {
 }
 
 #[tokio::test]
+async fn a_broker_that_says_it_would_refuse_the_order_is_not_chosen() {
+    let secret = ReasonCode::Rejected(RejectReason::SecretNotAllowed);
+    let mut rig = Rig::new();
+    rig.policy.brokers.order = vec!["lan-a".into(), "lan-b".into()];
+    rig.join("lan-a").await;
+    rig.join("lan-b").await;
+    let a = rig.broker(
+        "lan-a",
+        Zone::Lan,
+        Script::linux(Zone::Lan).refuses_the_probe(secret, "secret x is not allowed"),
+    );
+    let b = rig.broker("lan-b", Zone::Lan, Script::linux(Zone::Lan));
+    rig.start();
+    wait_connected(&[&a, &b]).await;
+    rig.cli()
+        .await
+        .submit(submit("remote", Some("linux")))
+        .await;
+    until(&b, "placed at the broker that takes it", || b.orders().len() == 1).await;
+    assert!(a.orders().is_empty(), "the refusing broker was never sent the order");
+}
+
+#[tokio::test]
+async fn when_every_broker_says_it_would_refuse_the_order_the_cli_gets_the_reason_of_each() {
+    let secret = ReasonCode::Rejected(RejectReason::SecretNotAllowed);
+    let mut rig = Rig::new();
+    rig.policy.brokers.order = vec!["lan-a".into(), "lan-b".into()];
+    rig.join("lan-a").await;
+    rig.join("lan-b").await;
+    let a = rig.broker(
+        "lan-a",
+        Zone::Lan,
+        Script::linux(Zone::Lan).refuses_the_probe(secret.clone(), "secret x: not for dev"),
+    );
+    let b = rig.broker(
+        "lan-b",
+        Zone::Lan,
+        Script::linux(Zone::Lan).refuses_the_probe(secret.clone(), "secret x: not on this one"),
+    );
+    rig.start();
+    wait_connected(&[&a, &b]).await;
+    let cli = rig.cli().await;
+    let mut req = submit("remote", Some("linux"));
+    req.wait = true;
+    let job = cli.submit(req).await;
+    match cli.reply().await {
+        CliReply::Rejected { code, detail } => {
+            assert_eq!(code, secret);
+            assert!(detail.contains("broker lan-a: secret x: not for dev"), "{detail}");
+            assert!(detail.contains("broker lan-b: secret x: not on this one"), "{detail}");
+        }
+        other => panic!("{other:?}"),
+    }
+    assert!(a.orders().is_empty() && b.orders().is_empty());
+    assert!(rig.active(&job).await.is_none());
+}
+
+#[tokio::test]
 async fn a_local_only_order_rejected_by_the_local_broker_does_not_search_replacement() {
     let mut rig = Rig::new();
     rig.join("lan-a").await;

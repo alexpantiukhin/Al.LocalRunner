@@ -31,6 +31,7 @@ pub struct Script {
     pub on_order: OnOrder,
     pub refuse: Option<ProtocolError>,
     pub start_now: Option<bool>,
+    pub refusal: Option<IntakeRefusal>,
     pub on_withdraw: OnWithdraw,
 }
 
@@ -75,6 +76,7 @@ impl Script {
             on_order: OnOrder::Accept,
             refuse: None,
             start_now: None,
+            refusal: None,
             on_withdraw: OnWithdraw::Ignore,
         }
     }
@@ -91,12 +93,22 @@ impl Script {
             on_order: OnOrder::Accept,
             refuse: None,
             start_now: None,
+            refusal: None,
             on_withdraw: OnWithdraw::Ignore,
         }
     }
 
     pub fn on_withdraw(mut self, on: OnWithdraw) -> Script {
         self.on_withdraw = on;
+        self
+    }
+
+    /// The probe is answered with a refusal, as a broker whose policy would refuse the order.
+    pub fn refuses_the_probe(mut self, code: ReasonCode, detail: &str) -> Script {
+        self.refusal = Some(IntakeRefusal {
+            code,
+            detail: detail.into(),
+        });
         self
     }
 
@@ -234,7 +246,7 @@ impl FakeBroker {
                         zone: zone.unwrap_or(Zone::Remote),
                         runners: script.runners.clone(),
                         start_now: q.probe.as_ref().and(script.start_now),
-                        refusal: None,
+                        refusal: q.probe.as_ref().and(script.refusal.clone()),
                     });
                     Self::reply(&t, &reply).await;
                 }
