@@ -8,8 +8,8 @@ use crate::MAX_SUBSCRIPTIONS;
 use lr_abstractions::{Frame, JobFilter, JobKey, JobRecord, JobRow, StatsQuery};
 use lr_core::{JobId, JobState};
 use lr_proto::{
-    split_text, BlockingJob, BrokerToHub, JobNeeds, JobSummary, LogChunk, PoolLoad, QueueItem,
-    ReadAnswer, ReadCall, ReadReply, ReadRequest, ReasonCode, RejectReason, Requested,
+    split_text, BlockingJob, BrokerToHub, DrainReason, JobNeeds, JobSummary, LogChunk, PoolLoad,
+    QueueItem, ReadAnswer, ReadCall, ReadReply, ReadRequest, ReasonCode, RejectReason, Requested,
     RunnerLiveness, RunningView, StatsFilter, StatusFilter, StatusView, WaitDetail, WireSource,
     CHUNK_TEXT_LIMIT,
 };
@@ -553,6 +553,26 @@ impl Engine {
                 RunnerLiveness::Stale => text.push_str(" (stale)"),
                 RunnerLiveness::Offline => text.push_str(" (offline)"),
             }
+            if slot.draining {
+                text.push_str(&format!(
+                    "; the runner is draining{} and takes no new job",
+                    match slot.drain_reason {
+                        Some(DrainReason::Upgrade) => " for an upgrade",
+                        Some(DrainReason::Lock) => " while an upgrade runs",
+                        Some(DrainReason::Down) => " to stop",
+                        None => "",
+                    }
+                ));
+            }
+        }
+        if let Some(due) = super::lost::start_deadline(j, self.start_s()) {
+            text.push_str(&format!(
+                "; the order goes back to the queue {} if the runner has not started it",
+                match due.0.saturating_sub(now.0) {
+                    0 => "now".to_string(),
+                    left => format!("in {}", age_text(left)),
+                }
+            ));
         }
         if let Some(c) = &j.cancel {
             text.push_str(&format!(

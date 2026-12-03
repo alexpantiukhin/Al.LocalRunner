@@ -108,6 +108,13 @@ pub trait RunnerStore: Send + Sync {
     /// seq 1.
     async fn forget_finished(&self, before: Timestamp) -> Result<usize, StoreError>;
 
+    /// Forgets everything stored about `job`: pending and closed outbox entries, the seq
+    /// counters and the received seq, so the job counts from seq 1 again on both streams. Used
+    /// for an order the runner refused and the broker took back into its queue: the broker
+    /// restarts the streams of a requeued order at 1, and a runner that kept its old counters
+    /// would drop the next assignment of the same order as a repeat.
+    async fn forget_job(&self, job: &JobId) -> Result<(), StoreError>;
+
     /// Adds or replaces a service by name.
     async fn upsert_service(&self, service: ServiceRow) -> Result<(), StoreError>;
 

@@ -79,15 +79,17 @@ pub fn proceed(
 
 /// The standard input and output of the process, for building a [`Console`].
 pub struct Stdio {
-    input: std::io::StdinLock<'static>,
+    input: std::io::BufReader<std::io::Stdin>,
     out: std::io::Stdout,
 }
 
 impl Stdio {
-    /// Locks standard input.
+    /// Takes standard input without holding its lock: a second `Stdio` made in another thread
+    /// while this one lives (the rights prompt of a step that `upgrade` runs on a worker
+    /// thread) does not wait for this one.
     pub fn new() -> Stdio {
         Stdio {
-            input: std::io::stdin().lock(),
+            input: std::io::BufReader::new(std::io::stdin()),
             out: std::io::stdout(),
         }
     }

@@ -129,6 +129,42 @@ fn the_time_of_a_running_job_ticks_in_the_grid_and_in_the_card_without_a_new_sna
     assert_eq!(out["paused"], out["after"], "a paused page stands still");
 }
 
+const RESTART: &str = r#"
+  var clock = 1700000000000;
+  Date.now = function () { return clock; };
+  var shown = function () { return { hidden: $("conn-hint").hidden, text: $("conn-hint").textContent }; };
+  sources[0].onopen(); await tick();
+  sources[0].onerror();
+  out.first = shown();
+  clock += 59000; sources[0].onerror();
+  out.before_a_minute = shown();
+  clock += 2000; sources[0].onerror();
+  out.after_a_minute = shown();
+  sources[0].onopen(); await tick();
+  out.back = shown();
+  clock += 100000; sources[0].onerror();
+  out.new_outage = shown();
+"#;
+
+#[test]
+fn a_page_that_cannot_reconnect_for_a_minute_says_to_ask_for_a_new_link() {
+    let out = run(RESTART, "a_page_that_cannot_reconnect_for_a_minute");
+    assert_eq!(out["first"]["hidden"], true, "{out}");
+    assert_eq!(out["before_a_minute"]["hidden"], true, "{out}");
+    assert_eq!(out["after_a_minute"]["hidden"], false, "{out}");
+    let text = out["after_a_minute"]["text"].as_str().unwrap();
+    assert!(text.contains("localrunner dashboard"), "{text}");
+    assert!(!text.contains("token"), "no secret on the page: {text}");
+    assert_eq!(
+        out["back"]["hidden"], true,
+        "the hint goes with the outage: {out}"
+    );
+    assert_eq!(
+        out["new_outage"]["hidden"], true,
+        "the minute counts from the new outage: {out}"
+    );
+}
+
 #[test]
 fn the_chosen_step_follows_the_run_and_a_missing_section_is_said() {
     let next = running(StepState::Passed, StepState::Running, JobState::Running);

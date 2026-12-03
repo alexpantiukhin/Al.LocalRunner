@@ -1,7 +1,7 @@
 use crate::diag::Diag;
 use lr_abstractions::{Clock, Frame, Level, OutboxEntry, OutboxKind, RunnerStore, StoreError};
 use lr_core::JobId;
-use lr_proto::{Chunk, RunnerToBroker};
+use lr_proto::{Chunk, ReasonCode, RunnerToBroker};
 use serde_json::Value;
 use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex};
@@ -39,6 +39,7 @@ pub(crate) struct Outbox {
     pub(crate) diag: Arc<Diag>,
     pub(crate) wake: Arc<Notify>,
     pub(crate) tail: Mutex<Tail>,
+    pub(crate) refused: Mutex<HashMap<JobId, u64>>,
 }
 
 struct Unsure<'a> {
@@ -55,7 +56,29 @@ impl Drop for Unsure<'_> {
     }
 }
 
+fn refused_for_drain(msg: &RunnerToBroker) -> bool {
+    matches!(msg, RunnerToBroker::JobResult(r) if r.reason == Some(ReasonCode::RunnerDraining))
+}
+
 impl Outbox {
+    fn mark_refused(&self, job: &JobId, seq: u64) {
+        self.refused
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .insert(job.clone(), seq);
+    }
+
+    /// True once, when `acked` covers the refusal of `job` for drain that is still waiting for
+    /// the broker: the broker has taken the order back and restarts its streams at 1, so the
+    /// runner must forget the job as well.
+    pub(crate) fn take_refused(&self, job: &JobId, acked: u64) -> bool {
+        let mut refused = self.refused.lock().unwrap_or_else(|p| p.into_inner());
+        match refused.get(job) {
+            Some(seq) if *seq <= acked => refused.remove(job).is_some(),
+            _ => false,
+        }
+    }
+
     pub(crate) fn forget_tail(&self) {
         let mut tail = self.tail.lock().unwrap_or_else(|p| p.into_inner());
         tail.entries.clear();
@@ -102,6 +125,9 @@ impl Outbox {
             .await;
         unsure.settled = true;
         let seq = stored?;
+        if refused_for_drain(msg) {
+            self.mark_refused(job, seq);
+        }
         self.remember(OutboxEntry {
             job: job.clone(),
             seq,
@@ -183,6 +209,12 @@ impl Replay {
         };
         let mut frames = Vec::new();
         for e in entries {
+            if e.kind == OutboxKind::JobResult
+                && serde_json::from_str::<RunnerToBroker>(&e.payload)
+                    .is_ok_and(|m| refused_for_drain(&m))
+            {
+                outbox.mark_refused(&e.job, e.seq);
+            }
             let sent = self.sent.get(&e.job).copied().unwrap_or(0);
             if e.seq <= sent {
                 continue;

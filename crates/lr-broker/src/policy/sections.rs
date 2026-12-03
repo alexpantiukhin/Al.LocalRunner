@@ -133,6 +133,9 @@ pub struct GraceSection {
     /// `upgrade_hold_s`, default 120: how long same-machine orders wait for a runner that
     /// left to be replaced by an upgrade.
     pub upgrade_hold_s: NonZeroU64,
+    /// `start_s`, default 120: how long the broker waits for the runner it assigned an order
+    /// to to report that the job started; after that the order goes back to the queue.
+    pub start_s: NonZeroU64,
 }
 
 impl Default for GraceSection {
@@ -140,6 +143,7 @@ impl Default for GraceSection {
         GraceSection {
             lost_min: nz(3),
             upgrade_hold_s: nz(120),
+            start_s: nz(120),
         }
     }
 }

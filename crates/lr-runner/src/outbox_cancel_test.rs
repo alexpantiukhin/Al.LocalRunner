@@ -57,6 +57,10 @@ impl RunnerStore for StuckAfterWrite {
     async fn forget_finished(&self, before: Timestamp) -> Result<usize, StoreError> {
         self.inner.forget_finished(before).await
     }
+
+    async fn forget_job(&self, job: &JobId) -> Result<(), StoreError> {
+        self.inner.forget_job(job).await
+    }
     async fn upsert_service(&self, service: ServiceRow) -> Result<(), StoreError> {
         self.inner.upsert_service(service).await
     }
@@ -99,6 +103,7 @@ async fn a_push_cut_off_after_its_write_is_not_lost_from_the_next_replay() {
         }),
         wake: Arc::new(Notify::new()),
         tail: Default::default(),
+        refused: Default::default(),
     };
     let job = JobId("j".into());
     let mut replay = Replay::default();

@@ -40,6 +40,75 @@ impl Docker for OsDocker {
     }
 }
 
+/// The containers of this machine that Docker runs, as far as the hint after `upgrade` needs.
+pub trait Containers {
+    /// For every running container that Compose started: its image and the value of its
+    /// `com.docker.compose.project.config_files` label (comma-separated paths). Empty without
+    /// Docker or without containers.
+    fn compose_containers(&self) -> Vec<(String, String)>;
+}
+
+impl Containers for OsDocker {
+    fn compose_containers(&self) -> Vec<(String, String)> {
+        let Ok(out) = std::process::Command::new("docker")
+            .args([
+                "ps",
+                "--format",
+                "{{.Image}}\t{{.Label \"com.docker.compose.project.config_files\"}}",
+            ])
+            .stdin(std::process::Stdio::null())
+            .output()
+        else {
+            return Vec::new();
+        };
+        if !out.status.success() {
+            return Vec::new();
+        }
+        String::from_utf8_lossy(&out.stdout)
+            .lines()
+            .filter_map(|l| {
+                let (image, files) = l.split_once('\t')?;
+                (!files.trim().is_empty()).then(|| (image.to_string(), files.trim().to_string()))
+            })
+            .collect()
+    }
+}
+
+/// The hint after an `upgrade` run without `--compose`: for each compose file that started a
+/// running `localrunner` container of this machine (its image tag is a `localrunner` one) and
+/// still names a tag other than `new`, the command that updates it. The files come from the
+/// containers Docker reports, never from a search of the disk; `read` gives a file's text, and
+/// nothing is changed. Empty when Docker is not there, nothing runs, or every file is current.
+pub fn hint_lines(
+    docker: &dyn Containers,
+    new: &str,
+    read: impl Fn(&Path) -> Option<String>,
+) -> Vec<String> {
+    let mut seen = BTreeSet::new();
+    let mut lines = Vec::new();
+    for (image, files) in docker.compose_containers() {
+        if !MARKERS.iter().any(|m| image.contains(m)) {
+            continue;
+        }
+        for file in files.split(',').map(str::trim).filter(|f| !f.is_empty()) {
+            let path = PathBuf::from(file);
+            if !seen.insert(path.clone()) {
+                continue;
+            }
+            let Some(text) = read(&path) else { continue };
+            let (_, old) = retag(&text, new);
+            if old.is_empty() {
+                continue;
+            }
+            lines.push(format!(
+                "compose {file}: runs localrunner containers on {}, not {new}; update them with: localrunner upgrade --compose \"{file}\" (it asks first, `--yes` agrees)",
+                old.iter().cloned().collect::<Vec<_>>().join(", ")
+            ));
+        }
+    }
+    lines
+}
+
 /// A service of a compose file that runs `localrunner`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Service {

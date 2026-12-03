@@ -157,6 +157,7 @@ macro_rules! runner_store_contract {
             runner::runner_outbox_keeps_order_until_acked,
             runner::runner_outbox_discard_and_clear,
             runner::finished_jobs_are_forgotten_after_the_keep_period,
+            runner::a_forgotten_job_counts_from_seq_one_again,
             runner::service_registry_upsert_list_remove,
             runner::cache_index_keyed_by_client_project_and_name,
             runner::runner_outbox_backlog_counts_pending_and_oldest,

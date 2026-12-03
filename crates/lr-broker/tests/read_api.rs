@@ -743,7 +743,7 @@ async fn pass_time_heard(h: &Harness, r: &mut Conn, alex: &mut Conn, steps: u64)
 
 #[tokio::test]
 async fn explain_of_a_granted_order_says_how_long_it_waits_and_when_the_runner_answered() {
-    let h = Harness::start("");
+    let h = Harness::start("[grace]\nstart_s = 600\n");
     let mut r = h.member_runner("r1", "10.0.0.7", linux()).await;
     let mut alex = h.local_hub("alex").await;
     alex.send(&order("j1", req(512, 1, 60))).await;
@@ -757,6 +757,30 @@ async fn explain_of_a_granted_order_says_how_long_it_waits_and_when_the_runner_a
     assert!(text.contains("the runner answered 20 s ago"), "{text}");
     assert!(
         !text.contains("stale") && !text.contains("offline"),
+        "{text}"
+    );
+    assert!(
+        text.contains("the order goes back to the queue in 8 min if the runner has not started it"),
+        "{text}"
+    );
+}
+
+#[tokio::test]
+async fn explain_of_a_granted_order_names_a_draining_runner() {
+    let h = Harness::start("");
+    let mut r = h.member_runner("r1", "10.0.0.7", linux()).await;
+    let mut alex = h.local_hub("alex").await;
+    alex.send(&order("j1", req(512, 1, 60))).await;
+    alex.accepted().await;
+    r.assign().await;
+    r.send(&RunnerToBroker::Drain {
+        reason: Some(DrainReason::Upgrade),
+    })
+    .await;
+    alex.sync().await;
+    let text = explain_text(alex.read(explain_of("j1")).await);
+    assert!(
+        text.contains("the runner is draining for an upgrade and takes no new job"),
         "{text}"
     );
 }

@@ -741,10 +741,17 @@
   }
   function schedule() { if (!timer) timer = setTimeout(function () { timer = null; refresh(); }, 300); }
   function connect() {
-    var conn = $("conn");
+    var conn = $("conn"), hint = $("conn-hint"), downSince = null;
     var es = new EventSource("/api/events");
-    es.onopen = function () { conn.textContent = "live"; conn.className = "conn live"; refresh(); };
-    es.onerror = function () { conn.textContent = "reconnecting…"; conn.className = "conn down"; };
+    es.onopen = function () { downSince = null; hint.hidden = true; conn.textContent = "live"; conn.className = "conn live"; refresh(); };
+    es.onerror = function () {
+      conn.textContent = "reconnecting…"; conn.className = "conn down";
+      if (downSince === null) downSince = Date.now();
+      if (Date.now() - downSince >= 60000) {
+        hint.textContent = "The hub may have restarted and this link no longer works: run `localrunner dashboard` for a new one.";
+        hint.hidden = false;
+      }
+    };
     es.addEventListener("update", function () {
       if (S.paused) { S.missed += 1; $("pause").textContent = "Resume (" + S.missed + " new)"; } else { schedule(); }
     });

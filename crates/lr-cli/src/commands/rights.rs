@@ -128,7 +128,7 @@ pub fn ask_for_rights_consent(
     if session.dry_run || session.elevated || session.child {
         return Ok(Outcome::Here);
     }
-    if session.no_elevate || !console.terminal {
+    if session.no_elevate || (!console.terminal && !yes) {
         return Err(format!(
             "{} needs administrator rights; run: {}",
             need.what,
@@ -258,11 +258,23 @@ pub fn run_with_rights(
 /// `args` elevated and returns its exit code; without one, with `--no-elevate` or on a no
 /// it returns `None` and the command keeps the hint it already printed.
 pub fn offer(need: &Need<'_>, session: &Session, args: &[String]) -> Option<i32> {
+    offer_consent(need, session, args, false)
+}
+
+/// [`offer`] where `yes` says the user has already agreed (`--yes` of the command that left
+/// the step): nothing is asked, and a session without a terminal elevates all the same (a UAC
+/// prompt or `sudo`) instead of printing the command; `--no-elevate` still wins.
+pub fn offer_consent(
+    need: &Need<'_>,
+    session: &Session,
+    args: &[String],
+    yes: bool,
+) -> Option<i32> {
     let exe = this_binary().ok()?;
     let mut stdio = Stdio::new();
     let mut console = stdio.console();
     let mut err = std::io::stderr();
-    match ask_for_rights(
+    match ask_for_rights_consent(
         need,
         session,
         args,
@@ -270,6 +282,8 @@ pub fn offer(need: &Need<'_>, session: &Session, args: &[String]) -> Option<i32>
         &OsElevator,
         Os::current(),
         &exe,
+        None,
+        yes,
         &mut err,
     ) {
         Ok(Outcome::Elevated(code)) => Some(code),

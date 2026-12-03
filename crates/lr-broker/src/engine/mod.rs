@@ -486,6 +486,10 @@ impl Engine {
         self.policy.file().grace.upgrade_hold_s.get()
     }
 
+    pub(crate) fn start_s(&self) -> u64 {
+        self.policy.file().grace.start_s.get()
+    }
+
     pub(crate) fn lost_kill_s(&self) -> u64 {
         self.policy.file().grace.lost_min.get().saturating_mul(60)
     }

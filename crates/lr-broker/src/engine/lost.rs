@@ -16,6 +16,17 @@ pub(crate) fn held_deadline(job: &Job, grace_s: u64) -> Option<Timestamp> {
     Some(job.gone_since?.plus_secs(grace_s))
 }
 
+/// When an order assigned to a runner that has not reported the start goes back to the queue:
+/// `None` for a started order, one the runner has dropped off (its own hold applies) and one
+/// that is being cancelled.
+pub(crate) fn start_deadline(job: &Job, start_s: u64) -> Option<Timestamp> {
+    if job.started_at.is_some() || job.gone_since.is_some() || job.cancel.is_some() {
+        return None;
+    }
+    job.runner.as_ref()?;
+    Some(job.assigned_at.plus_secs(start_s))
+}
+
 pub(crate) fn lost_deadline(job: &Job, grace_s: u64) -> Option<Timestamp> {
     let started = job.started_at?;
     let timeout_s = job.entry.order.requirements.timeout_s;
@@ -54,6 +65,24 @@ impl Engine {
         changed |= !held.is_empty();
         for i in held.into_iter().rev() {
             let job = self.active.remove(i);
+            self.requeue_or_retry(job).await;
+        }
+        let start_s = self.start_s();
+        let unstarted: Vec<usize> = (0..self.active.len())
+            .filter(|&i| start_deadline(&self.active[i], start_s).is_some_and(|d| now >= d))
+            .collect();
+        changed |= !unstarted.is_empty();
+        for i in unstarted.into_iter().rev() {
+            let job = self.active.remove(i);
+            self.diag(
+                lr_abstractions::Level::Warn,
+                "order not started by its runner in time, back to the queue",
+                &[
+                    ("job", &job.key.job.0),
+                    ("runner", job.runner.as_deref().unwrap_or_default()),
+                    ("start_s", &start_s.to_string()),
+                ],
+            );
             self.requeue_or_retry(job).await;
         }
         let past_grace = now >= self.booted_at.plus_secs(grace_s);

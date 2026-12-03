@@ -10,7 +10,9 @@ use super::down_cmd::{down_for, down_mode, wait_for_runners, IpcRoles, Roles, Wa
 use super::setup::{binary_name, default_bin_dir, upgrade_plan};
 use super::up_cmd::{running_roles, starter, up_with, up_with_services, RunningRoles, Spawn};
 use super::upgrade_jobs::{activity, choose, Activity, Mode, WaitProgress};
-use super::upgrade_pool::{plan_lines, pool, reconnected, report_lines, PoolRunner, Reconnected};
+use super::upgrade_pool::{
+    plan_lines, pool, reconnected, report_lines, unset_secret_lines, PoolRunner, Reconnected,
+};
 use crate::os_service::{apply_all, Action, DryRun, OsSystem, System};
 use crate::paths::Layout;
 use crate::render::{Card, Level, Out, Report};
@@ -306,39 +308,6 @@ fn with_owner_env<T>(
     result
 }
 
-/// The warnings about the `env:` secrets of the running runners `names` that `upgrade` would
-/// start without their variable: a runner restarted by `upgrade` gets the environment of the
-/// shell that runs it, so a variable unset there (`env` gives its value) is lost unless the
-/// runner has a service-manager unit (`has_unit`) that sets it. Names only, never values.
-pub fn restart_env_warnings(
-    layout: &Layout,
-    names: &std::collections::BTreeSet<String>,
-    has_unit: impl Fn(&str) -> bool,
-    env: impl Fn(&str) -> Option<String>,
-) -> Vec<String> {
-    let mut out = Vec::new();
-    for name in names.iter().filter(|n| !has_unit(n)) {
-        let Some(text) = crate::build::runner_config_path(layout, name, None)
-            .and_then(|p| std::fs::read_to_string(p).ok())
-        else {
-            continue;
-        };
-        let Ok(table) = text.parse::<toml::Table>() else {
-            continue;
-        };
-        for (secret, from) in crate::runner_config::secret_sources(&table) {
-            if let crate::runner_config::SecretFrom::Env(var) = from {
-                if env(&var).is_none_or(|v| v.is_empty()) {
-                    out.push(format!(
-                        "runner {name}: secret {secret} comes from the variable {var}, which is not set here; the restarted runner will not have it (store it with `localrunner secret set {name} {secret}` or start the runner through its unit)"
-                    ));
-                }
-            }
-        }
-    }
-    out
-}
-
 /// Whether this process only fetches the release and hands over to the downloaded binary (it
 /// is the installed one). The downloaded binary does the replacing and asks for the service
 /// update itself, so the installed one must not ask again.
@@ -349,6 +318,10 @@ pub fn is_relay(args: &UpgradeArgs) -> bool {
     std::env::current_exe()
         .is_ok_and(|exe| super::upgrade_fetch::is_installed(&exe, &dir.join(binary_name())))
 }
+
+/// The plan's line about a broker that runs as an OS service: the step at the end of the run
+/// and what agrees to it.
+pub const BROKER_SERVICE_PLAN: &str = "the broker runs as an OS service with its own copy of the binary: at the end this command updates it with `localrunner broker update-service` (administrator rights: a UAC prompt or sudo; `--yes` agrees to it, `--no-elevate` leaves it to you); the service restarts for a moment and running jobs go on";
 
 /// Whether `upgrade` ends with the offer to update the broker service: only the process that
 /// replaced the binaries, after a real run, on a machine whose broker is a service.
@@ -453,25 +426,6 @@ pub async fn upgrade(
         yes,
     };
     let start = unit_starter(installed.clone());
-    for line in restart_env_warnings(
-        layout,
-        &running.runners,
-        |name| {
-            crate::os_service::autostart::unit_for_argv(&[
-                "runner".into(),
-                "run".into(),
-                "--name".into(),
-                name.to_string(),
-            ])
-            .is_some_and(|unit| {
-                crate::os_service::home_dir()
-                    .is_ok_and(|h| h.join(".config/systemd/user").join(unit).is_file())
-            })
-        },
-        |var| std::env::var(var).ok(),
-    ) {
-        eprintln!("warning: {line}");
-    }
     let system: &dyn System = if dry_run { &DryRun } else { &OsSystem };
     let mut stdio = Stdio::new();
     let mut console = stdio.console();
@@ -567,7 +521,7 @@ impl Job<'_> {
             );
             if self.layout.broker_is_service() {
                 println!(
-                    "the broker service keeps answering on the old protocol until `localrunner broker update-service` (administrator rights): this command does not update it, and the new hub and runners cannot use it before that"
+                    "the broker service keeps answering on the old protocol until it is updated: this command updates it at its end with `localrunner broker update-service` (administrator rights), and the new hub and runners cannot use it before that"
                 );
             }
         }
@@ -588,9 +542,7 @@ impl Job<'_> {
             again.retain(|r| *r != RoleArg::Runner);
         }
         if self.running.broker && service {
-            println!(
-                "the broker runs as an OS service with its own copy of the binary: this command does not touch it; update it afterwards with `localrunner broker update-service`, which needs administrator rights (see README, \"Update\")"
-            );
+            println!("{BROKER_SERVICE_PLAN}");
         }
         for name in &services {
             roles.say(&crate::os_service::runner_service::upgrade_line(
@@ -701,7 +653,11 @@ impl Job<'_> {
         let dashboard_line = match dashboard_was_running && !self.dry_run {
             false => None,
             true => Some(match roles.start_dashboard().await {
-                Ok(link) => (Level::Info, format!("dashboard: started again: {link}")),
+                Ok(_) => (
+                    Level::Info,
+                    "dashboard: started again; the old link stopped working, get a new one with `localrunner dashboard`"
+                        .to_string(),
+                ),
                 Err(e) => (
                     Level::Warn,
                     format!(
@@ -723,7 +679,7 @@ impl Job<'_> {
         if !left.is_empty() {
             code = 1;
         }
-        let restarted = self.reconnects(roles, &left).await;
+        let (restarted, listed) = self.reconnects(roles, &left).await;
         let os = crate::os_service::Os::current();
         let mut summary = Report::new();
         match left.is_empty() {
@@ -744,6 +700,9 @@ impl Job<'_> {
             ),
         }
         for line in report_lines(self.pool, &restarted, self.new, protocol_changed) {
+            summary.line(Level::Warn, line);
+        }
+        for line in unset_secret_lines(&listed, &restarted) {
             summary.line(Level::Warn, line);
         }
         if let Some((level, line)) = dashboard_line {
@@ -783,7 +742,7 @@ impl Job<'_> {
         &self,
         roles: &dyn Roles,
         services: &std::collections::BTreeSet<String>,
-    ) -> Vec<(String, Reconnected)> {
+    ) -> (Vec<(String, Reconnected)>, Vec<PoolRunner>) {
         let names: Vec<String> = self
             .running
             .runners
@@ -792,7 +751,7 @@ impl Job<'_> {
             .cloned()
             .collect();
         if names.is_empty() {
-            return Vec::new();
+            return (Vec::new(), Vec::new());
         }
         let until = tokio::time::Instant::now() + RECONNECT_WITHIN;
         let mut now = Vec::new();
@@ -810,7 +769,7 @@ impl Job<'_> {
                 || seen.iter().all(|(_, back)| *back == Reconnected::Yes)
                 || tokio::time::Instant::now() >= until
             {
-                return seen
+                let seen = seen
                     .into_iter()
                     .map(|(n, back)| match back {
                         Reconnected::No => {
@@ -822,6 +781,7 @@ impl Job<'_> {
                         other => (n, other),
                     })
                     .collect();
+                return (seen, now);
             }
             tokio::time::sleep(RECONNECT_POLL).await;
         }
