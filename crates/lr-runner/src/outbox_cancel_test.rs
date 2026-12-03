@@ -57,6 +57,10 @@ impl RunnerStore for StuckAfterWrite {
     async fn forget_finished(&self, before: Timestamp) -> Result<usize, StoreError> {
         self.inner.forget_finished(before).await
     }
+
+    async fn forget_job(&self, job: &JobId) -> Result<(), StoreError> {
+        self.inner.forget_job(job).await
+    }
     async fn upsert_service(&self, service: ServiceRow) -> Result<(), StoreError> {
         self.inner.upsert_service(service).await
     }

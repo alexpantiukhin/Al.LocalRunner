@@ -436,6 +436,7 @@ impl RunnerAgent {
             diag: diag.clone(),
             wake: wake.clone(),
             tail: Default::default(),
+            refused: Default::default(),
         };
         let (control_tx, control_rx) = mpsc::channel(CONTROL_QUEUE);
         let lost_since = Some(deps.clock.now());

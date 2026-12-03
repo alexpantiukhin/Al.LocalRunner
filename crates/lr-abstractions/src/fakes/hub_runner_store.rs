@@ -323,6 +323,13 @@ impl RunnerStore for MemoryRunnerStore {
         Ok(done.len())
     }
 
+    async fn forget_job(&self, job: &JobId) -> Result<(), StoreError> {
+        let mut s = self.state.lock().unwrap();
+        s.received.remove(job);
+        s.outbox.restart("", job);
+        Ok(())
+    }
+
     async fn upsert_service(&self, service: ServiceRow) -> Result<(), StoreError> {
         self.state
             .lock()

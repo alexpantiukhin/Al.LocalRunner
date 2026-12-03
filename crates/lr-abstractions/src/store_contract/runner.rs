@@ -168,6 +168,38 @@ pub async fn finished_jobs_are_forgotten_after_the_keep_period(store: &dyn Runne
     assert_eq!(store.forget_finished(at(100)).await.unwrap(), 0);
 }
 
+/// A job the runner refused and the broker took back counts from seq 1 on both streams once it
+/// is forgotten, pending entries included; other jobs keep their counters.
+pub async fn a_forgotten_job_counts_from_seq_one_again(store: &dyn RunnerStore) {
+    let (refused, other) = (id("refused"), id("other"));
+    store.accept_seq(&refused, 1).await.unwrap();
+    store.accept_seq(&other, 1).await.unwrap();
+    store
+        .push_outbox(&refused, OutboxKind::JobResult, "r".into(), at(1))
+        .await
+        .unwrap();
+    store
+        .push_outbox(&other, OutboxKind::Chunk, "x".into(), at(1))
+        .await
+        .unwrap();
+    store.ack_outbox(&refused, 1).await.unwrap();
+    store.forget_job(&refused).await.unwrap();
+    assert_eq!(store.last_seq(&refused).await.unwrap(), 0);
+    assert!(store.accept_seq(&refused, 1).await.unwrap());
+    let again = store
+        .push_outbox(&refused, OutboxKind::Started, "s".into(), at(2))
+        .await
+        .unwrap();
+    assert_eq!(again, 1);
+    assert_eq!(store.last_seq(&other).await.unwrap(), 1);
+    let next = store
+        .push_outbox(&other, OutboxKind::Chunk, "y".into(), at(2))
+        .await
+        .unwrap();
+    assert_eq!(next, 2);
+    store.forget_job(&id("never-seen")).await.unwrap();
+}
+
 /// The backlog counts unacknowledged entries and the oldest of them (spec 12.2).
 pub async fn runner_outbox_backlog_counts_pending_and_oldest(store: &dyn RunnerStore) {
     assert_eq!(

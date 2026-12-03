@@ -156,6 +156,19 @@ impl RunnerStore for SqliteRunnerStore {
             .await
     }
 
+    async fn forget_job(&self, job: &JobId) -> Result<(), StoreError> {
+        let job = job.clone();
+        self.db
+            .run(move |c| {
+                write(c, |tx| {
+                    tx.execute("DELETE FROM runner_outbox WHERE job_id = ?1", [&job.0])?;
+                    tx.execute("DELETE FROM runner_recv WHERE job_id = ?1", [&job.0])?;
+                    Ok(())
+                })
+            })
+            .await
+    }
+
     async fn upsert_service(&self, s: ServiceRow) -> Result<(), StoreError> {
         self.db
             .run(move |c| {

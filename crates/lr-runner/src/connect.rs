@@ -242,7 +242,26 @@ impl Session<'_> {
                 &[("job", &a.job.0), ("error", &e.to_string())],
             );
         }
+        self.forget_if_refused(&a.job, a.seq).await;
         self.shared.wake.notify_one();
+    }
+
+    async fn forget_if_refused(&self, job: &JobId, acked: u64) {
+        if !self.shared.outbox.take_refused(job, acked) {
+            return;
+        }
+        match self.shared.deps.store.forget_job(job).await {
+            Ok(()) => self.shared.diag.event(
+                Level::Info,
+                "refused order forgotten, the broker may send it again",
+                &[("job", &job.0)],
+            ),
+            Err(e) => self.shared.diag.event(
+                Level::Error,
+                "refused order not forgotten",
+                &[("job", &job.0), ("error", &e.to_string())],
+            ),
+        }
     }
 
     async fn on_resume(&self, r: &Resume) {
@@ -254,6 +273,7 @@ impl Session<'_> {
                     &[("job", &p.job.0), ("error", &e.to_string())],
                 );
             }
+            self.forget_if_refused(&p.job, p.last_seq).await;
         }
     }
 
