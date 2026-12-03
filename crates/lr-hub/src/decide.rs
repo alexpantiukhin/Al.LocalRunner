@@ -1,4 +1,4 @@
-use crate::engine::{Engine, Event, LOCAL_BROKER, MOVE_CHECK_S, MOVE_PAUSE_S};
+use crate::engine::{Engine, Event, EXCLUDE_S, LOCAL_BROKER, MOVE_CHECK_S, MOVE_PAUSE_S};
 use crate::limits::{Overflow, RECENT_MAX};
 use crate::orders::order_payload;
 use crate::select::{allowed_zones, broker_zone, Candidate, Choice, Decision};
@@ -20,11 +20,12 @@ impl Engine {
         track.gen = track.gen.wrapping_add(1);
         track.stage = Stage::Selecting;
         track.next_select = None;
+        track.expire_exclusions(self.s.clock.now());
         let gen = track.gen;
         let candidates: Vec<Candidate> = self
             .links
             .iter()
-            .filter(|(n, _)| !track.excluded.contains(*n))
+            .filter(|(n, _)| !track.excluded.contains_key(*n))
             .map(|(n, l)| Candidate {
                 name: n.clone(),
                 zone: broker_zone(n, l.zone),
@@ -87,11 +88,12 @@ impl Engine {
                 continue;
             };
             track.moved_until = Some(now.plus_secs(MOVE_CHECK_S));
+            track.expire_exclusions(now);
             let gen = track.gen;
             let candidates: Vec<Candidate> = self
                 .links
                 .iter()
-                .filter(|(n, _)| !track.excluded.contains(*n))
+                .filter(|(n, _)| !track.excluded.contains_key(*n))
                 .map(|(n, l)| Candidate {
                     name: n.clone(),
                     zone: broker_zone(n, l.zone),
@@ -279,15 +281,29 @@ impl Engine {
         if let Some(l) = self.links.get_mut(from) {
             l.forget(job);
         }
-        if code != ReasonCode::Moved {
-            track.excluded.insert(from.to_string());
+        let refused = (code != ReasonCode::Moved).then(|| {
+            track
+                .excluded
+                .insert(from.to_string(), now.plus_secs(EXCLUDE_S));
             track.rejections.push((from.to_string(), detail.clone()));
+            let line = format!(
+                "=== refused: broker {from} refused the order at intake: {detail}; it is offered there again in {EXCLUDE_S} s ===\n"
+            );
             track.last_rejection = Some((code, detail));
-        }
+            line
+        });
         track.order.broker = None;
         track.order.last_seq = 0;
         track.runner = None;
         self.start_selection(job);
+        if let Some(line) = refused {
+            self.s.diag(
+                Level::Info,
+                "a broker refused an order at intake",
+                &[("job", &job.0), ("broker", from)],
+            );
+            self.log_copy(job, &line).await;
+        }
     }
 
     async fn finish(&mut self, job: &JobId, line: String, reply: CliReply, state: JobState) {

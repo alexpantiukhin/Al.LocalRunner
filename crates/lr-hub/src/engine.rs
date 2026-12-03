@@ -35,6 +35,9 @@ const EVENT_QUEUE: usize = 1024;
 const TICK: Duration = Duration::from_secs(1);
 pub(crate) const MOVE_CHECK_S: u64 = 15;
 pub(crate) const MOVE_PAUSE_S: u64 = 60;
+/// How long a broker that refused an order at intake is not offered that order again: the cause
+/// (a policy, a runner) can be fixed meanwhile.
+pub(crate) const EXCLUDE_S: u64 = 300;
 const RELEASE_WAIT: Duration = Duration::from_secs(5);
 
 pub(crate) struct Shared {

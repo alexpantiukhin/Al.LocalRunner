@@ -234,6 +234,7 @@ impl FakeBroker {
                         zone: zone.unwrap_or(Zone::Remote),
                         runners: script.runners.clone(),
                         start_now: q.probe.as_ref().and(script.start_now),
+                        refusal: None,
                     });
                     Self::reply(&t, &reply).await;
                 }

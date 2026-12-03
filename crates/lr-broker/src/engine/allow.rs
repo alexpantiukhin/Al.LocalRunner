@@ -13,6 +13,10 @@ fn shell_word(value: &str) -> String {
     }
 }
 
+fn named_rule(label: &str) -> String {
+    format!("label {label} may use only the names from the runner list")
+}
+
 const RESTARTED: &str = "runners have not come back after the broker restart, retry";
 
 impl Engine {
@@ -20,6 +24,34 @@ impl Engine {
         &self,
         entry: &QueueEntry,
         spec: &OrderSpec,
+    ) -> Result<(), (RejectReason, String)> {
+        self.allowed_secrets_and_services(entry)?;
+        let label = &entry.client.label;
+        if self.policy.file().command_mode(&entry.client.key, label) == CommandMode::Named {
+            self.named_only(label, spec)?;
+        }
+        Ok(())
+    }
+
+    /// The part of [`Engine::allowed`] that the requirements alone decide, for a verdict on an
+    /// order whose steps are not at hand: secrets, services and, under `mode = "named"`, the
+    /// command names the requirements carry.
+    pub(crate) fn allowed_by_requirements(
+        &self,
+        entry: &QueueEntry,
+    ) -> Result<(), (RejectReason, String)> {
+        self.allowed_secrets_and_services(entry)?;
+        let label = &entry.client.label;
+        let commands = &entry.order.requirements.commands;
+        if self.policy.file().command_mode(&entry.client.key, label) == CommandMode::Named {
+            self.unknown_command(label, commands.iter().map(String::as_str))?;
+        }
+        Ok(())
+    }
+
+    fn allowed_secrets_and_services(
+        &self,
+        entry: &QueueEntry,
     ) -> Result<(), (RejectReason, String)> {
         let file = self.policy.file();
         let label = &entry.client.label;
@@ -40,9 +72,6 @@ impl Engine {
                 RejectReason::ServiceNotAllowed,
                 self.not_allowed("service", name, label, ""),
             ));
-        }
-        if file.command_mode(&entry.client.key, label) == CommandMode::Named {
-            self.named_only(label, spec)?;
         }
         Ok(())
     }
@@ -117,7 +146,7 @@ impl Engine {
     }
 
     fn named_only(&self, label: &str, spec: &OrderSpec) -> Result<(), (RejectReason, String)> {
-        let rule = format!("label {label} may use only the names from the runner list");
+        let rule = named_rule(label);
         if spec.steps.is_empty() {
             return Err((
                 RejectReason::CommandNotAllowed,
@@ -130,15 +159,21 @@ impl Engine {
                 format!("steps per zone are not available to a client limited to names: {rule}"),
             ));
         }
+        self.unknown_command(label, spec.all_steps().map(|s| s.command.as_str()))
+    }
+
+    fn unknown_command<'a>(
+        &self,
+        label: &str,
+        mut commands: impl Iterator<Item = &'a str>,
+    ) -> Result<(), (RejectReason, String)> {
+        let rule = named_rule(label);
         let known: BTreeSet<&str> = self
             .runners
             .values()
             .flat_map(|slot| slot.wire.commands.iter().map(String::as_str))
             .collect();
-        let Some(step) = spec
-            .all_steps()
-            .find(|s| !known.contains(s.command.as_str()))
-        else {
+        let Some(command) = commands.find(|c| !known.contains(c)) else {
             return Ok(());
         };
         let restored = self.runners.values().any(|slot| slot.restored);
@@ -158,8 +193,7 @@ impl Engine {
         Err((
             RejectReason::CommandNotAllowed,
             format!(
-                "command {} is not among the runner names: {rule} ({names})",
-                step.command
+                "command {command} is not among the runner names: {rule} ({names})"
             ),
         ))
     }

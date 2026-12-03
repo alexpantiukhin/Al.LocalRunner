@@ -5,7 +5,7 @@ use super::orders::{overridden, reject_reason};
 use super::service_budget::{cheapest_service_mb, service_cost_mb, with_extra};
 use super::Engine;
 use lr_core::{check_runners, QueueEntry, Reject};
-use lr_proto::{OrderSpec, RejectReason};
+use lr_proto::{RejectReason, ResourceOverride};
 
 impl Engine {
     /// Policy and runner checks of an order at intake, with the memory of its services: the
@@ -14,7 +14,7 @@ impl Engine {
     pub(crate) fn admit_fit(
         &self,
         entry: &QueueEntry,
-        spec: &OrderSpec,
+        overrides: &ResourceOverride,
     ) -> Result<(), (RejectReason, String)> {
         let req = &entry.order.requirements;
         let extra = cheapest_service_mb(self.runners.values(), req, false);
@@ -29,7 +29,7 @@ impl Engine {
         let policy = self.policy.policy();
         let raised = with_extra(entry.clone(), extra);
         policy.admit(&raised.order, &raised.client).map_err(|r| {
-            overridden(&r, &spec.overrides, req, policy.pool())
+            overridden(&r, overrides, req, policy.pool())
                 .unwrap_or_else(|| (reject_reason(&r), with_services(r.to_string())))
         })?;
         self.fits_a_runner(entry).map_err(|r| {

@@ -277,13 +277,24 @@ impl Engine {
         );
     }
 
-    fn admit(&self, entry: &QueueEntry, spec: &OrderSpec) -> Result<(), (RejectReason, String)> {
+    pub(super) fn admit(
+        &self,
+        entry: &QueueEntry,
+        spec: &OrderSpec,
+    ) -> Result<(), (RejectReason, String)> {
+        self.queue_limit(&entry.client.key)?;
+        Self::zones_have_steps(spec)?;
+        self.allowed(entry, spec)?;
+        self.admit_fit(entry, &spec.overrides)
+    }
+
+    pub(super) fn queue_limit(&self, client: &str) -> Result<(), (RejectReason, String)> {
         let limit = self.policy.file().limits.max_active_per_client.get() as usize;
         let active = self
             .queue
             .iter()
             .chain(self.active.iter())
-            .filter(|j| j.key.client == entry.client.key)
+            .filter(|j| j.key.client == client)
             .count();
         if active >= limit {
             return Err((
@@ -291,9 +302,7 @@ impl Engine {
                 format!("the client has {active} active orders, the limit is {limit}"),
             ));
         }
-        Self::zones_have_steps(spec)?;
-        self.allowed(entry, spec)?;
-        self.admit_fit(entry, spec)
+        Ok(())
     }
 
     /// An order with steps per zone may only allow zones it has steps for.

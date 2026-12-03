@@ -660,6 +660,7 @@ fn a_start_now_answer_round_trips() {
         zone: Zone::Remote,
         runners: Vec::new(),
         start_now: Some(true),
+        refusal: None,
     }))
     .unwrap();
     assert_eq!(v["start_now"], true);

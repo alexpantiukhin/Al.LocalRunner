@@ -189,7 +189,13 @@ impl Engine {
     pub(crate) fn capabilities(&self, conn: ConnId, client: &Client, q: CapabilitiesQuery) {
         let viewer = Self::viewer(client);
         let now = self.now();
-        let start_now = q.probe.map(|spec| self.would_start_now(client, *spec, now));
+        let refusal = q
+            .probe
+            .as_ref()
+            .and_then(|spec| self.intake_refusal(client, spec));
+        let start_now = q.probe.map(|spec| {
+            refusal.is_none() && self.would_start_now(client, *spec, now)
+        });
         let runners = self
             .runners
             .iter()
@@ -209,6 +215,7 @@ impl Engine {
                 zone: self.zone_of_peer(&client.endpoint),
                 runners,
                 start_now,
+                refusal,
             }),
         );
     }
