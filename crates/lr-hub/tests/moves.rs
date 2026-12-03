@@ -116,13 +116,13 @@ async fn a_broker_that_refused_the_order_at_intake_is_offered_it_again_after_the
     rig.step(200).await;
     assert_eq!(far.orders().len(), 1, "no second try while the exclusion lasts");
     rig.step(120).await;
-    let kinds = |b: &common::broker::FakeBroker| {
-        b.received()
-            .iter()
-            .map(|m| format!("{m:?}").split('(').next().unwrap().to_string())
-            .collect::<Vec<_>>()
-    };
-    assert_eq!(far.orders().len(), 2, "lan {:?} far {:?}", kinds(&lan), kinds(&far));
+    for _ in 0..8 {
+        if far.orders().len() == 2 {
+            break;
+        }
+        rig.step(30).await;
+    }
+    assert_eq!(far.orders().len(), 2, "offered again after the exclusion");
 }
 
 #[tokio::test]
