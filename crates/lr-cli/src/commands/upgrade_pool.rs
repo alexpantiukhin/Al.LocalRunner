@@ -31,6 +31,9 @@ pub struct PoolRunner {
     pub online: bool,
     /// How it is updated.
     pub kind: Kind,
+    /// Its declared secrets that have no value now, as (name, source); a `keychain` source is
+    /// never listed because this build does not read it.
+    pub unset_secrets: Vec<(String, String)>,
 }
 
 const LOCAL: &str = "local:";
@@ -55,6 +58,13 @@ pub fn rows(infos: impl IntoIterator<Item = RunnerInfo>, own: &[String]) -> Vec<
     infos
         .into_iter()
         .map(|r| PoolRunner {
+            unset_secrets: r
+                .caps
+                .secrets
+                .iter()
+                .filter(|(_, s)| !s.set && s.source != "keychain")
+                .map(|(n, s)| (n.clone(), s.source.clone()))
+                .collect(),
             name: r.name,
             machine: r.caps.machine.map(|m| m.0),
             version: r.caps.version,
@@ -179,6 +189,28 @@ pub enum Reconnected {
     Refused(String),
     /// It is online, but on this other version.
     OtherVersion(String),
+}
+
+/// The lines about the secrets that a runner `upgrade` restarted has no value for now, read from
+/// what the runner itself reported to its broker after the restart (so a unit's environment
+/// file counts the same as the shell): names and sources only, never values. A runner that did
+/// not come back is not judged here.
+pub fn unset_secret_lines(listed: &[PoolRunner], restarted: &[(String, Reconnected)]) -> Vec<String> {
+    let mut out = Vec::new();
+    for (name, back) in restarted {
+        if !matches!(back, Reconnected::Yes | Reconnected::OtherVersion(_)) {
+            continue;
+        }
+        let Some(row) = listed.iter().find(|r| is_own(r, name) && r.online) else {
+            continue;
+        };
+        for (secret, source) in &row.unset_secrets {
+            out.push(format!(
+                "runner {name}: secret {secret} (source {source}) has no value after the restart; jobs that need it will not start here (see `localrunner runners {name}`, store a value with `localrunner secret set {name} {secret}`)"
+            ));
+        }
+    }
+    out
 }
 
 /// The report's lines after the replacement: the runners of this installation that `upgrade`

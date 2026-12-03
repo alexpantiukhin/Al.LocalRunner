@@ -8,7 +8,9 @@ use lr_cli::commands::upgrade_cmd::{
     Verdict,
 };
 use lr_cli::commands::upgrade_jobs::{pages, Activity, RunningJob, WaitProgress};
-use lr_cli::commands::upgrade_pool::{plan_lines, report_lines, Kind, PoolRunner, Reconnected};
+use lr_cli::commands::upgrade_pool::{
+    plan_lines, report_lines, unset_secret_lines, Kind, PoolRunner, Reconnected,
+};
 use lr_cli::commands::RoleArg;
 use lr_cli::os_service::{Action, System};
 use lr_proto::{DownMode, DrainReason};
@@ -791,7 +793,16 @@ fn peer(name: &str, machine: &str, version: Option<&str>, online: bool) -> PoolR
         version: version.map(String::from),
         online,
         kind: Kind::Unknown,
+        unset_secrets: Vec::new(),
     }
+}
+
+fn with_unset(mut r: PoolRunner, secrets: &[(&str, &str)]) -> PoolRunner {
+    r.unset_secrets = secrets
+        .iter()
+        .map(|(n, s)| (n.to_string(), s.to_string()))
+        .collect();
+    r
 }
 
 #[test]
@@ -819,6 +830,7 @@ fn a_runner_that_joined_from_another_machine_is_not_called_an_unknown_machine() 
         version: Some("0.12.0".into()),
         online: true,
         kind: Kind::Unknown,
+        unset_secrets: Vec::new(),
     };
     let planned = plan_lines(std::slice::from_ref(&joined), "0.14.0").join("\n");
     assert!(
@@ -907,6 +919,46 @@ async fn a_restarted_runner_of_this_installation_is_not_reported_as_still_on_the
     let said = report_of(&o);
     assert!(!said.contains("r1"), "{said}");
     assert!(said.contains("linux on ci-1: still on 0.1.0"), "{said}");
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_restarted_runner_is_warned_about_a_secret_it_reports_without_a_value_and_only_then() {
+    let mut c = case("0.1.0 (protocol 1.0)", "0.1.1 (protocol 1.0)");
+    c.pool = vec![peer("local:r1", "local:alex", Some("0.1.0"), true)];
+    c.after_restart = vec![with_unset(
+        peer("local:r1", "local:alex", Some("0.1.1"), true),
+        &[("cargo_token", "env")],
+    )];
+    let o = run(c).await;
+    assert!(o.result.is_ok(), "{:?}", o.result);
+    let said = report_of(&o);
+    assert!(
+        said.contains("runner r1: secret cargo_token (source env) has no value after the restart"),
+        "{said}"
+    );
+    assert!(!said.contains("not set here"), "{said}");
+    let mut quiet = case("0.1.0 (protocol 1.0)", "0.1.1 (protocol 1.0)");
+    quiet.pool = vec![peer("local:r1", "local:alex", Some("0.1.0"), true)];
+    quiet.after_restart = vec![peer("local:r1", "local:alex", Some("0.1.1"), true)];
+    let o = run(quiet).await;
+    assert!(!report_of(&o).contains("has no value"), "{:?}", o.said);
+    assert!(
+        !o.said.join("\n").contains("warning: runner r1: secret"),
+        "no warning before the restart: {:?}",
+        o.said
+    );
+}
+
+#[test]
+fn a_runner_that_did_not_come_back_or_keeps_its_secret_in_the_keychain_is_not_judged_on_secrets() {
+    let listed = [with_unset(
+        peer("local:r1", "local:alex", Some("0.1.1"), true),
+        &[("t", "env")],
+    )];
+    let back = unset_secret_lines(&listed, &[("r1".into(), Reconnected::No)]);
+    assert!(back.is_empty(), "{back:?}");
+    let other = unset_secret_lines(&listed, &[("r1".into(), Reconnected::OtherVersion("0.1.0".into()))]);
+    assert_eq!(other.len(), 1, "{other:?}");
 }
 
 #[tokio::test(start_paused = true)]
@@ -1119,6 +1171,23 @@ fn the_runners_of_this_installation_are_not_part_of_the_pool() {
         .map(|p| (p.name.as_str(), p.machine.as_deref()))
         .collect();
     assert_eq!(names, [("r1", Some("ci-9")), ("peer", Some("ci-1"))]);
+    let mut declared = info("s1", "ci-1", "0.1.0");
+    for (name, source, set) in [("kc", "keychain", false), ("f", "file", false), ("e", "env", true)] {
+        declared.caps.secrets.insert(
+            name.into(),
+            lr_proto::WireSecret {
+                source: source.into(),
+                set,
+                checked_at: None,
+            },
+        );
+    }
+    let got = rows(vec![declared], &[]);
+    assert_eq!(
+        got[0].unset_secrets,
+        vec![("f".to_string(), "file".to_string())],
+        "only a secret that has no value and is not in the keychain"
+    );
 }
 
 struct BusySecond {
