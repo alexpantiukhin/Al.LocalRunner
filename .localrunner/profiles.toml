@@ -52,6 +52,21 @@ mem_mb    = 1024
 cpu       = 1
 tags      = ["cargo"]
 
+[profile.rust-clean]
+steps = [
+  { name = "tool",  command = "cargo sweep --version", timeout_s = 60 },
+  { name = "sweep", command = "cargo sweep --time {days}", timeout_s = 900 },
+]
+timeout_s = 1000
+mem_mb    = 512
+cpu       = 1
+tags      = ["cargo"]
+cache     = ["target"]
+
+[profile.rust-clean.args.days]
+pattern = "[0-9]+"
+default = "14"
+
 [profile.rust-fmt-fix]
 command   = "cargo fmt --all"
 timeout_s = 120
