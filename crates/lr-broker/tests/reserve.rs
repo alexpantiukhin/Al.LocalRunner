@@ -51,7 +51,9 @@ async fn an_order_that_fits_beside_a_reservation_starts_at_once() {
 #[tokio::test]
 async fn an_exclusive_tag_of_a_reservation_keeps_orders_with_that_tag_waiting() {
     let h = Harness::start("");
-    let mut r = h.member_runner("r1", "10.0.0.7", caps(&["linux"], 16384, 8)).await;
+    let mut tagged = caps(&["linux"], 16384, 8);
+    tagged.tags.insert("android-emulator".into());
+    let mut r = h.member_runner("r1", "10.0.0.7", tagged).await;
     let mut agent = h.member_hub("laptop", "agent", "10.0.0.20").await;
     let mut row = hold("ci-runner-1", 1024, 1);
     row.exclusive = vec!["android-emulator".into()];
@@ -79,7 +81,10 @@ async fn a_reservation_that_is_never_released_lapses_with_its_time() {
         .unwrap();
     agent.send(&order("j1", req(512, 1, 600))).await;
     assert!(agent.accepted().await.waiting.is_some());
-    h.clock.advance(Duration::from_secs(61));
+    for _ in 0..3 {
+        h.clock.advance(Duration::from_secs(21));
+        h.heartbeat(&r, "r1").await;
+    }
     h.poke().await;
     assert_eq!(r.assign().await.job, JobId("j1".into()));
     assert!(h.handle.reserve_list().await.unwrap().is_empty());
