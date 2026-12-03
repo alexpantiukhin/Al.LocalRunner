@@ -379,7 +379,7 @@ impl Engine {
             })
             .filter(|s| filter.since.is_none_or(|t| s.queued_at >= t))
             .filter(|s| filter.state.is_none_or(|st| s.state == st))
-            .filter(|s| !filter.active_only)
+            .filter(|_| !filter.active_only)
             .take(limit)
             .cloned()
             .collect();
