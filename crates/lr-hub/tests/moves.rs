@@ -112,8 +112,8 @@ async fn a_broker_that_refused_the_order_at_intake_is_offered_it_again_after_the
         lan.orders().len(),
         2,
         "lan {:?} far {:?}",
-        lan.received(),
-        far.received()
+        lan.received().iter().map(|m| format!("{m:?}").split('(').next().unwrap().to_string()).collect::<Vec<_>>(),
+        far.received().iter().map(|m| format!("{m:?}").split('(').next().unwrap().to_string()).collect::<Vec<_>>()
     );
     far.set(|s| s.on_order = OnOrder::Accept);
     rig.step(200).await;
