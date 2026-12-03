@@ -2,9 +2,9 @@ use lr_abstractions::fakes::FakeNetwork;
 use lr_abstractions::{Frame, Listener, Peer, PeerAccess, Transport};
 use lr_core::{Endpoint, JobId, JobState, MachineRef, Timestamp, Zone};
 use lr_proto::{
-    decode, Accepted, BrokerToHub, CapabilitiesReply, Chunk, HubCancel, HubToBroker, JobResult,
-    NotWaiting, Order, ProtocolError, ReasonCode, Rejected, Returned, RunnerCaps, StartedNotice,
-    Welcome, WireCapabilities, PROTOCOL_VERSION,
+    decode, Accepted, BrokerToHub, CapabilitiesReply, Chunk, HubCancel, HubToBroker, IntakeRefusal,
+    JobResult, NotWaiting, Order, ProtocolError, ReasonCode, Rejected, Returned, RunnerCaps,
+    StartedNotice, Welcome, WireCapabilities, PROTOCOL_VERSION,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex};
@@ -31,6 +31,7 @@ pub struct Script {
     pub on_order: OnOrder,
     pub refuse: Option<ProtocolError>,
     pub start_now: Option<bool>,
+    pub refusal: Option<IntakeRefusal>,
     pub on_withdraw: OnWithdraw,
 }
 
@@ -75,6 +76,7 @@ impl Script {
             on_order: OnOrder::Accept,
             refuse: None,
             start_now: None,
+            refusal: None,
             on_withdraw: OnWithdraw::Ignore,
         }
     }
@@ -91,12 +93,22 @@ impl Script {
             on_order: OnOrder::Accept,
             refuse: None,
             start_now: None,
+            refusal: None,
             on_withdraw: OnWithdraw::Ignore,
         }
     }
 
     pub fn on_withdraw(mut self, on: OnWithdraw) -> Script {
         self.on_withdraw = on;
+        self
+    }
+
+    /// The probe is answered with a refusal, as a broker whose policy would refuse the order.
+    pub fn refuses_the_probe(mut self, code: ReasonCode, detail: &str) -> Script {
+        self.refusal = Some(IntakeRefusal {
+            code,
+            detail: detail.into(),
+        });
         self
     }
 
@@ -224,7 +236,13 @@ impl FakeBroker {
             let Ok(msg) = decode::<HubToBroker>(frame.as_bytes()) else {
                 continue;
             };
-            self.state.lock().unwrap().received.push(msg.clone());
+            {
+                let mut state = self.state.lock().unwrap();
+                state.received.push(msg.clone());
+                if let HubToBroker::Order(o) = &msg {
+                    state.seq.remove(&o.job);
+                }
+            }
             self.touch();
             let script = self.script();
             match msg {
@@ -234,6 +252,7 @@ impl FakeBroker {
                         zone: zone.unwrap_or(Zone::Remote),
                         runners: script.runners.clone(),
                         start_now: q.probe.as_ref().and(script.start_now),
+                        refusal: q.probe.as_ref().and(script.refusal.clone()),
                     });
                     Self::reply(&t, &reply).await;
                 }

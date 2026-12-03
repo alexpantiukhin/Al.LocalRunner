@@ -1,6 +1,6 @@
 mod common;
 
-use common::broker::{OnWithdraw, Script};
+use common::broker::{OnOrder, OnWithdraw, Script};
 use common::*;
 use lr_core::Zone;
 use lr_proto::{CancelRequest, CancelTarget, CliReply, CliRequest, ReasonCode};
@@ -44,6 +44,96 @@ async fn a_waiting_order_is_asked_back_and_placed_where_it_starts_now() {
     rig.step(16).await;
     until(&lan, "withdrawn", || lan.withdraws() == 1).await;
     until(&far, "placed again", || far.orders().len() == 1).await;
+}
+
+#[tokio::test]
+async fn a_broker_that_would_refuse_the_order_is_not_a_place_to_move_it_to() {
+    let secret = ReasonCode::Rejected(lr_proto::RejectReason::SecretNotAllowed);
+    let mut rig = Rig::new();
+    rig.join("far").await;
+    rig.join("lan-a").await;
+    let far = rig.broker(
+        "far",
+        Zone::Remote,
+        Script::linux(Zone::Remote)
+            .start_now(true)
+            .refuses_the_probe(secret, "secret x is not allowed for label dev"),
+    );
+    let lan = rig.broker(
+        "lan-a",
+        Zone::Lan,
+        Script::linux(Zone::Lan)
+            .start_now(false)
+            .on_withdraw(OnWithdraw::Return),
+    );
+    rig.start();
+    wait_connected(&[&far, &lan]).await;
+    rig.cli()
+        .await
+        .submit(submit("remote", Some("linux")))
+        .await;
+    until(&lan, "order placed", || lan.orders().len() == 1).await;
+    rig.step(40).await;
+    assert_eq!(
+        lan.withdraws(),
+        0,
+        "the order is not taken back for nothing"
+    );
+    assert!(far.orders().is_empty());
+}
+
+#[tokio::test]
+async fn a_broker_that_refused_the_order_at_intake_is_offered_it_again_after_the_exclusion() {
+    let mut rig = Rig::new();
+    rig.join("far").await;
+    rig.join("lan-a").await;
+    let refuse = ReasonCode::Rejected(lr_proto::RejectReason::SecretNotAllowed);
+    let far = rig.broker(
+        "far",
+        Zone::Remote,
+        Script::linux(Zone::Remote)
+            .start_now(false)
+            .on_order(OnOrder::Reject(refuse, "secret x is not allowed".into())),
+    );
+    let lan = rig.broker(
+        "lan-a",
+        Zone::Lan,
+        Script::linux(Zone::Lan)
+            .start_now(false)
+            .on_withdraw(OnWithdraw::Return),
+    );
+    rig.start();
+    wait_connected(&[&far, &lan]).await;
+    rig.cli()
+        .await
+        .submit(submit("remote", Some("linux")))
+        .await;
+    until(&lan, "order placed", || lan.orders().len() == 1).await;
+    far.set(|s| s.start_now = Some(true));
+    rig.step(16).await;
+    until(&far, "the far broker refused it", || {
+        far.orders().len() == 1
+    })
+    .await;
+    until(&lan, "the order is back at the first broker", || {
+        lan.orders().len() == 2
+    })
+    .await;
+    far.set(|s| s.on_order = OnOrder::Accept);
+    rig.step(200).await;
+    assert_eq!(
+        far.orders().len(),
+        1,
+        "no second try while the exclusion lasts"
+    );
+    rig.step(120).await;
+    for _ in 0..8 {
+        if far.orders().len() == 2 {
+            break;
+        }
+        rig.step(30).await;
+    }
+    assert_eq!(far.orders().len(), 2, "offered again after the exclusion");
 }
 
 #[tokio::test]

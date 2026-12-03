@@ -531,6 +531,41 @@ pub enum ClientAction {
     },
 }
 
+/// `reserve ...`.
+#[derive(Subcommand, Debug)]
+pub enum ReserveAction {
+    /// Hold memory, cores and tags of the pool for load that runs outside the broker, such as a
+    /// job of the GitHub Actions runner of this machine; the same name again replaces the
+    /// reservation and restarts its time.
+    Take {
+        /// Who holds it, for example `ci-runner-1`; one holder, one reservation.
+        name: String,
+        /// Memory to hold: MB (`6144`) or with a unit (`6g`, `512m`).
+        #[arg(long, value_name = "SIZE", value_parser = parse_mem_mb)]
+        mem: u64,
+        /// Cores to hold.
+        #[arg(long, value_name = "CORES", value_parser = clap::value_parser!(u32).range(1..))]
+        cpu: u32,
+        /// A tag the holder uses (shared); repeat the flag for several.
+        #[arg(long = "tag", value_name = "TAG")]
+        tags: Vec<String>,
+        /// A tag the holder uses alone, as `exclusive` does in a profile; repeat for several.
+        #[arg(long, value_name = "TAG")]
+        exclusive: Vec<String>,
+        /// After this time the reservation lapses by itself, in case it is never released:
+        /// `90s`, `15m` or `2h`.
+        #[arg(long, value_name = "TIME", default_value = "6h", value_parser = super::upgrade_cmd::parse_duration)]
+        ttl: std::time::Duration,
+    },
+    /// Release a reservation; one that is gone is not an error.
+    Release {
+        /// Holder name.
+        name: String,
+    },
+    /// The reservations held now.
+    List,
+}
+
 /// A role for `init`, `install` and `autostart`.
 #[derive(ValueEnum, Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RoleArg {

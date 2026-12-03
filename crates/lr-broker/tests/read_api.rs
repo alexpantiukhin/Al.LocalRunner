@@ -1694,3 +1694,26 @@ async fn fits_request_returns_the_same_list_as_explain_for_the_same_requirements
     assert_eq!(asked, explained);
     assert_eq!(asked.iter().filter(|f| f.fits).count(), 1);
 }
+
+#[tokio::test]
+async fn fits_of_an_order_the_broker_would_refuse_say_so_for_every_runner() {
+    let h = Harness::start("");
+    let (_runners, mut alex) = one_fits_of_three(&h).await;
+    let mut needs = emulator_needed();
+    needs.secrets.insert("token".into());
+    let fits = fits_answer(alex.read(fits_query(needs)).await);
+    assert_eq!(fits.len(), 3);
+    for f in &fits {
+        assert!(!f.fits, "{f:?}");
+        assert!(
+            f.reasons[0]
+                .starts_with("the broker would refuse the order: secret token is not allowed"),
+            "{f:?}"
+        );
+    }
+    let plain = fits_answer(alex.read(fits_query(emulator_needed())).await);
+    assert!(
+        plain[0].fits,
+        "an order the broker takes keeps the verdict of the runner"
+    );
+}

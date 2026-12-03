@@ -5,8 +5,8 @@ use async_trait::async_trait;
 use lr_abstractions::{
     Admission, Applied, BrokerStore, Inbound, Intake, JobFilter, JobKey, JobRecord, JobSpecRow,
     Join, JoinCodeRow, LogAppend, MachineRow, OrderRow, OutboxBacklog, OutboxEntry, OutboxKind,
-    Placement, PruneLimits, PruneReport, Revoked, RunnerRow, RunnerState, Stats, StatsQuery,
-    StepUpdate, StoreError, Transition,
+    Placement, PruneLimits, PruneReport, ReserveRow, Revoked, RunnerRow, RunnerState, Stats,
+    StatsQuery, StepUpdate, StoreError, Transition,
 };
 use lr_core::{JobId, Timestamp};
 use std::any::Any;
@@ -210,6 +210,19 @@ impl BrokerStore for SqliteBrokerStore {
 
     async fn join_codes(&self) -> Result<Vec<JoinCodeRow>, StoreError> {
         self.db.run(|c| registry::join_codes(c)).await
+    }
+
+    async fn put_reserve(&self, row: ReserveRow) -> Result<(), StoreError> {
+        self.db.run(move |c| registry::put_reserve(c, row)).await
+    }
+
+    async fn drop_reserve(&self, name: &str) -> Result<bool, StoreError> {
+        let name = name.to_string();
+        self.db.run(move |c| registry::drop_reserve(c, &name)).await
+    }
+
+    async fn reserves(&self) -> Result<Vec<ReserveRow>, StoreError> {
+        self.db.run(|c| registry::reserves(c)).await
     }
 
     async fn redeem(&self, join: Join) -> Result<MachineRow, StoreError> {

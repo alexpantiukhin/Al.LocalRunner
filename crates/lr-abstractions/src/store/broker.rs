@@ -1,7 +1,7 @@
 use super::broker_rows::{
     Admission, Applied, Inbound, Intake, JobKey, JobRecord, JobSpecRow, Join, JoinCodeRow,
-    LogAppend, MachineRow, OrderRow, Placement, PruneLimits, PruneReport, Revoked, RunnerRow,
-    RunnerState, StepUpdate, Transition,
+    LogAppend, MachineRow, OrderRow, Placement, PruneLimits, PruneReport, ReserveRow, Revoked,
+    RunnerRow, RunnerState, StepUpdate, Transition,
 };
 use super::query::{JobFilter, Stats, StatsQuery};
 use super::{OutboxBacklog, OutboxEntry, OutboxKind, StoreError};
@@ -141,6 +141,15 @@ pub trait BrokerStore: Send + Sync {
 
     /// All join codes.
     async fn join_codes(&self) -> Result<Vec<JoinCodeRow>, StoreError>;
+
+    /// Stores the reservation, replacing the one of the same name.
+    async fn put_reserve(&self, row: ReserveRow) -> Result<(), StoreError>;
+
+    /// Drops the reservation `name`; `false` when there is none.
+    async fn drop_reserve(&self, name: &str) -> Result<bool, StoreError>;
+
+    /// All reservations, by name.
+    async fn reserves(&self) -> Result<Vec<ReserveRow>, StoreError>;
 
     /// Records a join and spends one use of the code in one write, so an interrupted join
     /// costs no use (spec 3.8). Fails without any change when the code is unknown, expired,

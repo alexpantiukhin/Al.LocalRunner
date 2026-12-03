@@ -1,6 +1,11 @@
 use super::{Client, Engine};
-use lr_core::{routing::suitable_for, ClientView, Requirements};
-use lr_proto::{RunnerFit, RunnerLiveness, LONG_OFFLINE_S};
+use lr_core::{
+    routing::suitable_for, ClientView, Declared, JobId, Order, QueueEntry, Requirements,
+};
+use lr_proto::{
+    IntakeRefusal, OrderSpec, ReasonCode, RejectReason, ResourceOverride, RunnerFit,
+    RunnerLiveness, LONG_OFFLINE_S,
+};
 
 pub(crate) fn client_view(client: &Client) -> ClientView {
     ClientView {
@@ -11,7 +16,75 @@ pub(crate) fn client_view(client: &Client) -> ClientView {
     }
 }
 
+fn refusal((reason, detail): (RejectReason, String)) -> IntakeRefusal {
+    IntakeRefusal {
+        code: ReasonCode::Rejected(reason),
+        detail,
+    }
+}
+
 impl Engine {
+    /// What this broker would answer to `spec` of `client` at intake, by the rules that decide
+    /// an arriving order (limit of active orders, zones, policy, runners); `None` when it
+    /// would take the order. Nothing is queued.
+    pub(crate) fn intake_refusal(
+        &self,
+        client: &Client,
+        spec: &OrderSpec,
+    ) -> Option<IntakeRefusal> {
+        let mut spec = spec.clone();
+        spec.requirements.commands = self.command_names(&client.key, &client.label, &spec);
+        let entry = self.queue_entry(client, &spec, JobId("#probe".into()));
+        self.admit(&entry, &spec).err().map(refusal)
+    }
+
+    /// The same verdict for requirements alone, when the steps are not at hand: it judges what
+    /// the requirements decide (limit of active orders, secrets, services, command names,
+    /// pool, runners).
+    pub(crate) fn intake_refusal_of(
+        &self,
+        client: &Client,
+        req: &Requirements,
+    ) -> Option<IntakeRefusal> {
+        let now = self.now();
+        let entry = QueueEntry {
+            order: Order {
+                job: JobId("#probe".into()),
+                requirements: req.clone(),
+                enqueued_at: now,
+                declared: Declared::default(),
+                wanted_priority: None,
+            },
+            client: client_view(client),
+            accepted_at: now,
+        };
+        self.queue_limit(&client.key)
+            .and_then(|()| self.allowed_by_requirements(&entry))
+            .and_then(|()| self.admit_fit(&entry, &ResourceOverride::default()))
+            .err()
+            .map(refusal)
+    }
+
+    /// [`Engine::fit_list`] for an order of `client` that is not at this broker yet: when the
+    /// broker would refuse the order at intake, no runner fits it, and each verdict says why.
+    pub(crate) fn fit_list_for_intake(
+        &self,
+        client: &Client,
+        req: &Requirements,
+    ) -> Vec<RunnerFit> {
+        let mut fits = self.fit_list(&client_view(client), req);
+        if let Some(r) = self.intake_refusal_of(client, req) {
+            for fit in &mut fits {
+                fit.fits = false;
+                fit.reasons.insert(
+                    0,
+                    format!("the broker would refuse the order: {}", r.detail),
+                );
+            }
+        }
+        fits
+    }
+
     fn verdicts(&self, client: &ClientView, req: &Requirements) -> Vec<(RunnerFit, bool)> {
         let now = self.now();
         self.runner_views()

@@ -97,6 +97,17 @@ impl Engine {
                 });
             }
         }
+        if runner.is_none() {
+            for row in self.reserves.values() {
+                for tag in row.tags.iter().chain(row.exclusive.iter()) {
+                    held.push(HeldTag {
+                        tag: tag.clone(),
+                        job: super::reserve::holder_id(&row.name),
+                        exclusive: row.exclusive.contains(tag) || pool.exclusive_tags.contains(tag),
+                    });
+                }
+            }
+        }
         held
     }
 
@@ -171,6 +182,7 @@ impl Engine {
             cpu_free,
             held_tags: self.held_tags(viewer, None),
             runners: self.runners.keys().cloned().collect(),
+            reserves: self.reserve_views(),
         }]
     }
 
@@ -189,7 +201,13 @@ impl Engine {
     pub(crate) fn capabilities(&self, conn: ConnId, client: &Client, q: CapabilitiesQuery) {
         let viewer = Self::viewer(client);
         let now = self.now();
-        let start_now = q.probe.map(|spec| self.would_start_now(client, *spec, now));
+        let refusal = q
+            .probe
+            .as_ref()
+            .and_then(|spec| self.intake_refusal(client, spec));
+        let start_now = q
+            .probe
+            .map(|spec| refusal.is_none() && self.would_start_now(client, *spec, now));
         let runners = self
             .runners
             .iter()
@@ -209,6 +227,7 @@ impl Engine {
                 zone: self.zone_of_peer(&client.endpoint),
                 runners,
                 start_now,
+                refusal,
             }),
         );
     }

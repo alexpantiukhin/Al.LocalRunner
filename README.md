@@ -368,6 +368,16 @@ localrunner client remove <name> [--yes]   # revoke a hub's key
 
 A code is valid for 1 hour and for the given number of joins. The address with the port must be reachable by the member. The certificate fingerprint is part of the code, so there is nothing to compare by hand. `runner remove` and `client remove` ask for confirmation; without a terminal (scripts, agents) they need `--yes`. `runner remove` takes the name as `runner list` prints it, and also with the `local:` prefix that `status` and the dashboard show; a name that is not registered is refused with the list of the registered ones.
 
+Load outside the broker. Jobs of the GitHub Actions runner that `install-runner` registers on the same machine run outside the broker, so it would start its own orders on top of them. The hooks of that runner (`ACTIONS_RUNNER_HOOK_JOB_STARTED` and `ACTIONS_RUNNER_HOOK_JOB_COMPLETED`, written by `install-runner`) reserve the pool while a workflow job runs:
+
+```
+localrunner reserve take actions-ci-1 --mem 4g --cpu 2 [--tag android] [--exclusive android-emulator] [--ttl 6h]
+localrunner reserve release actions-ci-1
+localrunner reserve list
+```
+
+A reservation holds memory, cores and tags like a running job: the pool budget and the exclusive tags hold for it, `runners` shows it on the pool line and `status` counts it in the pool use. One name is one reservation (taking it again replaces it and restarts its time); one that is never released lapses after `--ttl` (6 hours by default); reservations are kept in `broker.db` and survive a restart. `reserve` uses the broker's admin channel like `broker add`: the hook must run as a user that may use it (the OS user of the broker; for a broker installed as a service, see `broker add` above), otherwise the command fails and the hook, which always exits 0, leaves the workflow job uncounted.
+
 ## Runner
 
 Executes jobs, one at a time, with the resources declared in `runner.toml`.

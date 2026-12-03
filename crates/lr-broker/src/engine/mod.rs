@@ -25,6 +25,7 @@ mod orders;
 mod rate;
 mod read;
 mod recovery;
+mod reserve;
 mod retention;
 mod retry;
 mod revoke;
@@ -146,6 +147,7 @@ impl Broker {
                 runners: BTreeMap::new(),
                 queue: Vec::new(),
                 active: Vec::new(),
+                reserves: BTreeMap::new(),
                 served: ServeLog::default(),
                 waits: HashMap::new(),
                 wait_codes: HashMap::new(),
@@ -365,6 +367,7 @@ pub(crate) struct Engine {
     pub(crate) runners: BTreeMap<String, RunnerSlot>,
     pub(crate) queue: Vec<Job>,
     pub(crate) active: Vec<Job>,
+    pub(crate) reserves: BTreeMap<String, lr_abstractions::ReserveRow>,
     pub(crate) served: ServeLog,
     pub(crate) waits: HashMap<JobKey, String>,
     pub(crate) wait_codes: HashMap<JobKey, &'static str>,
@@ -396,6 +399,7 @@ impl Engine {
         self.retain();
         match cmd {
             Command::Tick => {
+                self.expire_reserves().await;
                 self.forget_clients();
                 self.forget_idle_rates();
                 self.report();

@@ -91,6 +91,8 @@ pub enum Answer {
     Unavailable,
     /// The broker's runners, and whether it would start the probed order now.
     Runners(Vec<RunnerCaps>, Option<bool>),
+    /// The broker would refuse the probed order at intake: the code and text it would send.
+    Refused(ReasonCode, String),
 }
 
 /// Outcome of a broker choice.
@@ -124,6 +126,7 @@ enum Pass {
     NoneSuitable(String),
     NoneAnswered,
     SomeUnavailable(Vec<String>),
+    Refused(ReasonCode, String),
 }
 
 impl Choice {
@@ -178,9 +181,10 @@ impl Choice {
             let answer = tokio::select! {
                 biased;
                 r = rx => match r {
-                    Ok(BrokerToHub::CapabilitiesReply(reply)) => {
-                        Answer::Runners(reply.runners, reply.start_now)
-                    }
+                    Ok(BrokerToHub::CapabilitiesReply(reply)) => match reply.refusal {
+                        Some(r) => Answer::Refused(r.code, r.detail),
+                        None => Answer::Runners(reply.runners, reply.start_now),
+                    },
                     _ => Answer::Unavailable,
                 },
                 _ = s.clock.sleep_until(deadline) => Answer::Unavailable,
@@ -282,10 +286,31 @@ impl Choice {
         if !unavailable.is_empty() {
             return Pass::SomeUnavailable(unavailable);
         }
+        let refused: Vec<(&String, &ReasonCode, &String)> = answers
+            .iter()
+            .filter_map(|(n, a)| match a {
+                Answer::Refused(code, detail) => Some((n, code, detail)),
+                _ => None,
+            })
+            .collect();
+        if let Some((_, code, only)) = refused.first().filter(|_| refused.len() == answers.len()) {
+            let text = match refused.len() {
+                1 => (*only).clone(),
+                _ => refused
+                    .iter()
+                    .map(|(n, _, d)| format!("broker {n}: {d}"))
+                    .collect::<Vec<_>>()
+                    .join("; "),
+            };
+            return Pass::Refused((*code).clone(), text);
+        }
         let figures: Vec<String> = answers
             .iter()
             .filter_map(|(n, a)| match a {
                 Answer::Runners(r, _) => suitable(r, &self.req).err().map(|w| format!("{n}: {w}")),
+                Answer::Refused(_, detail) => {
+                    Some(format!("{n}: the broker would refuse the order: {detail}"))
+                }
                 Answer::Unavailable => None,
             })
             .collect();
@@ -324,6 +349,7 @@ impl Choice {
                         format!("no matching runner: {figures}"),
                     )
                 }
+                Pass::Refused(code, detail) => return Decision::Reject(code, detail),
                 Pass::NoneAnswered => return Decision::Wait("brokers unavailable".into()),
                 Pass::SomeUnavailable(names) if attempt == attempts => {
                     return Decision::Reject(

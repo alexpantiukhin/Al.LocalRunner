@@ -140,7 +140,7 @@ impl Engine {
                 needs.requirements.commands =
                     self.named_commands(&client.key, &client.label, commands);
                 ReadReply::Fits {
-                    fits: self.fit_list(&super::fits::client_view(client), &needs.requirements),
+                    fits: self.fit_list_for_intake(client, &needs.requirements),
                 }
             }
             ReadRequest::Log {
@@ -485,7 +485,7 @@ impl Engine {
             (false, _) => None,
             (true, Some(j)) => Some(self.fit_list(&j.entry.client, &j.entry.order.requirements)),
             (true, None) => crate::api::stored_needs(&rec)
-                .map(|needs| self.fit_list(&super::fits::client_view(asker), &needs.requirements)),
+                .map(|needs| self.fit_list_for_intake(asker, &needs.requirements)),
         };
         ReadReply::Explain {
             job,

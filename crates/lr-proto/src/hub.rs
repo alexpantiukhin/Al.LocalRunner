@@ -50,6 +50,21 @@ pub struct CapabilitiesReply {
     /// version.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub start_now: Option<bool>,
+    /// Set when the query carried an order and the broker would refuse it at intake (policy:
+    /// secrets, services, command names, limits; a runner that fits does not help). The hub
+    /// does not place the order here. Absent when the broker would take the order and from
+    /// brokers of an earlier minor version, which refuse only when the order arrives.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub refusal: Option<IntakeRefusal>,
+}
+
+/// What a broker would answer to an order at intake, as it would send in `Rejected`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct IntakeRefusal {
+    /// A `rejected_*` code.
+    pub code: crate::ReasonCode,
+    /// Text with the figures.
+    pub detail: String,
 }
 
 impl RunnerCaps {

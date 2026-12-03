@@ -2,7 +2,7 @@ use crate::engine::ConnId;
 use lr_abstractions::{ActiveOrder, Frame};
 use lr_core::{Identity, JobId, JobState, Source, Timestamp, Zone};
 use lr_proto::{CliReply, JobSummary, OrderSpec, ProtocolError, ReasonCode};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 use std::sync::Arc;
 use tokio::sync::{mpsc, Notify};
@@ -37,7 +37,9 @@ pub(crate) struct Track {
     pub(crate) spec: Option<OrderSpec>,
     pub(crate) stage: Stage,
     pub(crate) cancelled: bool,
-    pub(crate) excluded: BTreeSet<String>,
+    /// The brokers that refused the order at intake, each until when it is not offered the
+    /// order again.
+    pub(crate) excluded: BTreeMap<String, Timestamp>,
     pub(crate) last_rejection: Option<(ReasonCode, String)>,
     /// What each broker that refused the order said, in the order they refused.
     pub(crate) rejections: Vec<(String, String)>,
@@ -99,7 +101,7 @@ impl Track {
             spec,
             stage,
             cancelled: false,
-            excluded: BTreeSet::new(),
+            excluded: BTreeMap::new(),
             last_rejection: None,
             rejections: Vec::new(),
             gen: 0,
@@ -115,6 +117,11 @@ impl Track {
             gap: None,
             intake: None,
         }
+    }
+
+    /// Forgets the exclusions that ended by `now`; what the brokers said stays in `rejections`.
+    pub(crate) fn expire_exclusions(&mut self, now: Timestamp) {
+        self.excluded.retain(|_, until| *until > now);
     }
 
     pub(crate) fn local_only(&self) -> bool {

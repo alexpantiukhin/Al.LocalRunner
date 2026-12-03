@@ -200,6 +200,15 @@ impl BrokerStore for FaultyStore {
     async fn join_codes(&self) -> Result<Vec<JoinCodeRow>, StoreError> {
         self.inner.join_codes().await
     }
+    async fn put_reserve(&self, row: lr_abstractions::ReserveRow) -> Result<(), StoreError> {
+        self.inner.put_reserve(row).await
+    }
+    async fn drop_reserve(&self, name: &str) -> Result<bool, StoreError> {
+        self.inner.drop_reserve(name).await
+    }
+    async fn reserves(&self) -> Result<Vec<lr_abstractions::ReserveRow>, StoreError> {
+        self.inner.reserves().await
+    }
     async fn redeem(&self, join: Join) -> Result<MachineRow, StoreError> {
         self.inner.redeem(join).await
     }

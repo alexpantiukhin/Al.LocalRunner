@@ -705,6 +705,33 @@ pub struct PoolInfo {
     pub held_tags: Vec<HeldTag>,
     /// Runners that draw on the pool.
     pub runners: Vec<String>,
+    /// Reservations of load that does not run through the broker (a third-party runner on the
+    /// machine), which the pool budget already excludes. Absent from older brokers.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub reserves: Vec<ReserveView>,
+}
+
+/// A reservation of the pool for load outside the broker, such as a job of the GitHub Actions
+/// runner of the machine: it holds memory, cores and tags like a running job until it is
+/// released or its time runs out.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReserveView {
+    /// Who holds it, as the holder named itself.
+    pub name: String,
+    /// Memory held, MB.
+    pub mem_mb: u64,
+    /// Cores held.
+    pub cpu: u32,
+    /// Tags it holds shared.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tags: Vec<String>,
+    /// Tags it holds exclusively.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub exclusive: Vec<String>,
+    /// When it was taken, on the broker clock.
+    pub taken_at: Timestamp,
+    /// When it lapses if it is not released before, on the broker clock.
+    pub expires_at: Timestamp,
 }
 
 /// Answers to read requests.

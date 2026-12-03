@@ -35,14 +35,17 @@ impl Engine {
     }
 
     pub(crate) fn running_jobs(&self) -> Vec<RunningJob> {
-        self.active
+        let mut running: Vec<RunningJob> = self
+            .active
             .iter()
             .map(|j| RunningJob {
                 entry: j.entry.clone(),
                 runner: j.runner.clone().unwrap_or_default(),
                 started_at: j.started_at.unwrap_or(j.assigned_at),
             })
-            .collect()
+            .collect();
+        running.extend(self.reserve_jobs());
+        running
     }
 
     pub(crate) async fn plan(&mut self) {

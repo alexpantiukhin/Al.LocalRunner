@@ -462,6 +462,7 @@ pub fn broker_to_hub() -> Vec<BrokerToHub> {
                 caps: caps(),
             }],
             start_now: None,
+            refusal: None,
         }),
         BrokerToHub::Accepted(Accepted {
             job: job(1),

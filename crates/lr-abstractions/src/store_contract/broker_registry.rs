@@ -1,7 +1,9 @@
 //! Contract cases of [`BrokerStore`]: join codes, key records, runners and the result outbox.
 
 use super::fixtures::{at, code, join, machine, runner};
-use crate::store::{BrokerStore, MachineKind, OutboxBacklog, OutboxKind, RunnerState, StoreError};
+use crate::store::{
+    BrokerStore, MachineKind, OutboxBacklog, OutboxKind, ReserveRow, RunnerState, StoreError,
+};
 use lr_core::JobId;
 
 async fn joined(store: &dyn BrokerStore, name: &str, kind: MachineKind) {
@@ -158,6 +160,33 @@ pub async fn a_hub_label_is_taken_by_one_hub_at_a_time(store: &dyn BrokerStore) 
     let mut runner_code = code("r1", MachineKind::Runner, 2);
     runner_code.label = Some("main-laptop".into());
     store.issue_code(runner_code).await.unwrap();
+}
+
+fn reserve(name: &str, mem_mb: u64) -> ReserveRow {
+    ReserveRow {
+        name: name.into(),
+        mem_mb,
+        cpu: 2,
+        tags: vec!["android".into()],
+        exclusive: vec!["emulator".into()],
+        taken_at: at(1),
+        expires_at: at(100),
+    }
+}
+
+/// A reservation is stored whole, listed by name, replaced by the same name and dropped; dropping
+/// one that is gone says so.
+pub async fn reserves_are_stored_replaced_and_dropped(store: &dyn BrokerStore) {
+    assert!(store.reserves().await.unwrap().is_empty());
+    store.put_reserve(reserve("b", 1024)).await.unwrap();
+    store.put_reserve(reserve("a", 2048)).await.unwrap();
+    let all = store.reserves().await.unwrap();
+    assert_eq!(all, vec![reserve("a", 2048), reserve("b", 1024)]);
+    store.put_reserve(reserve("a", 512)).await.unwrap();
+    assert_eq!(store.reserves().await.unwrap()[0], reserve("a", 512));
+    assert!(store.drop_reserve("a").await.unwrap());
+    assert!(!store.drop_reserve("a").await.unwrap());
+    assert_eq!(store.reserves().await.unwrap(), vec![reserve("b", 1024)]);
 }
 
 /// A code is found by its hash, with its current uses; an unknown hash finds nothing.
