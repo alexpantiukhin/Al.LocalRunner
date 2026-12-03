@@ -207,12 +207,13 @@ async fn a_refusal_gives_the_figures_of_the_brokers_asked_and_never_asks_a_remot
     let (code, detail) = until_rejected(client, &job, HANG).await;
     assert_eq!(
         code,
-        ReasonCode::Rejected(RejectReason::NoMatchingRunner),
+        ReasonCode::Rejected(RejectReason::PoolMemory),
         "{detail}"
     );
     assert!(
-        detail.contains("needs 12288 MB, the runner has 1024"),
-        "every broker answered, none fits: the refusal gives the figures: {detail}"
+        detail.contains("broker local: needs 12288 MB, the pool maximum is")
+            && detail.contains("broker main: needs 12288 MB, the pool maximum is"),
+        "every broker refused at intake: the refusal gives the figures of each: {detail}"
     );
 
     leave_the_lan(&main, &mut roles, &address).await;
