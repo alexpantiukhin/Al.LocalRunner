@@ -236,7 +236,13 @@ impl FakeBroker {
             let Ok(msg) = decode::<HubToBroker>(frame.as_bytes()) else {
                 continue;
             };
-            self.state.lock().unwrap().received.push(msg.clone());
+            {
+                let mut state = self.state.lock().unwrap();
+                state.received.push(msg.clone());
+                if let HubToBroker::Order(o) = &msg {
+                    state.seq.remove(&o.job);
+                }
+            }
             self.touch();
             let script = self.script();
             match msg {
