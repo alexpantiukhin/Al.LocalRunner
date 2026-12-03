@@ -231,7 +231,7 @@ pub fn wait_tail(q: &QueueItem) -> String {
         .map(|s| {
             format!(
                 "; {} (by finished runs of the same profiles)",
-                super::wait_estimate::typical_text(s)
+                super::wait_estimate::typical_text(u64::from(s))
             )
         })
         .unwrap_or_default();
@@ -258,7 +258,8 @@ pub async fn add_typical_waits(client: &IpcClient, views: &mut [(String, StatusV
         let m = super::wait_estimate::medians(&jobs);
         for q in &mut v.queue {
             if let Some(d) = &mut q.detail {
-                d.typical_s = super::wait_estimate::typical_wait_s(d, &m);
+                d.typical_s = super::wait_estimate::typical_wait_s(d, &m)
+                    .map(|s| u32::try_from(s).unwrap_or(u32::MAX));
             }
         }
     }

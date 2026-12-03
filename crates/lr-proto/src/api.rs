@@ -456,7 +456,7 @@ pub struct WaitDetail {
     /// How long the wait typically is, in seconds, by the finished runs of the profiles ahead;
     /// filled by the reader, never by the broker.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub typical_s: Option<u64>,
+    pub typical_s: Option<u32>,
 }
 
 fn span(s: u64) -> String {
