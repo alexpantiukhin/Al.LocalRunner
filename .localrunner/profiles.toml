@@ -52,6 +52,27 @@ mem_mb    = 1024
 cpu       = 1
 tags      = ["cargo"]
 
+[profile.rust-stress]
+command   = "python .github/scripts/repeat.py {count} cargo test --locked -p {pkg} --test {test} {? {filter}} -- --test-threads=1"
+timeout_s = 1800
+mem_mb    = 6144
+cpu       = 2
+tags      = ["cargo"]
+cache     = ["target"]
+
+[profile.rust-stress.args.count]
+pattern = "[0-9]+"
+default = "50"
+
+[profile.rust-stress.args.pkg]
+pattern = "[a-z0-9_-]+"
+
+[profile.rust-stress.args.test]
+pattern = "[a-z0-9_]+"
+
+[profile.rust-stress.args.filter]
+pattern = "[A-Za-z0-9_:]+"
+
 [profile.rust-clean]
 steps = [
   { name = "tool",  command = "cargo sweep --version", timeout_s = 60 },
