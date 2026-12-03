@@ -1752,3 +1752,27 @@ fn explain_of_a_waiting_order_names_the_runners_of_the_other_brokers() {
     );
     assert!(other_broker_lines("vps", &rows[1..2]).is_empty());
 }
+
+#[test]
+fn the_pool_line_names_the_reservations_for_load_outside_the_broker() {
+    let mut pool = default_pool();
+    pool.reserves = vec![lr_proto::ReserveView {
+        name: "actions-ci-1".into(),
+        mem_mb: 4096,
+        cpu: 2,
+        tags: Vec::new(),
+        exclusive: vec!["android-emulator".into()],
+        taken_at: lr_core::Timestamp(1),
+        expires_at: lr_core::Timestamp(2),
+    }];
+    let header = pool_runner_lines(&[(
+        "office".to_string(),
+        vec![pooled("r1", false, true)],
+        vec![pool],
+    )])[1]
+        .clone();
+    assert!(
+        header.ends_with(", reserved for load outside the broker: actions-ci-1 (4096 MB, 2 cpu)"),
+        "{header}"
+    );
+}
