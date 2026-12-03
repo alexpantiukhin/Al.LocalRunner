@@ -277,7 +277,7 @@ async fn an_order_refused_for_drain_runs_when_the_broker_sends_it_again() {
 #[tokio::test]
 async fn a_refusal_for_drain_not_yet_acked_when_the_runner_restarts_is_still_forgotten_once_acked()
 {
-    let mut rig = Rig::new();
+    let rig = Rig::new();
     rig.files.mkdir(Path::new("/w/tree"));
     rig.script("job-1", JobScript::new(vec![StepScript::new(30 * SEC, 0)]));
     let spec = worktree_spec("/w/tree", vec![step("b", "make", 120)], 120);
