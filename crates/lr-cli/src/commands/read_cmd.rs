@@ -548,8 +548,18 @@ fn pool_header(p: &PoolInfo) -> String {
         tags.join(", ")
     };
     let memory = memory_pair(p.mem_free_mb, p.mem_total_mb);
+    let reserved = if p.reserves.is_empty() {
+        String::new()
+    } else {
+        let list: Vec<String> = p
+            .reserves
+            .iter()
+            .map(|r| format!("{} ({} MB, {} cpu)", r.name, r.mem_mb, r.cpu))
+            .collect();
+        format!(", reserved for load outside the broker: {}", list.join(", "))
+    };
     format!(
-        "  pool {}: memory {memory} free, cpu {}/{} free, tags held: {held}",
+        "  pool {}: memory {memory} free, cpu {}/{} free, tags held: {held}{reserved}",
         p.name, p.cpu_free, p.cpu_total
     )
 }

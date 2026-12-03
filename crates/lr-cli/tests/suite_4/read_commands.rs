@@ -1316,6 +1316,7 @@ fn pooled(name: &str, busy: bool, can: bool) -> RunnerInfo {
 
 fn default_pool() -> PoolInfo {
     PoolInfo {
+        reserves: Vec::new(),
         name: "default".into(),
         mem_total_mb: 32768,
         mem_free_mb: 12288,
