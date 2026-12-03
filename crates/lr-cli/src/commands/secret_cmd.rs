@@ -7,6 +7,8 @@ use crate::config_edit::{resolve, Elevator, RoleControl, Target};
 use crate::paths::Layout;
 use crate::runner_config::{secret_sources, SecretFrom};
 use crate::secrets::ConfigSecrets;
+use lr_proto::WireSecret;
+use std::collections::BTreeMap;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 
@@ -188,6 +190,38 @@ fn describe(from: &SecretFrom) -> String {
 /// `secret list`: one line per secret of the runner (all runners of the installation without a
 /// name) with its source and whether the source gives a value now; never a value.
 pub async fn list_lines(layout: &Layout, runner: Option<&str>) -> Result<Vec<String>, String> {
+    let reported = reported_states(layout).await;
+    list_lines_with(layout, runner, &reported).await
+}
+
+/// What each runner the hub can see says about its own secrets: the runner knows what its
+/// process (or its container) sees, which this machine's view of `runner.toml` does not.
+async fn reported_states(layout: &Layout) -> BTreeMap<String, BTreeMap<String, WireSecret>> {
+    let Ok(client) = super::jobs::hub(layout).await else {
+        return BTreeMap::new();
+    };
+    let Ok((per, _)) = super::read_cmd::fetch_runners(&client, None).await else {
+        return BTreeMap::new();
+    };
+    per.into_iter()
+        .flat_map(|(_, runners)| runners)
+        .filter(|r| r.online && !r.caps.secrets.is_empty())
+        .map(|r| {
+            (
+                r.name.trim_start_matches("local:").to_string(),
+                r.caps.secrets,
+            )
+        })
+        .collect()
+}
+
+/// [`list_lines`] with the states the runners `reported` (by runner name, then secret name):
+/// a secret a runner reports is shown as the runner sees it, the others by this machine's check.
+pub async fn list_lines_with(
+    layout: &Layout,
+    runner: Option<&str>,
+    reported: &BTreeMap<String, BTreeMap<String, WireSecret>>,
+) -> Result<Vec<String>, String> {
     let runners = match runner {
         Some(r) => vec![r.to_string()],
         None => match layout.runner_names() {
@@ -211,11 +245,23 @@ pub async fn list_lines(layout: &Layout, runner: Option<&str>) -> Result<Vec<Str
         let unavailable = ConfigSecrets::new(sources.clone())
             .unavailable_in(&|v| env.lookup(v), &|v| env.missing(v));
         for (secret, from) in &sources {
-            let state = unavailable
-                .iter()
-                .find(|(n, _)| n == secret)
-                .map(|(_, why)| format!("not available: {why}"))
-                .unwrap_or_else(|| "available".to_string());
+            let told = reported.get(&name).and_then(|m| m.get(secret));
+            let state = match told {
+                Some(w) if w.source == "keychain" => "not checked by the runner".to_string(),
+                Some(w) => format!(
+                    "{} (as the runner reports{})",
+                    if w.set { "available" } else { "not available" },
+                    w.checked_at.map_or(String::new(), |at| format!(
+                        ", checked {}",
+                        super::timefmt::format_time(lr_core::Timestamp(at))
+                    ))
+                ),
+                None => unavailable
+                    .iter()
+                    .find(|(n, _)| n == secret)
+                    .map(|(_, why)| format!("not available: {why}"))
+                    .unwrap_or_else(|| "available".to_string()),
+            };
             lines.push(format!("{name}  {secret}  {}  {state}", describe(from)));
         }
     }

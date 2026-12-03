@@ -25,7 +25,7 @@ impl ConfigSecrets {
 impl ConfigSecrets {
     /// What the runner tells its broker about each secret: the kind of its source and whether it
     /// gives a value now, never the value.
-    pub fn states(&self) -> BTreeMap<String, WireSecret> {
+    pub fn states(&self, now_ms: u64) -> BTreeMap<String, WireSecret> {
         self.sources
             .iter()
             .map(|(name, from)| {
@@ -41,6 +41,7 @@ impl ConfigSecrets {
                     WireSecret {
                         source: source.to_string(),
                         set,
+                        checked_at: (source != "keychain").then_some(now_ms),
                     },
                 )
             })

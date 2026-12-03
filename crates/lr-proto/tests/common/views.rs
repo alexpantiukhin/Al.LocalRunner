@@ -144,6 +144,7 @@ pub fn read_replies() -> Vec<ReadReply> {
                 }],
                 unnamed: 1,
                 bound_s: 3000,
+                typical_s: None,
             }),
             fits: Some(vec![lr_proto::RunnerFit {
                 runner: "r1".into(),

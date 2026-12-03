@@ -353,6 +353,13 @@ pub struct Totals {
     pub warnings: usize,
 }
 
+impl Totals {
+    /// Whether the check passes: no errors, and with `strict` no warnings either.
+    pub fn passes(&self, strict: bool) -> bool {
+        self.errors == 0 && (!strict || self.warnings == 0)
+    }
+}
+
 /// The totals of `profiles` checked with `problems`.
 pub fn totals(profiles: usize, problems: &[Problem]) -> Totals {
     let count = |level: &str| problems.iter().filter(|p| p.level == level).count();

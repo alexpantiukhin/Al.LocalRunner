@@ -496,6 +496,10 @@ pub enum ProfileAction {
         /// the command line shows them, so a file of many profiles stays short.
         #[arg(long)]
         verbose: bool,
+        /// Exit with 1 on a warning too, not only on an error: a secret that no runner provides,
+        /// a variant without a runner, a run that does not fit its limits.
+        #[arg(long)]
+        strict: bool,
     },
     /// Show what one profile takes: its arguments with whether each is required, its default,
     /// what it accepts (`one_of` or `pattern`) and whether it may repeat. A script reads this
@@ -591,6 +595,18 @@ pub struct UpgradeArgs {
     /// left alone and the rest is asked about once.
     #[arg(long, value_name = "WHICH", value_parser = crate::commands::plugin_update::Selection::parse)]
     pub plugins: Option<crate::commands::plugin_update::Selection>,
+    /// The global `--no-elevate`, set by the command so that the downloaded binary it starts
+    /// keeps it; not a flag of `upgrade`.
+    #[arg(skip)]
+    pub no_elevate: bool,
+}
+
+/// The line that follows clap's refusal of an unknown flag: the flag may belong to a release newer
+/// than the installed `version`, whose instructions (a skill, a README) name it.
+pub fn newer_release_hint(version: &str) -> String {
+    format!(
+        "this is localrunner {version}: the flag may belong to a newer release; update with `localrunner upgrade`"
+    )
 }
 
 /// The commands whose submitter label is given with `--as`, never `--label`.

@@ -8,6 +8,7 @@ use crate::source::{plan_source, SourcePlan};
 use lr_abstractions::{
     CacheKey, JobOutcome, JobSpec, JobStep, Level, StopSignal, Usage, DEFAULT_CANCEL_GRACE,
 };
+use lr_core::JobState;
 use lr_proto::{ReasonCode, WireCode};
 use std::path::{Path, PathBuf};
 
@@ -24,7 +25,7 @@ async fn run_phase(
     p: &Prepared<'_>,
     phase: Phase<'_>,
     stop: StopSignal,
-) -> JobOutcome {
+) -> (JobOutcome, bool) {
     let mut dirs = Vec::new();
     if !matches!(p.spec.code, WireCode::WorkTree { .. }) {
         dirs.push(phase.cwd.to_path_buf());
@@ -52,7 +53,8 @@ async fn run_phase(
     let forward = Forward::new(shared, p.job.clone(), phase.ords);
     let outcome = shared.deps.process.run_job(spec, &forward, stop).await;
     forward.report_rest(&outcome).await;
-    outcome
+    let full = forward.ran_out_of_disk();
+    (outcome, full)
 }
 
 fn merge_peaks(into: &mut Usage, from: &Usage) {
@@ -60,9 +62,16 @@ fn merge_peaks(into: &mut Usage, from: &Usage) {
     into.peak_disk_mb = into.peak_disk_mb.max(from.peak_disk_mb);
 }
 
-fn final_of(out: &JobOutcome, peaks: &Usage, detail: Option<String>) -> Final {
+fn final_of(out: &JobOutcome, peaks: &Usage, detail: Option<String>, disk_full: bool) -> Final {
     let (reason, detail) = match &out.exceeded {
         Some(e) => (Some(ReasonCode::ResourceExceeded), Some(exceeded_detail(e))),
+        None if disk_full && out.state == JobState::Failed => (
+            Some(ReasonCode::DiskInsufficient),
+            Some(
+                "the runner ran out of disk during the job (a step reported no space left): an environment failure, not a result of the job; free space on the runner and run it again"
+                    .to_string(),
+            ),
+        ),
         None => (None, detail),
     };
     Final {
@@ -228,8 +237,8 @@ pub(crate) async fn run_phases(shared: &Shared, p: Prepared<'_>, stop: StopSigna
         cwd: &plan.job_cwd,
         env: &env,
     };
-    let out = run_phase(shared, &p, phase, stop).await;
+    let (out, disk_full) = run_phase(shared, &p, phase, stop).await;
     merge_peaks(&mut peaks, &out.usage);
     cleanup.run().await;
-    final_of(&out, &peaks, None)
+    final_of(&out, &peaks, None, disk_full)
 }

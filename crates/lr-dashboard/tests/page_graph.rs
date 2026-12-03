@@ -368,7 +368,7 @@ fn a_runner_lists_its_secrets_by_name_with_their_source_and_state_and_its_job_en
     let v = run(
         "secrets",
         r#"var r1 = runner("a");
-        r1.caps.secrets = { signing: { source: "file", set: true }, registry: { source: "env", set: false }, vault: { source: "keychain", set: false } };
+        r1.caps.secrets = { signing: { source: "file", set: true }, registry: { source: "env", set: false, checked_at: 1700000000000 }, vault: { source: "keychain", set: false } };
         r1.caps.job_env = ["JAVA_HOME", "ANDROID_HOME"];
         var old = runner("b");
         var g = buildGraph(data([{ name: "home", zone: "local", runners: [r1, old] }]));
@@ -377,7 +377,7 @@ fn a_runner_lists_its_secrets_by_name_with_their_source_and_state_and_its_job_en
     );
     assert_eq!(
         v,
-        serde_json::json!({"secrets": ["registry (env, not set)", "signing (file, set)", "vault (keychain, not checked)"], "env": ["ANDROID_HOME", "JAVA_HOME"], "oldSecrets": [], "oldEnv": []}),
+        serde_json::json!({"secrets": ["registry (env, not set, checked 22:13:20Z)", "signing (file, set)", "vault (keychain, not checked)"], "env": ["ANDROID_HOME", "JAVA_HOME"], "oldSecrets": [], "oldEnv": []}),
         "{v}"
     );
 }

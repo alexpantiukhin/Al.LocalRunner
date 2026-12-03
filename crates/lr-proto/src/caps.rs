@@ -23,6 +23,10 @@ pub struct WireSecret {
     /// Whether the source gives a value now: the variable is set in the runner process, the file
     /// exists. A `keychain` source is never set: this build does not read it.
     pub set: bool,
+    /// When the runner read this state, ms since the epoch: the state is computed when
+    /// `runner.toml` is read, not on every heartbeat. Absent from runners that do not say.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub checked_at: Option<u64>,
 }
 
 /// Real load of the machine of a runner, sent with each heartbeat (issue 35, item 4). It covers

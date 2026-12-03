@@ -226,7 +226,43 @@ pub fn wait_tail(q: &QueueItem) -> String {
         (Some("runner_busy"), b) if !b.is_empty() => format!(" with {b}"),
         _ => String::new(),
     };
-    format!("{holders}; {}", d.bound())
+    let typical = d
+        .typical_s
+        .map(|s| {
+            format!(
+                "; {} (by finished runs of the same profiles)",
+                super::wait_estimate::typical_text(u64::from(s))
+            )
+        })
+        .unwrap_or_default();
+    format!("{holders}{typical}; {}", d.bound())
+}
+
+/// Fills `typical_s` of the wait details of the queued orders of `views` from the passed runs of
+/// each broker's history; an order whose blockers have no run to go by keeps none.
+pub async fn add_typical_waits(client: &IpcClient, views: &mut [(String, StatusView)]) {
+    for (broker, v) in views.iter_mut() {
+        if v.queue.iter().all(|q| q.detail.is_none()) {
+            continue;
+        }
+        let filter = lr_proto::HistoryFilter {
+            state: Some(lr_core::JobState::Passed),
+            limit: Some(200),
+            ..Default::default()
+        };
+        let Ok(ReadReply::History { jobs, .. }) =
+            read(client, broker, ReadRequest::History(filter)).await
+        else {
+            continue;
+        };
+        let m = super::wait_estimate::medians(&jobs);
+        for q in &mut v.queue {
+            if let Some(d) = &mut q.detail {
+                d.typical_s = super::wait_estimate::typical_wait_s(d, &m)
+                    .map(|s| u32::try_from(s).unwrap_or(u32::MAX));
+            }
+        }
+    }
 }
 
 /// The `recent` block of `status --recent` without colors; see [`recent_lines_for`].
@@ -704,6 +740,17 @@ pub struct StatusArgs {
     pub recent: Option<Recent>,
 }
 
+/// The orders the hub itself refused at intake, which no broker has a record of.
+pub async fn refused_at_intake(
+    client: &IpcClient,
+    filter: lr_proto::HistoryFilter,
+) -> Vec<lr_proto::JobSummary> {
+    match read(client, "hub", ReadRequest::History(filter)).await {
+        Ok(ReadReply::History { jobs, .. }) => jobs,
+        _ => Vec::new(),
+    }
+}
+
 /// `status`.
 pub async fn status(layout: &Layout, args: StatusArgs, json_out: bool) -> Result<i32, String> {
     let StatusArgs {
@@ -748,6 +795,38 @@ pub async fn status(layout: &Layout, args: StatusArgs, json_out: bool) -> Result
             Err(e) => problems.push(e),
         }
     }
+    if recent.is_some() && broker.as_deref().is_none_or(|b| b == "hub") {
+        let refused = refused_at_intake(
+            &client,
+            lr_proto::HistoryFilter {
+                label: filter.label.clone(),
+                project: filter.project.clone(),
+                since: filter.recent.as_ref().and_then(|r| r.since),
+                limit: filter.recent.as_ref().and_then(|r| r.count),
+                ..Default::default()
+            },
+        )
+        .await;
+        if !refused.is_empty() {
+            views.push((
+                "hub".to_string(),
+                StatusView {
+                    running: Vec::new(),
+                    queue: Vec::new(),
+                    recent: refused,
+                    pool: lr_proto::PoolLoad {
+                        used_mem_mb: 0,
+                        total_mem_mb: 0,
+                        used_cpu: 0,
+                        total_cpu: 0,
+                    },
+                    next: None,
+                    queue_total: None,
+                },
+            ));
+        }
+    }
+    add_typical_waits(&client, &mut views).await;
     let remembered = match down.is_empty() {
         true => Vec::new(),
         false => crate::dashboard_model::hub_orders(&client).await,

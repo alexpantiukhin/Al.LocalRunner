@@ -36,6 +36,7 @@ pub mod upgrade_jobs;
 pub mod upgrade_pool;
 pub mod variant_check;
 pub mod view;
+pub mod wait_estimate;
 pub mod wait_events;
 
 pub use args::*;
@@ -117,6 +118,10 @@ pub struct OrderArgs {
     /// the sending process exits.
     #[arg(long)]
     pub detach: bool,
+    /// Print the job id at once instead of waiting up to 5 s for the broker to take the order or
+    /// refuse it: a refusal is then found by `wait` or `history show`, not by `submit`.
+    #[arg(long)]
+    pub no_intake_check: bool,
 }
 
 /// `--source` of `status`.
@@ -315,7 +320,7 @@ pub enum Command {
     /// cancel it.
     Down {
         /// Runner names, `runner` (every runner), `hub` or `broker`; every role of this
-        /// installation when omitted.
+        /// installation when omitted or `all`.
         names: Vec<String>,
         /// Finish the current job first (default).
         #[arg(long, conflicts_with = "cancel")]

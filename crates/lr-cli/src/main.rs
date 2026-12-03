@@ -32,6 +32,12 @@ async fn start() -> i32 {
                     eprintln!("error: unexpected argument '--label' found\n\n  {hint}");
                     std::process::exit(2);
                 }
+                let _ = e.print();
+                eprintln!(
+                    "\n  {}",
+                    lr_cli::commands::args::newer_release_hint(env!("CARGO_PKG_VERSION"))
+                );
+                std::process::exit(2);
             }
             e.exit()
         }

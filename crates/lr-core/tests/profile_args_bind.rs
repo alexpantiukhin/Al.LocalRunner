@@ -21,6 +21,7 @@ fn step(name: &str, command: &str) -> StepSpec {
         tags: None,
         secrets: Vec::new(),
         continue_on_failure: false,
+        requires_env: Vec::new(),
     }
 }
 

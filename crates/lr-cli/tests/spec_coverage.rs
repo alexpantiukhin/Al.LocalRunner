@@ -25,7 +25,7 @@ const EXEMPT: &[(&str, &str, &str)] = &[
     (
         "16.25",
         "a real scheduler task or systemd unit changes the machine and starts at logon",
-        "lr-cli/tests/setup.rs::autostart_of_one_named_runner_and_uninstall_take_off_only_their_entries",
+        "lr-cli/tests/suite_5/setup.rs::autostart_of_one_named_runner_and_uninstall_take_off_only_their_entries",
     ),
 ];
 

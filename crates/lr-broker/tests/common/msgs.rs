@@ -127,6 +127,7 @@ pub fn order_at(job: &str, requirements: Requirements, enqueued_ms: u64) -> HubT
                 tags: None,
                 secrets: Vec::new(),
                 continue_on_failure: false,
+                requires_env: Vec::new(),
             }],
             enqueued_at: Timestamp(enqueued_ms),
             identity: identity("agent-1"),

@@ -14,6 +14,29 @@ struct RawFile {
     profile: BTreeMap<String, toml::Value>,
     #[serde(default)]
     needs: BTreeMap<String, toml::Value>,
+    #[serde(default)]
+    defaults: RawDefaults,
+}
+
+#[derive(Deserialize, Default)]
+#[serde(deny_unknown_fields)]
+struct RawDefaults {
+    prelude: Option<String>,
+}
+
+fn put_prelude(value: &mut toml::Value, prelude: &str) {
+    match value {
+        toml::Value::Table(t) => {
+            for (key, v) in t.iter_mut() {
+                match (key.as_str(), &mut *v) {
+                    ("command", toml::Value::String(c)) => *c = format!("{prelude}\n{c}"),
+                    _ => put_prelude(v, prelude),
+                }
+            }
+        }
+        toml::Value::Array(a) => a.iter_mut().for_each(|v| put_prelude(v, prelude)),
+        _ => {}
+    }
 }
 
 #[derive(Deserialize, Clone)]
@@ -36,6 +59,8 @@ struct RawStep {
     secrets: Vec<String>,
     #[serde(default)]
     continue_on_failure: bool,
+    #[serde(default)]
+    requires_env: Vec<String>,
 }
 
 #[derive(Deserialize)]
@@ -152,13 +177,13 @@ impl RawNeeds {
     }
 }
 
-/// The top-level keys of a profiles file other than `profile` and `needs`, sorted; the parser ignores them.
+/// The top-level keys of a profiles file other than `profile`, `needs` and `defaults`, sorted; the parser ignores them.
 pub fn ignored_sections(text: &str) -> Result<Vec<String>, ProfileError> {
     let table: toml::Table =
         toml::from_str(text).map_err(|e| ProfileError::Syntax(e.to_string()))?;
     let mut keys: Vec<String> = table
         .keys()
-        .filter(|k| !matches!(k.as_str(), "profile" | "needs"))
+        .filter(|k| !matches!(k.as_str(), "profile" | "needs" | "defaults"))
         .cloned()
         .collect();
     keys.sort();
@@ -212,7 +237,11 @@ pub fn parse_profile_file(text: &str) -> Result<ProfileFile, ProfileError> {
     }
     let mut profiles = Vec::new();
     let mut broken = Vec::new();
-    for (name, value) in file.profile {
+    let prelude = file.defaults.prelude.filter(|p| !p.trim().is_empty());
+    for (name, mut value) in file.profile {
+        if let Some(p) = &prelude {
+            put_prelude(&mut value, p);
+        }
         match build_one(&name, value, &sets) {
             Ok(p) => profiles.push(p),
             Err(error) => broken.push(BrokenProfile { name, error }),
@@ -736,6 +765,7 @@ fn build_steps(
                 tags: s.tags,
                 secrets: s.secrets,
                 continue_on_failure: s.continue_on_failure,
+                requires_env: s.requires_env,
             })
         })
         .collect()

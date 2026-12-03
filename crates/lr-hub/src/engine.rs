@@ -447,6 +447,19 @@ impl Engine {
         for job in due {
             self.start_selection(&job);
         }
+        let answered: Vec<JobId> = self
+            .tracks
+            .iter()
+            .filter(|(_, t)| {
+                t.intake
+                    .as_ref()
+                    .is_some_and(|i| i.until <= now || t.stage.accepted())
+            })
+            .map(|(j, _)| j.clone())
+            .collect();
+        for job in answered {
+            self.release_intake(&job, None);
+        }
         if self.next_move_check <= now {
             self.next_move_check = now.plus_secs(MOVE_CHECK_S);
             self.check_moves(now);
@@ -505,6 +518,22 @@ impl Engine {
                 reason: Some("the sender ended"),
             };
             self.cancel_job(&job, cancel).await;
+        }
+    }
+
+    /// Sends the answer a `submit` waits for: the refusal when the broker refused the order,
+    /// else `Submitted`. Does nothing once the answer is sent or when none was held back.
+    pub(crate) fn release_intake(&mut self, job: &JobId, refusal: Option<CliReply>) {
+        let Some(intake) = self.tracks.get_mut(job).and_then(|t| t.intake.take()) else {
+            return;
+        };
+        let answer = refusal.unwrap_or(CliReply::Submitted {
+            job: job.clone(),
+            warnings: intake.warnings,
+        });
+        if intake.reply.try_send(answer).is_err() {
+            self.s
+                .diag(Level::Warn, "CLI reply dropped: client not reading", &[]);
         }
     }
 

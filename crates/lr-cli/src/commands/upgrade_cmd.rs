@@ -399,6 +399,8 @@ pub async fn upgrade(
     no_elevate: bool,
     elevated_child: bool,
 ) -> Result<i32, String> {
+    let mut args = args;
+    args.no_elevate = no_elevate;
     let UpgradeArgs {
         dir,
         yes,
@@ -448,6 +450,7 @@ pub async fn upgrade(
         principal,
         no_elevate,
         elevated_child,
+        yes,
     };
     let start = unit_starter(installed.clone());
     for line in restart_env_warnings(

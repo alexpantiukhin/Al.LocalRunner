@@ -59,7 +59,18 @@ pub(crate) struct Forward<'a> {
     pub(crate) ords: Vec<Option<u32>>,
     pub(crate) streams: Mutex<HashMap<usize, Utf8Stream>>,
     pub(crate) reported: Mutex<HashSet<usize>>,
+    pub(crate) disk_window: Mutex<(Option<usize>, String)>,
+    pub(crate) disk_full: std::sync::atomic::AtomicBool,
 }
+
+const DISK_FULL_MARKERS: [&str; 5] = [
+    "no space left on device",
+    "not enough space on the disk",
+    "os error 28",
+    "os error 112",
+    "enospc",
+];
+const DISK_WINDOW: usize = 64;
 
 impl<'a> Forward<'a> {
     pub(crate) fn new(shared: &'a Shared, job: JobId, ords: Vec<Option<u32>>) -> Forward<'a> {
@@ -70,6 +81,8 @@ impl<'a> Forward<'a> {
             ords,
             streams: Mutex::new(HashMap::new()),
             reported: Mutex::new(HashSet::new()),
+            disk_window: Mutex::new((None, String::new())),
+            disk_full: std::sync::atomic::AtomicBool::new(false),
         }
     }
 
@@ -93,7 +106,34 @@ impl<'a> Forward<'a> {
         }
     }
 
+    pub(crate) fn ran_out_of_disk(&self) -> bool {
+        self.disk_full.load(std::sync::atomic::Ordering::Relaxed)
+    }
+
+    fn watch_disk(&self, index: usize, text: &str) {
+        let Ok(mut window) = self.disk_window.lock() else {
+            return;
+        };
+        if window.0 != Some(index) {
+            *window = (Some(index), String::new());
+            self.disk_full
+                .store(false, std::sync::atomic::Ordering::Relaxed);
+        }
+        let window = &mut window.1;
+        window.push_str(&text.to_ascii_lowercase());
+        if DISK_FULL_MARKERS.iter().any(|m| window.contains(m)) {
+            self.disk_full
+                .store(true, std::sync::atomic::Ordering::Relaxed);
+        }
+        let mut keep = window.len().saturating_sub(DISK_WINDOW);
+        while !window.is_char_boundary(keep) {
+            keep += 1;
+        }
+        window.drain(..keep);
+    }
+
     async fn chunks(&self, index: usize, text: &str) {
+        self.watch_disk(index, text);
         let step = self.ords.get(index).copied().flatten();
         for piece in split_text(text, CHUNK_TEXT_LIMIT) {
             let msg = RunnerToBroker::Chunk(Chunk {

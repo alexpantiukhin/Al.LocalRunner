@@ -208,6 +208,7 @@ pub fn submit(profile: &str, platform: Option<&str>) -> SubmitRequest {
         zones: None,
         detach: false,
         wait: false,
+        intake_wait_s: None,
     }
 }
 

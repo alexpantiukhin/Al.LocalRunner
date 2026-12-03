@@ -15,6 +15,7 @@ pub fn cli_requests() -> Vec<CliRequest> {
             zones: None,
             detach: true,
             wait: false,
+            intake_wait_s: None,
         }),
         CliRequest::Done { job: job(1) },
         CliRequest::Wait { job: job(1) },

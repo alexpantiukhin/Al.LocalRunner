@@ -179,6 +179,7 @@ impl Shared {
             tags: None,
             secrets: Vec::new(),
             continue_on_failure: false,
+            requires_env: Vec::new(),
         };
         let mut spec = JobSpec::new(
             JobId(format!("service:{name}:{purpose}")),

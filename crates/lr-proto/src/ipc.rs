@@ -115,6 +115,11 @@ pub struct SubmitRequest {
     pub detach: bool,
     /// `--wait`: stream output and end with the exit code.
     pub wait: bool,
+    /// Seconds the hub may hold the `Submitted` answer until the broker has taken the order
+    /// or refused it, so a refusal is the answer to the submit; absent from older senders, and
+    /// then the answer comes at once.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub intake_wait_s: Option<u32>,
 }
 
 /// What a cancel names.

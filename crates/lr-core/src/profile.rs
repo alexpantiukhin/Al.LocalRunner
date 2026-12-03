@@ -35,6 +35,10 @@ pub struct StepSpec {
     pub secrets: Vec<String>,
     /// Keep going after this step fails; the job result stays failed.
     pub continue_on_failure: bool,
+    /// Names of the environment variables this step needs the runner to provide, added to those
+    /// of the profile; names only, never values.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub requires_env: Vec<String>,
 }
 
 impl StepSpec {
@@ -420,5 +424,6 @@ pub(crate) fn single_step(command: String, timeout_s: u64) -> StepSpec {
         tags: None,
         secrets: Vec::new(),
         continue_on_failure: false,
+        requires_env: Vec::new(),
     }
 }

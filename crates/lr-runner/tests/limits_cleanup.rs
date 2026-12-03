@@ -484,3 +484,85 @@ on = [\"passed\"]
         .env
         .contains(&("LOCALRUNNER_JOB_ID".into(), "job-1".into())));
 }
+
+#[tokio::test]
+async fn a_failed_step_that_ran_out_of_disk_is_an_environment_failure() {
+    let rig = Rig::new();
+    rig.files.mkdir(Path::new("/w/tree"));
+    rig.script(
+        "job-1",
+        JobScript::new(vec![StepScript::new(Duration::ZERO, 1).output(
+            b"error: failed to write: No space left on device (os error 28)\n",
+        )]),
+    );
+    let (_c, _h) = rig.start();
+    let b = Broker::accept(&rig).await;
+    b.assign("job-1", 1, job(4000, 0)).await;
+    let r = result_of(&b.until_result().await);
+    assert_eq!(r.state, JobState::Failed);
+    assert_eq!(r.reason, Some(ReasonCode::DiskInsufficient));
+    assert!(
+        r.detail
+            .as_deref()
+            .is_some_and(|d| d.contains("ran out of disk")),
+        "{:?}",
+        r.detail
+    );
+}
+
+#[tokio::test]
+async fn a_failed_step_without_a_disk_message_stays_an_ordinary_failure() {
+    let rig = Rig::new();
+    rig.files.mkdir(Path::new("/w/tree"));
+    rig.script(
+        "job-1",
+        JobScript::new(vec![
+            StepScript::new(Duration::ZERO, 1).output(b"2 tests failed\n")
+        ]),
+    );
+    let (_c, _h) = rig.start();
+    let b = Broker::accept(&rig).await;
+    b.assign("job-1", 1, job(4000, 0)).await;
+    let r = result_of(&b.until_result().await);
+    assert_eq!(r.state, JobState::Failed);
+    assert_eq!(r.reason, None);
+}
+
+#[tokio::test]
+async fn a_disk_message_of_an_earlier_passing_step_does_not_blame_a_later_failure() {
+    let rig = Rig::new();
+    rig.files.mkdir(Path::new("/w/tree"));
+    rig.script(
+        "job-1",
+        JobScript::new(vec![
+            StepScript::new(Duration::ZERO, 0).output(b"retrying after: No space left on device\n"),
+            StepScript::new(Duration::ZERO, 1).output(b"2 tests failed\n"),
+        ]),
+    );
+    let (_c, _h) = rig.start();
+    let b = Broker::accept(&rig).await;
+    let mut spec = job(4000, 0);
+    spec.steps = vec![step("a", "make", 600), step("b", "make test", 600)];
+    b.assign("job-1", 1, spec).await;
+    let r = result_of(&b.until_result().await);
+    assert_eq!(r.state, JobState::Failed);
+    assert_eq!(r.reason, None);
+}
+
+#[tokio::test]
+async fn a_message_about_disk_in_a_passing_job_changes_nothing() {
+    let rig = Rig::new();
+    rig.files.mkdir(Path::new("/w/tree"));
+    rig.script(
+        "job-1",
+        JobScript::new(vec![
+            StepScript::new(Duration::ZERO, 0).output(b"retrying after: No space left on device\n")
+        ]),
+    );
+    let (_c, _h) = rig.start();
+    let b = Broker::accept(&rig).await;
+    b.assign("job-1", 1, job(4000, 0)).await;
+    let r = result_of(&b.until_result().await);
+    assert_eq!(r.state, JobState::Passed);
+    assert_eq!(r.reason, None);
+}

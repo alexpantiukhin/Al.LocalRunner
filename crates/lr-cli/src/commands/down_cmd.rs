@@ -441,6 +441,9 @@ pub struct IpcRoles<'a> {
     pub no_elevate: bool,
     /// This process is the elevated re-run of a command.
     pub elevated_child: bool,
+    /// `--yes`: the user has agreed to what the command does, so the OS rights it needs are
+    /// asked for without a question on the terminal.
+    pub yes: bool,
 }
 
 #[async_trait]
@@ -530,6 +533,7 @@ impl Roles for IpcRoles<'_> {
             why: "start the OS services of the runners again after the binary was replaced",
         };
         let names = names.to_vec();
+        let yes = self.yes;
         tokio::task::spawn_blocking(move || {
             let Ok(exe) = std::env::current_exe() else {
                 return Vec::new();
@@ -537,7 +541,7 @@ impl Roles for IpcRoles<'_> {
             let mut stdio = Stdio::new();
             let mut console = stdio.console();
             let mut err = std::io::stderr();
-            let outcome = super::rights::ask_for_rights(
+            let outcome = super::rights::ask_for_rights_consent(
                 &need,
                 &session,
                 &args,
@@ -545,6 +549,8 @@ impl Roles for IpcRoles<'_> {
                 &crate::config_edit::OsElevator,
                 Os::current(),
                 &exe,
+                None,
+                yes,
                 &mut err,
             );
             let done = match outcome {
@@ -591,6 +597,7 @@ pub async fn down(layout: &Layout, names: Vec<String>, cancel: bool) -> Result<i
         principal,
         no_elevate: false,
         elevated_child: false,
+        yes: false,
     };
     down_with(layout, names, cancel, &roles, ctrl_c()).await
 }
@@ -603,6 +610,7 @@ pub async fn down_cli(
     yes: bool,
     wait: Option<Option<Duration>>,
 ) -> Result<i32, String> {
+    let names = normalized(names);
     let wait = wait.map(exit_limit);
     let principal = lr_net::current_os_principal().map_err(|e| e.to_string())?;
     let roles = IpcRoles {
@@ -610,6 +618,7 @@ pub async fn down_cli(
         principal,
         no_elevate: false,
         elevated_child: false,
+        yes: false,
     };
     let mut stdio = Stdio::new();
     let mut console = stdio.console();
@@ -688,8 +697,12 @@ pub async fn down_with(
     down_for(layout, names, cancel, None, roles, interrupt).await
 }
 
-/// The names as `down` takes them: a runner printed as `local:<name>` by `runners` is `<name>`.
+/// The names as `down` takes them: a runner printed as `local:<name>` by `runners` is `<name>`,
+/// and `all` (as in `up all`) is every running role, the same as no name.
 fn normalized(names: Vec<String>) -> Vec<String> {
+    if names.iter().any(|n| n == "all") {
+        return Vec::new();
+    }
     names
         .into_iter()
         .map(|n| match n.strip_prefix("local:") {
@@ -840,6 +853,7 @@ pub async fn stop_one(layout: &Layout, target: Target, within: Duration) -> Resu
         principal,
         no_elevate: false,
         elevated_child: false,
+        yes: false,
     };
     stop_one_with(target, within, &roles).await
 }

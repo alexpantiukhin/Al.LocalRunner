@@ -352,6 +352,13 @@ pub fn detach_hint(job: &JobId, profile: Option<&str>, label: &str) -> String {
     )
 }
 
+/// How long the hub may hold the answer of a `submit` for the broker's verdict on the order, in
+/// seconds: 5 for a `submit` that does not wait (a waiting one sees a refusal in its stream), none
+/// with `--no-intake-check`.
+pub fn intake_wait(wait: bool, skip: bool) -> Option<u32> {
+    (!wait && !skip).then_some(5)
+}
+
 /// `submit` (and `run` = `submit --wait`). A `submit` without `--wait` detaches unless
 /// `no_detach`; `quiet` and `json` keep stderr free of the hint block.
 pub async fn submit(
@@ -378,6 +385,7 @@ pub async fn submit(
         zones: args.zones.or(args.max_zone.map(lr_core::Zone::up_to)),
         detach,
         wait,
+        intake_wait_s: intake_wait(wait, args.no_intake_check),
     };
     let mut stdout = std::io::stdout();
     let mut placed: Option<String> = None;

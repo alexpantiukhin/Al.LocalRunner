@@ -22,6 +22,7 @@ fn hook_spec(
         tags: None,
         secrets: Vec::new(),
         continue_on_failure: true,
+        requires_env: Vec::new(),
     };
     JobSpec {
         job: JobId(format!("{}.cleanup.{}", job.0, hook.name)),

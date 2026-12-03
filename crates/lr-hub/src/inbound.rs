@@ -141,6 +141,7 @@ impl Engine {
                     }
                     t.wait_reason = a.waiting;
                 }
+                self.release_intake(&a.job, None);
                 if let Some((asked, to)) = trimmed {
                     let line = crate::logs::trimmed_line(asked, to);
                     self.log_copy(&a.job, &line).await;
