@@ -124,7 +124,7 @@ async fn the_hub_list_of_refused_orders_honours_the_state_filter() {
     cli.send(CliRequest::Read(ask(lr_core::JobState::Passed)))
         .await;
     assert_eq!(count(cli.reply().await), 0);
-    cli.send(CliRequest::Read(ask(lr_core::JobState::Rejected)))
+    cli.send(CliRequest::Read(ask(lr_core::JobState::Cancelled)))
         .await;
     assert_eq!(count(cli.reply().await), 1);
 }
