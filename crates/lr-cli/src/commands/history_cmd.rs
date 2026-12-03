@@ -362,7 +362,6 @@ pub async fn fetch_history(
             Err(e) => problems.push(e),
         }
     }
-    let mut per = per;
     if broker.is_none_or(|b| b == "hub") {
         let refused = super::view::refused_at_intake(client, filter.clone()).await;
         if !refused.is_empty() {

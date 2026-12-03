@@ -383,6 +383,7 @@ async fn runners_of_hub(
 /// `profile check [profile] [--label L] [--file path] [--platform P] [--arg n=v] [--zones Z]
 /// [--timeout S] [--mem SIZE] [--cpu N] [--json] [--strict]`: the summary, the warnings, the verdict of every runner of the hub and the secrets
 /// report.
+#[allow(clippy::too_many_arguments)]
 pub async fn check(
     layout: &Layout,
     profile: Option<&str>,
