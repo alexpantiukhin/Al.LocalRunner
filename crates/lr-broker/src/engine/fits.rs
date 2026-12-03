@@ -27,7 +27,11 @@ impl Engine {
     /// What this broker would answer to `spec` of `client` at intake, by the rules that decide
     /// an arriving order (limit of active orders, zones, policy, runners); `None` when it
     /// would take the order. Nothing is queued.
-    pub(crate) fn intake_refusal(&self, client: &Client, spec: &OrderSpec) -> Option<IntakeRefusal> {
+    pub(crate) fn intake_refusal(
+        &self,
+        client: &Client,
+        spec: &OrderSpec,
+    ) -> Option<IntakeRefusal> {
         let mut spec = spec.clone();
         spec.requirements.commands = self.command_names(&client.key, &client.label, &spec);
         let entry = self.queue_entry(client, &spec, JobId("#probe".into()));
@@ -63,13 +67,19 @@ impl Engine {
 
     /// [`Engine::fit_list`] for an order of `client` that is not at this broker yet: when the
     /// broker would refuse the order at intake, no runner fits it, and each verdict says why.
-    pub(crate) fn fit_list_for_intake(&self, client: &Client, req: &Requirements) -> Vec<RunnerFit> {
+    pub(crate) fn fit_list_for_intake(
+        &self,
+        client: &Client,
+        req: &Requirements,
+    ) -> Vec<RunnerFit> {
         let mut fits = self.fit_list(&client_view(client), req);
         if let Some(r) = self.intake_refusal_of(client, req) {
             for fit in &mut fits {
                 fit.fits = false;
-                fit.reasons
-                    .insert(0, format!("the broker would refuse the order: {}", r.detail));
+                fit.reasons.insert(
+                    0,
+                    format!("the broker would refuse the order: {}", r.detail),
+                );
             }
         }
         fits

@@ -556,7 +556,10 @@ fn pool_header(p: &PoolInfo) -> String {
             .iter()
             .map(|r| format!("{} ({} MB, {} cpu)", r.name, r.mem_mb, r.cpu))
             .collect();
-        format!(", reserved for load outside the broker: {}", list.join(", "))
+        format!(
+            ", reserved for load outside the broker: {}",
+            list.join(", ")
+        )
     };
     format!(
         "  pool {}: memory {memory} free, cpu {}/{} free, tags held: {held}{reserved}",

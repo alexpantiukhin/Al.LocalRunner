@@ -976,9 +976,20 @@ fn reserve_take_refuses_missing_and_malformed_values_before_asking_the_broker() 
     let cases: [(&[&str], &str); 5] = [
         (&["reserve", "take", "ci"], "--mem"),
         (&["reserve", "take", "ci", "--mem", "4g"], "--cpu"),
-        (&["reserve", "take", "ci", "--mem", "4g", "--cpu", "0"], "--cpu"),
-        (&["reserve", "take", "ci", "--mem", "4g", "--cpu", "2", "--ttl", "5"], "--ttl"),
-        (&["reserve", "take", "ci", "--mem", "x", "--cpu", "2"], "--mem"),
+        (
+            &["reserve", "take", "ci", "--mem", "4g", "--cpu", "0"],
+            "--cpu",
+        ),
+        (
+            &[
+                "reserve", "take", "ci", "--mem", "4g", "--cpu", "2", "--ttl", "5",
+            ],
+            "--ttl",
+        ),
+        (
+            &["reserve", "take", "ci", "--mem", "x", "--cpu", "2"],
+            "--mem",
+        ),
     ];
     for (args, flag) in cases {
         let out = localrunner(args);

@@ -374,7 +374,13 @@ fn show(reply: AdminReply, code_file: Option<&Path>) -> Result<i32, String> {
         AdminReply::Reserves { reserves } => {
             let mut table = Table::new(&["NAME", "MEM", "CPU", "TAGS", "EXCLUSIVE", "LAPSES AT"]);
             for r in reserves {
-                let list = |v: &[String]| if v.is_empty() { "-".to_string() } else { v.join(", ") };
+                let list = |v: &[String]| {
+                    if v.is_empty() {
+                        "-".to_string()
+                    } else {
+                        v.join(", ")
+                    }
+                };
                 table.row(vec![
                     Cell::plain(r.name.clone()),
                     Cell::plain(format!("{} MB", r.mem_mb)),

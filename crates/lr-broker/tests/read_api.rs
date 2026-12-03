@@ -1706,10 +1706,14 @@ async fn fits_of_an_order_the_broker_would_refuse_say_so_for_every_runner() {
     for f in &fits {
         assert!(!f.fits, "{f:?}");
         assert!(
-            f.reasons[0].starts_with("the broker would refuse the order: secret token is not allowed"),
+            f.reasons[0]
+                .starts_with("the broker would refuse the order: secret token is not allowed"),
             "{f:?}"
         );
     }
     let plain = fits_answer(alex.read(fits_query(emulator_needed())).await);
-    assert!(plain[0].fits, "an order the broker takes keeps the verdict of the runner");
+    assert!(
+        plain[0].fits,
+        "an order the broker takes keeps the verdict of the runner"
+    );
 }

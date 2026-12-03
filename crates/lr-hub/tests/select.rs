@@ -332,8 +332,14 @@ async fn a_broker_that_says_it_would_refuse_the_order_is_not_chosen() {
         .await
         .submit(submit("remote", Some("linux")))
         .await;
-    until(&b, "placed at the broker that takes it", || b.orders().len() == 1).await;
-    assert!(a.orders().is_empty(), "the refusing broker was never sent the order");
+    until(&b, "placed at the broker that takes it", || {
+        b.orders().len() == 1
+    })
+    .await;
+    assert!(
+        a.orders().is_empty(),
+        "the refusing broker was never sent the order"
+    );
 }
 
 #[tokio::test]
@@ -362,8 +368,14 @@ async fn when_every_broker_says_it_would_refuse_the_order_the_cli_gets_the_reaso
     match cli.reply().await {
         CliReply::Rejected { code, detail } => {
             assert_eq!(code, secret);
-            assert!(detail.contains("broker lan-a: secret x: not for dev"), "{detail}");
-            assert!(detail.contains("broker lan-b: secret x: not on this one"), "{detail}");
+            assert!(
+                detail.contains("broker lan-a: secret x: not for dev"),
+                "{detail}"
+            );
+            assert!(
+                detail.contains("broker lan-b: secret x: not on this one"),
+                "{detail}"
+            );
         }
         other => panic!("{other:?}"),
     }

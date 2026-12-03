@@ -50,8 +50,8 @@ pub use store::{
     outlives_cancel, ActiveOrder, Admission, Applied, BrokerLink, BrokerStore, CacheEntry,
     CacheKey, ClientUsage, GithubRunRow, HubStore, Inbound, Intake, JobFilter, JobKey, JobLogRow,
     JobRecord, JobRow, JobSpecRow, Join, JoinCodeRow, LogAppend, MachineKind, MachineRow,
-    MemoryStats, OrderRow, ReserveRow, OutboxBacklog, OutboxEntry, OutboxKind, Placement, ProfileStats,
-    PruneLimits, PruneReport, Revoked, RunnerRow, RunnerState, RunnerStore, ServiceRow,
+    MemoryStats, OrderRow, OutboxBacklog, OutboxEntry, OutboxKind, Placement, ProfileStats,
+    PruneLimits, PruneReport, ReserveRow, Revoked, RunnerRow, RunnerState, RunnerStore, ServiceRow,
     ServiceState, SourceKind, Spread, Stats, StatsQuery, StepRow, StepStats, StepUpdate,
     StoreError, Transition, LOG_TRUNCATED_MARK,
 };

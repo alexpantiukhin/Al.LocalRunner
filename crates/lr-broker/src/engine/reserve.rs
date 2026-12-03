@@ -145,11 +145,7 @@ impl Engine {
             .map_err(|e| format!("storage failed: {e}"))?;
         let held = self.reserves.remove(name).is_some();
         if held || stored {
-            self.diag(
-                Level::Info,
-                "reservation released",
-                &[("holder", name)],
-            );
+            self.diag(Level::Info, "reservation released", &[("holder", name)]);
             self.plan().await;
         }
         Ok(held || stored)

@@ -205,9 +205,9 @@ impl Engine {
             .probe
             .as_ref()
             .and_then(|spec| self.intake_refusal(client, spec));
-        let start_now = q.probe.map(|spec| {
-            refusal.is_none() && self.would_start_now(client, *spec, now)
-        });
+        let start_now = q
+            .probe
+            .map(|spec| refusal.is_none() && self.would_start_now(client, *spec, now));
         let runners = self
             .runners
             .iter()

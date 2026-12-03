@@ -1083,14 +1083,7 @@ pub async fn run(cli: Cli) -> i32 {
                 ),
             };
             let result = admin_cmd::simple(&layout, req).await;
-            broker_admin_retry(
-                result,
-                label,
-                &layout,
-                &tail,
-                no_elevate,
-                elevated_child,
-            )
+            broker_admin_retry(result, label, &layout, &tail, no_elevate, elevated_child)
         }
         Command::Client { action } => match action {
             ClientAction::List => {

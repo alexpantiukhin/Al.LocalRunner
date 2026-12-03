@@ -192,9 +192,7 @@ impl Engine {
         };
         Err((
             RejectReason::CommandNotAllowed,
-            format!(
-                "command {command} is not among the runner names: {rule} ({names})"
-            ),
+            format!("command {command} is not among the runner names: {rule} ({names})"),
         ))
     }
 }

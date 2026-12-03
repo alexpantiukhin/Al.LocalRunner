@@ -74,7 +74,11 @@ async fn a_broker_that_would_refuse_the_order_is_not_a_place_to_move_it_to() {
         .await;
     until(&lan, "order placed", || lan.orders().len() == 1).await;
     rig.step(40).await;
-    assert_eq!(lan.withdraws(), 0, "the order is not taken back for nothing");
+    assert_eq!(
+        lan.withdraws(),
+        0,
+        "the order is not taken back for nothing"
+    );
     assert!(far.orders().is_empty());
 }
 
@@ -107,14 +111,21 @@ async fn a_broker_that_refused_the_order_at_intake_is_offered_it_again_after_the
     until(&lan, "order placed", || lan.orders().len() == 1).await;
     far.set(|s| s.start_now = Some(true));
     rig.step(16).await;
-    until(&far, "the far broker refused it", || far.orders().len() == 1).await;
+    until(&far, "the far broker refused it", || {
+        far.orders().len() == 1
+    })
+    .await;
     until(&lan, "the order is back at the first broker", || {
         lan.orders().len() == 2
     })
     .await;
     far.set(|s| s.on_order = OnOrder::Accept);
     rig.step(200).await;
-    assert_eq!(far.orders().len(), 1, "no second try while the exclusion lasts");
+    assert_eq!(
+        far.orders().len(),
+        1,
+        "no second try while the exclusion lasts"
+    );
     rig.step(120).await;
     for _ in 0..8 {
         if far.orders().len() == 2 {

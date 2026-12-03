@@ -21,14 +21,19 @@ fn hold(name: &str, mem_mb: u64, cpu: u32) -> ReserveRow {
 #[tokio::test]
 async fn a_reservation_holds_its_memory_of_the_pool_until_it_is_released() {
     let h = Harness::start("");
-    let mut r = h.member_runner("r1", "10.0.0.7", caps(&["linux"], 16384, 8)).await;
+    let mut r = h
+        .member_runner("r1", "10.0.0.7", caps(&["linux"], 16384, 8))
+        .await;
     let mut agent = h.member_hub("laptop", "agent", "10.0.0.20").await;
     h.handle
         .reserve_take(hold("ci-runner-1", 12000, 4), 3600)
         .await
         .unwrap();
     agent.send(&order("big", req(6000, 1, 600))).await;
-    assert!(agent.accepted().await.waiting.is_some(), "12000 of 16384 MB are held");
+    assert!(
+        agent.accepted().await.waiting.is_some(),
+        "12000 of 16384 MB are held"
+    );
     r.quiet().await;
     assert!(h.handle.reserve_release("ci-runner-1").await.unwrap());
     assert_eq!(r.assign().await.job, JobId("big".into()));
@@ -37,7 +42,9 @@ async fn a_reservation_holds_its_memory_of_the_pool_until_it_is_released() {
 #[tokio::test]
 async fn an_order_that_fits_beside_a_reservation_starts_at_once() {
     let h = Harness::start("");
-    let mut r = h.member_runner("r1", "10.0.0.7", caps(&["linux"], 16384, 8)).await;
+    let mut r = h
+        .member_runner("r1", "10.0.0.7", caps(&["linux"], 16384, 8))
+        .await;
     let mut agent = h.member_hub("laptop", "agent", "10.0.0.20").await;
     h.handle
         .reserve_take(hold("ci-runner-1", 8000, 4), 3600)
@@ -70,7 +77,9 @@ async fn an_exclusive_tag_of_a_reservation_keeps_orders_with_that_tag_waiting() 
 #[tokio::test]
 async fn a_reservation_that_is_never_released_lapses_with_its_time() {
     let h = Harness::start("");
-    let mut r = h.member_runner("r1", "10.0.0.7", caps(&["linux"], 16384, 8)).await;
+    let mut r = h
+        .member_runner("r1", "10.0.0.7", caps(&["linux"], 16384, 8))
+        .await;
     let mut agent = h.member_hub("laptop", "agent", "10.0.0.20").await;
     h.handle
         .reserve_take(hold("ci-runner-1", 16000, 8), 60)
@@ -103,8 +112,14 @@ async fn taking_the_same_name_again_replaces_the_reservation_and_restarts_its_ti
 #[tokio::test]
 async fn a_reservation_survives_a_broker_restart_and_a_lapsed_one_does_not() {
     let h = Harness::start("");
-    h.handle.reserve_take(hold("long", 1000, 1), 3600).await.unwrap();
-    h.handle.reserve_take(hold("short", 1000, 1), 30).await.unwrap();
+    h.handle
+        .reserve_take(hold("long", 1000, 1), 3600)
+        .await
+        .unwrap();
+    h.handle
+        .reserve_take(hold("short", 1000, 1), 30)
+        .await
+        .unwrap();
     h.clock.advance(Duration::from_secs(10));
     let again = h.restart().await;
     again.clock.advance(Duration::from_secs(60));
@@ -131,7 +146,9 @@ async fn an_empty_name_and_a_zero_time_are_refused() {
 #[tokio::test]
 async fn the_pool_reports_the_reservations_and_the_memory_they_hold() {
     let h = Harness::start("");
-    let _r = h.member_runner("r1", "10.0.0.7", caps(&["linux"], 16384, 8)).await;
+    let _r = h
+        .member_runner("r1", "10.0.0.7", caps(&["linux"], 16384, 8))
+        .await;
     let mut alex = h.local_hub("alex").await;
     let mut row = hold("ci-runner-1", 4096, 2);
     row.tags = vec!["android".into()];

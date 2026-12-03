@@ -308,7 +308,9 @@ impl Choice {
             .iter()
             .filter_map(|(n, a)| match a {
                 Answer::Runners(r, _) => suitable(r, &self.req).err().map(|w| format!("{n}: {w}")),
-                Answer::Refused(_, detail) => Some(format!("{n}: the broker would refuse the order: {detail}")),
+                Answer::Refused(_, detail) => {
+                    Some(format!("{n}: the broker would refuse the order: {detail}"))
+                }
                 Answer::Unavailable => None,
             })
             .collect();
