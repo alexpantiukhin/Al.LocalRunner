@@ -660,7 +660,7 @@ localrunner autostart on [hub|broker|runner|all] [--dry-run]
 localrunner autostart on runner <name>
 localrunner autostart on|off runner <name> --service [--dry-run]
 localrunner autostart off [...]
-localrunner down [names] [--drain | --cancel [--yes]] [--wait [--wait-timeout 90s]]
+localrunner down [names | all] [--drain | --cancel [--yes]] [--wait [--wait-timeout 90s]]
 localrunner restart <runners> [--wait-timeout 90s]
 localrunner uninstall [--purge] [--yes] [--dry-run]
 ```

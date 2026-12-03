@@ -37,6 +37,17 @@ async fn down_of_a_named_role_that_does_not_run_exits_with_1_and_a_full_down_wit
     assert_eq!(down(&layout, Vec::new(), false).await, Ok(0));
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn down_all_is_a_full_down_as_it_is_for_up() {
+    let dir = TempDir::new("down-all");
+    let layout = layout(&dir);
+    if layout.broker_is_service() {
+        eprintln!("SKIPPED: the broker service of this machine answers for the default layout");
+        return;
+    }
+    assert_eq!(down(&layout, vec!["all".into()], false).await, Ok(0));
+}
+
 #[test]
 fn up_leaves_a_stopped_broker_service_to_the_service_manager_with_exit_code_1() {
     assert!(startable(vec![NodeRole::Broker], true).is_empty());

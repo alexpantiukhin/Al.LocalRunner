@@ -320,7 +320,7 @@ pub enum Command {
     /// cancel it.
     Down {
         /// Runner names, `runner` (every runner), `hub` or `broker`; every role of this
-        /// installation when omitted.
+        /// installation when omitted or `all`.
         names: Vec<String>,
         /// Finish the current job first (default).
         #[arg(long, conflicts_with = "cancel")]

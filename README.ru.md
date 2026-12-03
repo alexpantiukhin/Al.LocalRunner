@@ -663,7 +663,7 @@ localrunner autostart on [hub|broker|runner|all] [--dry-run]
 localrunner autostart on runner <имя>
 localrunner autostart on|off runner <имя> --service [--dry-run]
 localrunner autostart off [...]
-localrunner down [имена] [--drain | --cancel [--yes]] [--wait [--wait-timeout 90s]]
+localrunner down [имена | all] [--drain | --cancel [--yes]] [--wait [--wait-timeout 90s]]
 localrunner restart <раннеры> [--wait-timeout 90s]
 localrunner uninstall [--purge] [--yes] [--dry-run]
 ```

@@ -610,6 +610,7 @@ pub async fn down_cli(
     yes: bool,
     wait: Option<Option<Duration>>,
 ) -> Result<i32, String> {
+    let names = normalized(names);
     let wait = wait.map(exit_limit);
     let principal = lr_net::current_os_principal().map_err(|e| e.to_string())?;
     let roles = IpcRoles {
@@ -696,8 +697,12 @@ pub async fn down_with(
     down_for(layout, names, cancel, None, roles, interrupt).await
 }
 
-/// The names as `down` takes them: a runner printed as `local:<name>` by `runners` is `<name>`.
+/// The names as `down` takes them: a runner printed as `local:<name>` by `runners` is `<name>`,
+/// and `all` (as in `up all`) is every running role, the same as no name.
 fn normalized(names: Vec<String>) -> Vec<String> {
+    if names.iter().any(|n| n == "all") {
+        return Vec::new();
+    }
     names
         .into_iter()
         .map(|n| match n.strip_prefix("local:") {

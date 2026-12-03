@@ -39,6 +39,17 @@ fn has_console() -> bool {
     unsafe { GetConsoleProcessList(pids.as_mut_ptr(), 1) != 0 }
 }
 
+/// `cmd /C` runs only the first line of its argument: the lines of a multi-line command are
+/// joined with `&`, which runs each of them in turn the way a shell script does.
+fn one_line(command: &str) -> String {
+    command
+        .lines()
+        .map(str::trim_end)
+        .filter(|l| !l.trim().is_empty())
+        .collect::<Vec<_>>()
+        .join(" & ")
+}
+
 impl Tree {
     pub(crate) fn shell(
         command: &str,
@@ -47,7 +58,7 @@ impl Tree {
     ) -> (Command, Vec<(String, String)>, Placement) {
         let comspec = std::env::var_os("ComSpec").unwrap_or_else(|| "cmd.exe".into());
         let mut cmd = Command::new(comspec);
-        cmd.raw_arg(format!("/D /S /C \"{command}\""));
+        cmd.raw_arg(format!("/D /S /C \"{}\"", one_line(command)));
         (cmd, Vec::new(), Placement)
     }
 
