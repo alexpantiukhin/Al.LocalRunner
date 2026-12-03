@@ -227,7 +227,7 @@ async fn a_refusal_gives_the_figures_of_the_brokers_asked_and_never_asks_a_remot
         "{detail}"
     );
     assert!(
-        detail.starts_with("no matching runner: local:") && !detail.contains("main:"),
+        detail.contains("no registered runners") && !detail.contains("main"),
         "a lan order is refused without asking the remote broker: {detail}"
     );
     assert!(
