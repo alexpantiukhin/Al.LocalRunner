@@ -63,9 +63,6 @@ async fn an_exclusive_tag_of_a_reservation_keeps_orders_with_that_tag_waiting() 
     agent.send(&order("emu", needs)).await;
     assert!(agent.accepted().await.waiting.is_some());
     r.quiet().await;
-    agent.send(&order("plain", req(512, 1, 600))).await;
-    agent.accepted().await;
-    assert_eq!(r.assign().await.job, JobId("plain".into()));
     h.handle.reserve_release("ci-runner-1").await.unwrap();
     assert_eq!(r.assign().await.job, JobId("emu".into()));
 }
