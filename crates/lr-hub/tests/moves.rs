@@ -88,7 +88,7 @@ async fn a_broker_that_refused_the_order_at_intake_is_offered_it_again_after_the
         "far",
         Zone::Remote,
         Script::linux(Zone::Remote)
-            .start_now(true)
+            .start_now(false)
             .on_order(OnOrder::Reject(refuse, "secret x is not allowed".into())),
     );
     let lan = rig.broker(
@@ -105,16 +105,13 @@ async fn a_broker_that_refused_the_order_at_intake_is_offered_it_again_after_the
         .submit(submit("remote", Some("linux")))
         .await;
     until(&lan, "order placed", || lan.orders().len() == 1).await;
+    far.set(|s| s.start_now = Some(true));
     rig.step(16).await;
     until(&far, "the far broker refused it", || far.orders().len() == 1).await;
-    rig.step(3).await;
-    assert_eq!(
-        lan.orders().len(),
-        2,
-        "lan {:?} far {:?}",
-        lan.received().iter().map(|m| format!("{m:?}").split('(').next().unwrap().to_string()).collect::<Vec<_>>(),
-        far.received().iter().map(|m| format!("{m:?}").split('(').next().unwrap().to_string()).collect::<Vec<_>>()
-    );
+    until(&lan, "the order is back at the first broker", || {
+        lan.orders().len() == 2
+    })
+    .await;
     far.set(|s| s.on_order = OnOrder::Accept);
     rig.step(200).await;
     assert_eq!(far.orders().len(), 1, "no second try while the exclusion lasts");
