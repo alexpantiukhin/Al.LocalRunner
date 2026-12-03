@@ -1,11 +1,11 @@
-**Added:** `localrunner wait` reconnects after a lost connection, exits 3 when the connection is lost for good and 4 on `--timeout`; its JSON and `status --json` carry `finished`, `stopped_because`, `runner` and `moved`. `log --full`, `--grep` and `--around`; `history --wide`; `profile show`; `upgrade --plugins`; `dashboard --open`.
+**Added:** `submit` waits up to 5 s for the broker's verdict and prints a refusal itself (exit code 1, no job id); `--no-intake-check` restores the immediate job id; `history` and `status --recent` list the orders refused at intake. A waiting order in `status` names a typical wait next to the upper bound when the finished runs of the profiles ahead allow it.
 
-**Added:** the profile field `requires_env`: a runner must declare the job variables an order needs (runners older than 0.18 report no names and count as fitting). `profile check` prints a totals line, problems and `--verbose`; a field of a newer release gets a hint; `client list` shows the label and the secrets of each key.
+**Added:** profiles: `[defaults] prelude` is put before every command; a step takes `requires_env` (the job needs the union with the profile's); `profile check --strict` fails on warnings; `down all`. A job that fails while a step reports a full disk ends `disk_insufficient`. `upgrade` names the online runners older than 0.18 that report no secret and variable names.
 
-**Changed:** `upgrade` detects how the node was launched (system unit, user unit, Windows service, by hand), restarts services through the unit, shows download progress, brings the dashboard back and says what `--compose` edits. A moved order is its own state in `history`; an order a broker recorded without a log says why instead of "not found".
+**Changed:** an unknown flag of a newer release names the installed version and `localrunner upgrade`; `upgrade` does not download the version that is already installed; `upgrade --yes` also covers the rights prompt for restarting runner services and the relaunch keeps `--no-elevate`. Test builds use line-table debug info and fewer test binaries; `rust-fmt` runs per package, so it works in worktrees with long paths on Windows; `rust-unit` peaks at about 2.3 GB.
 
-**Fixed:** a cancel of an order the runner never received frees it; `rejected_runner_offline` reads as a rejection after an hour; `explain` names the runners of other brokers; the debug build of `localrunner` overflowed its stack at startup on Windows; `install.sh` names the package of a missing tool; `lr-abstractions` builds alone.
+**Fixed:** on Windows only the first line of a multi-line command ran under `cmd`; the lines are now run in turn.
 
-**Known limits:** `history` and `status --recent` do not list orders refused at intake (`history show <id>`, `explain` and `log` do answer for them).
+**Known limits:** `upgrade` hanging on a node with systemd units (#281) could not be reproduced on 0.21.x; the likely cause is fixed, and a report with the broker log is welcome.
 
-**Changed:** the plugin is at 0.21.0.
+**Changed:** the plugin is at 0.22.0.
