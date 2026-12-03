@@ -378,6 +378,8 @@ impl Engine {
                     .is_none_or(|p| s.profile.as_ref() == Some(p))
             })
             .filter(|s| filter.since.is_none_or(|t| s.queued_at >= t))
+            .filter(|s| filter.state.is_none_or(|st| s.state == st))
+            .filter(|s| !filter.active_only)
             .take(limit)
             .cloned()
             .collect();

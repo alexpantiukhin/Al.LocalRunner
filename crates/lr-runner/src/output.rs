@@ -59,7 +59,7 @@ pub(crate) struct Forward<'a> {
     pub(crate) ords: Vec<Option<u32>>,
     pub(crate) streams: Mutex<HashMap<usize, Utf8Stream>>,
     pub(crate) reported: Mutex<HashSet<usize>>,
-    pub(crate) disk_window: Mutex<String>,
+    pub(crate) disk_window: Mutex<(Option<usize>, String)>,
     pub(crate) disk_full: std::sync::atomic::AtomicBool,
 }
 
@@ -81,7 +81,7 @@ impl<'a> Forward<'a> {
             ords,
             streams: Mutex::new(HashMap::new()),
             reported: Mutex::new(HashSet::new()),
-            disk_window: Mutex::new(String::new()),
+            disk_window: Mutex::new((None, String::new())),
             disk_full: std::sync::atomic::AtomicBool::new(false),
         }
     }
@@ -110,10 +110,16 @@ impl<'a> Forward<'a> {
         self.disk_full.load(std::sync::atomic::Ordering::Relaxed)
     }
 
-    fn watch_disk(&self, text: &str) {
+    fn watch_disk(&self, index: usize, text: &str) {
         let Ok(mut window) = self.disk_window.lock() else {
             return;
         };
+        if window.0 != Some(index) {
+            *window = (Some(index), String::new());
+            self.disk_full
+                .store(false, std::sync::atomic::Ordering::Relaxed);
+        }
+        let window = &mut window.1;
         window.push_str(&text.to_ascii_lowercase());
         if DISK_FULL_MARKERS.iter().any(|m| window.contains(m)) {
             self.disk_full
@@ -127,7 +133,7 @@ impl<'a> Forward<'a> {
     }
 
     async fn chunks(&self, index: usize, text: &str) {
-        self.watch_disk(text);
+        self.watch_disk(index, text);
         let step = self.ords.get(index).copied().flatten();
         for piece in split_text(text, CHUNK_TEXT_LIMIT) {
             let msg = RunnerToBroker::Chunk(Chunk {
