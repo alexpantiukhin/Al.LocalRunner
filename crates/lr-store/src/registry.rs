@@ -7,7 +7,8 @@ use crate::codec::{
 use crate::db::{not_found, write, Fail, R};
 use crate::outbox::{self, RESULTS};
 use lr_abstractions::{
-    Join, JoinCodeRow, MachineKind, MachineRow, Revoked, RunnerRow, RunnerState, StoreError,
+    Join, JoinCodeRow, MachineKind, MachineRow, ReserveRow, Revoked, RunnerRow, RunnerState,
+    StoreError,
 };
 use lr_core::Timestamp;
 use rusqlite::{params, Connection, OptionalExtension, Row};
@@ -45,6 +46,52 @@ fn code_row(r: &Row<'_>) -> rusqlite::Result<JoinCodeRow> {
         redeemed_at: col_opt_time(r, 7)?,
         machine_name: r.get(8)?,
     })
+}
+
+const RESERVE: &str = "name, mem_mb, cpu, tags, exclusive, taken_at, expires_at";
+
+fn reserve_row(r: &Row<'_>) -> rusqlite::Result<ReserveRow> {
+    Ok(ReserveRow {
+        name: r.get(0)?,
+        mem_mb: col_u64(r, 1)?,
+        cpu: col_u32(r, 2)?,
+        tags: col_json(r, 3)?,
+        exclusive: col_json(r, 4)?,
+        taken_at: col_time(r, 5)?,
+        expires_at: col_time(r, 6)?,
+    })
+}
+
+pub(crate) fn put_reserve(conn: &mut Connection, row: ReserveRow) -> R<()> {
+    write(conn, |tx| {
+        tx.execute(
+            &format!("INSERT OR REPLACE INTO reserve ({RESERVE}) VALUES (?1,?2,?3,?4,?5,?6,?7)"),
+            params![
+                row.name,
+                int(row.mem_mb),
+                row.cpu,
+                json(&row.tags),
+                json(&row.exclusive),
+                time(row.taken_at),
+                time(row.expires_at)
+            ],
+        )?;
+        Ok(())
+    })
+}
+
+pub(crate) fn drop_reserve(conn: &mut Connection, name: &str) -> R<bool> {
+    write(conn, |tx| {
+        Ok(tx.execute("DELETE FROM reserve WHERE name = ?1", [name])? > 0)
+    })
+}
+
+pub(crate) fn reserves(conn: &Connection) -> R<Vec<ReserveRow>> {
+    let mut stmt = conn.prepare(&format!("SELECT {RESERVE} FROM reserve ORDER BY name"))?;
+    let rows = stmt
+        .query_map([], reserve_row)?
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(rows)
 }
 
 fn accept_floors(r: &Row<'_>, idx: usize) -> rusqlite::Result<(Option<u64>, Option<u64>)> {

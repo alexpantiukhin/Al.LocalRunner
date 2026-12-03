@@ -2,8 +2,8 @@ use super::broker_jobs::BrokerState;
 use crate::store::{
     compute_stats, Admission, Applied, BrokerStore, Inbound, Intake, JobFilter, JobKey, JobRecord,
     JobSpecRow, Join, JoinCodeRow, LogAppend, MachineKind, MachineRow, OrderRow, OutboxBacklog,
-    OutboxEntry, OutboxKind, Placement, PruneLimits, PruneReport, Revoked, RunnerRow, RunnerState,
-    Stats, StatsQuery, StepUpdate, StoreError, Transition,
+    OutboxEntry, OutboxKind, Placement, PruneLimits, PruneReport, ReserveRow, Revoked, RunnerRow,
+    RunnerState, Stats, StatsQuery, StepUpdate, StoreError, Transition,
 };
 use async_trait::async_trait;
 use lr_core::{JobId, Timestamp};
@@ -240,6 +240,19 @@ impl BrokerStore for MemoryBrokerStore {
 
     async fn join_codes(&self) -> Result<Vec<JoinCodeRow>, StoreError> {
         Ok(self.lock().codes.values().cloned().collect())
+    }
+
+    async fn put_reserve(&self, row: ReserveRow) -> Result<(), StoreError> {
+        self.lock().reserves.insert(row.name.clone(), row);
+        Ok(())
+    }
+
+    async fn drop_reserve(&self, name: &str) -> Result<bool, StoreError> {
+        Ok(self.lock().reserves.remove(name).is_some())
+    }
+
+    async fn reserves(&self) -> Result<Vec<ReserveRow>, StoreError> {
+        Ok(self.lock().reserves.values().cloned().collect())
     }
 
     async fn redeem(&self, join: Join) -> Result<MachineRow, StoreError> {

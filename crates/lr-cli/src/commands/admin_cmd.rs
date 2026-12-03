@@ -371,6 +371,28 @@ fn show(reply: AdminReply, code_file: Option<&Path>) -> Result<i32, String> {
             }
             Ok(0)
         }
+        AdminReply::Reserves { reserves } => {
+            let mut table = Table::new(&["NAME", "MEM", "CPU", "TAGS", "EXCLUSIVE", "LAPSES AT"]);
+            for r in reserves {
+                let list = |v: &[String]| if v.is_empty() { "-".to_string() } else { v.join(", ") };
+                table.row(vec![
+                    Cell::plain(r.name.clone()),
+                    Cell::plain(format!("{} MB", r.mem_mb)),
+                    Cell::plain(r.cpu.to_string()),
+                    Cell::plain(list(&r.tags)),
+                    Cell::plain(list(&r.exclusive)),
+                    Cell::plain(format!("{} (unix ms)", r.expires_at.0)),
+                ]);
+            }
+            let lines = table.lines(&Out::detect());
+            if lines.is_empty() {
+                println!("(none)");
+            }
+            for line in lines {
+                println!("{line}");
+            }
+            Ok(0)
+        }
         AdminReply::Failed { message } => {
             eprintln!("{message}");
             Ok(1)

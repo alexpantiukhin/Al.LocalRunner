@@ -544,7 +544,7 @@ async fn unfinished_commit_orders_are_failed_by_the_version_five_migration() {
 }
 
 #[tokio::test]
-async fn a_version_6_file_is_migrated_to_7_without_the_branch_column_and_keeps_its_jobs() {
+async fn a_version_6_file_is_migrated_without_the_branch_column_and_keeps_its_jobs() {
     use lr_abstractions::store_contract::fixtures::{intake, T0};
     use lr_abstractions::BrokerStore;
     let d = common::dir();
@@ -564,7 +564,7 @@ async fn a_version_6_file_is_migrated_to_7_without_the_branch_column_and_keeps_i
     .unwrap();
     drop(conn);
     let store = SqliteBrokerStore::open(&path).unwrap();
-    assert_eq!(version_of(&path), 7);
+    assert_eq!(version_of(&path), 8);
     assert!(!columns(&path)["job"].contains(&"branch".to_string()));
     let record = store.job(&key).await.unwrap().unwrap();
     assert_eq!(record.job.key, key);

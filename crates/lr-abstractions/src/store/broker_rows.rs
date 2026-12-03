@@ -359,6 +359,25 @@ pub struct JoinCodeRow {
     pub machine_name: Option<String>,
 }
 
+/// Row of `reserve`: pool held for load that runs outside the broker.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReserveRow {
+    /// Who holds it; the key of the row.
+    pub name: String,
+    /// Memory held, MB.
+    pub mem_mb: u64,
+    /// Cores held.
+    pub cpu: u32,
+    /// Tags held shared.
+    pub tags: Vec<String>,
+    /// Tags held exclusively.
+    pub exclusive: Vec<String>,
+    /// When it was taken.
+    pub taken_at: Timestamp,
+    /// When it lapses unless released.
+    pub expires_at: Timestamp,
+}
+
 /// A join with a code, recorded atomically with spending one use.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Join {

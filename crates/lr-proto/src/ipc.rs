@@ -387,6 +387,31 @@ pub enum AdminRequest {
     RunnerList,
     /// List clients.
     ClientList,
+    /// Hold memory, cores and tags of the pool for load that runs outside the broker; the same
+    /// `name` again replaces the earlier reservation and restarts its time.
+    ReserveTake {
+        /// Who holds it; one holder, one reservation.
+        name: String,
+        /// Memory in MB.
+        mem_mb: u64,
+        /// Cores.
+        cpu: u32,
+        /// Tags held shared.
+        #[serde(default)]
+        tags: Vec<String>,
+        /// Tags held exclusively.
+        #[serde(default)]
+        exclusive: Vec<String>,
+        /// Seconds after which the reservation lapses by itself, in case it is never released.
+        ttl_s: u64,
+    },
+    /// Release the reservation `name`; releasing one that is gone is not an error.
+    ReserveRelease {
+        /// Holder name.
+        name: String,
+    },
+    /// List the reservations.
+    ReserveList,
     /// `down`: stop a broker started by hand; a broker under the OS service manager stays and
     /// says so in a warning.
     Shutdown,
@@ -433,6 +458,11 @@ pub enum AdminReply {
         /// empty when the policy cannot be read or the list is of runners.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         secrets: Vec<Vec<String>>,
+    },
+    /// The reservations the broker holds.
+    Reserves {
+        /// One entry each, by name.
+        reserves: Vec<crate::ReserveView>,
     },
     /// Refused or failed.
     Failed {

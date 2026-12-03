@@ -89,6 +89,7 @@ impl Engine {
 
     pub(crate) async fn recover(&mut self) {
         self.booted_at = self.now();
+        self.load_reserves().await;
         match self.store.runners().await {
             Ok(rows) => {
                 for row in rows.iter().filter(|r| r.state != RunnerState::Removed) {

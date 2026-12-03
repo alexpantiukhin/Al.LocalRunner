@@ -97,6 +97,17 @@ impl Engine {
                 });
             }
         }
+        if runner.is_none() {
+            for row in self.reserves.values() {
+                for tag in row.tags.iter().chain(row.exclusive.iter()) {
+                    held.push(HeldTag {
+                        tag: tag.clone(),
+                        job: super::reserve::holder_id(&row.name),
+                        exclusive: row.exclusive.contains(tag) || pool.exclusive_tags.contains(tag),
+                    });
+                }
+            }
+        }
         held
     }
 
@@ -171,6 +182,7 @@ impl Engine {
             cpu_free,
             held_tags: self.held_tags(viewer, None),
             runners: self.runners.keys().cloned().collect(),
+            reserves: self.reserve_views(),
         }]
     }
 

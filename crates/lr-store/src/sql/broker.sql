@@ -22,6 +22,16 @@ CREATE TABLE join_code (
     machine_name TEXT REFERENCES machine (name)
 );
 
+CREATE TABLE reserve (
+    name       TEXT PRIMARY KEY,
+    mem_mb     INTEGER NOT NULL,
+    cpu        INTEGER NOT NULL,
+    tags       TEXT NOT NULL,
+    exclusive  TEXT NOT NULL,
+    taken_at   INTEGER NOT NULL,
+    expires_at INTEGER NOT NULL
+);
+
 CREATE TABLE runner (
     name          TEXT PRIMARY KEY,
     machine_name  TEXT NOT NULL REFERENCES machine (name),

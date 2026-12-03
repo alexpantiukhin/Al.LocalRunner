@@ -32,10 +32,10 @@ pub struct Schema {
 pub static BROKER: Schema = Schema {
     name: "broker.db",
     application_id: 0x4c52_4231,
-    version: 7,
+    version: 8,
     create: include_str!("sql/broker.sql"),
     migrations: &[
-        broker_v2, broker_v3, broker_v4, broker_v5, broker_v6, broker_v7,
+        broker_v2, broker_v3, broker_v4, broker_v5, broker_v6, broker_v7, broker_v8,
     ],
 };
 
@@ -106,6 +106,20 @@ fn broker_v7(tx: &Transaction<'_>) -> rusqlite::Result<()> {
         tx.execute_batch("ALTER TABLE job DROP COLUMN branch;")?;
     }
     Ok(())
+}
+
+fn broker_v8(tx: &Transaction<'_>) -> rusqlite::Result<()> {
+    tx.execute_batch(
+        "CREATE TABLE IF NOT EXISTS reserve (
+            name       TEXT PRIMARY KEY,
+            mem_mb     INTEGER NOT NULL,
+            cpu        INTEGER NOT NULL,
+            tags       TEXT NOT NULL,
+            exclusive  TEXT NOT NULL,
+            taken_at   INTEGER NOT NULL,
+            expires_at INTEGER NOT NULL
+        );",
+    )
 }
 
 /// Schema of `hub.db`.
