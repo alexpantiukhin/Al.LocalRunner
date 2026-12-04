@@ -341,7 +341,7 @@ fn write_hooks_refuses_a_foreign_file_and_overwrites_its_own() {
         "{err}"
     );
     assert!(!files.started.exists());
-    std::fs::write(&files.completed, "# localrunner unmanaged hook old\nx\n").unwrap();
+    std::fs::write(&files.completed, "# localrunner unmanaged hook ci\nx\n").unwrap();
     write_hooks(Os::Linux, dir.path(), &exe(), "ci").unwrap();
     assert!(std::fs::read_to_string(&files.completed)
         .unwrap()
