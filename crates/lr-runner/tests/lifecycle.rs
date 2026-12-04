@@ -374,7 +374,12 @@ async fn a_refusal_for_drain_the_broker_already_holds_is_forgotten_when_the_resu
             break r;
         }
     };
-    assert_eq!(r.state, JobState::Passed, "the order the broker sends again runs");
+    assert_eq!(
+        r.state,
+        JobState::Passed,
+        "the order the broker sends again runs: {:?}",
+        r.detail
+    );
     drop(c2);
 }
 
