@@ -619,7 +619,8 @@ async fn a_failed_add_says_what_was_done() {
     let e = refused(&mut alex, &add("ci", 3600)).await;
     assert_eq!(e.code, ProtocolErrorCode::Unavailable);
     assert!(
-        e.message.contains("is registered, but its old reservation could not be removed"),
+        e.message
+            .contains("is registered, but its old reservation could not be removed"),
         "{}",
         e.message
     );
