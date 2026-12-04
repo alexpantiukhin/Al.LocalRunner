@@ -70,9 +70,6 @@ impl<'a> Hook<'a> {
         }
     }
 
-    /// Appends one line to the hook log. The log is the record of refusals only: a hook writes to
-    /// it when it goes on without a slot, cannot reach the broker or fails to release; a slot that
-    /// is granted or released leaves it untouched. `doctor` relies on this.
     fn note(&mut self, reason: &str) {
         let line = format!(
             "{} slot {} {}: {reason}",
