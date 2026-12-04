@@ -89,6 +89,7 @@ impl Engine {
 
     pub(crate) async fn recover(&mut self) {
         self.booted_at = self.now();
+        self.load_unmanaged().await;
         self.load_reserves().await;
         match self.store.runners().await {
             Ok(rows) => {

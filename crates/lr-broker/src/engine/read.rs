@@ -533,6 +533,13 @@ impl Engine {
         for &i in &order[..place] {
             add(&self.queue[i], false);
         }
+        let slots = self.held_slot_blockers(now);
+        let at = detail.blocking.iter().filter(|b| b.running).count();
+        detail.bound_s += slots
+            .iter()
+            .map(|b| b.timeout_s.saturating_sub(b.elapsed_s))
+            .sum::<u64>();
+        detail.blocking.splice(at..at, slots);
         Some(detail)
     }
 

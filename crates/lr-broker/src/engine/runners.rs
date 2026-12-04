@@ -304,6 +304,7 @@ impl Engine {
                 load: s.load.map(Into::into),
                 slots_only: false,
             })
+            .chain(self.slot_views())
             .collect()
     }
 

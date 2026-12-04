@@ -1,6 +1,7 @@
 use super::conn::ConnId;
 use super::hello::peer_kind;
 use super::retry::Retry;
+use super::slot::slot_name;
 use super::{Engine, Job};
 use crate::policy::CacheShare;
 use lr_abstractions::{Applied, Frame, Inbound, JobKey, Level, OutboxKind, StepUpdate, StoreError};
@@ -78,6 +79,10 @@ impl Engine {
     }
 
     async fn assign(&mut self, a: Assignment, now: Timestamp) {
+        if let Some(name) = slot_name(&a.job) {
+            let name = name.to_string();
+            return self.grant_slot(&name, now).await;
+        }
         let Some(i) = self.queue.iter().position(|j| j.internal == a.job) else {
             return;
         };

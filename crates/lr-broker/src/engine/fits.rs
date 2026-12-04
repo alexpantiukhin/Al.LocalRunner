@@ -90,10 +90,16 @@ impl Engine {
         self.runner_views()
             .iter()
             .filter_map(|view| {
-                let slot = self.runners.get(&view.name)?;
-                let state = slot.liveness(now);
-                let long_offline = state == RunnerLiveness::Offline
-                    && now.millis_since(slot.last_heard) / 1000 >= LONG_OFFLINE_S;
+                let (state, long_offline) = match self.runners.get(&view.name) {
+                    Some(slot) => {
+                        let state = slot.liveness(now);
+                        let long = state == RunnerLiveness::Offline
+                            && now.millis_since(slot.last_heard) / 1000 >= LONG_OFFLINE_S;
+                        (state, long)
+                    }
+                    None if view.slots_only => (RunnerLiveness::Online, false),
+                    None => return None,
+                };
                 let reasons = match suitable_for(client, req, view, &self.site) {
                     Ok(_) => Vec::new(),
                     Err(m) => m.reasons.iter().map(ToString::to_string).collect(),

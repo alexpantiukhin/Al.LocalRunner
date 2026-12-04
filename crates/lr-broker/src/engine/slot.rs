@@ -1,0 +1,486 @@
+//! Unmanaged runners: third-party runners on the broker's machine that hold the whole pool
+//! through hooks. Each registration is a virtual runner that takes only its own slot; a waiting
+//! slot is planned like an order, a granted one is a reservation of the whole pool until it is
+//! released or its time to live runs out.
+
+use super::conn::ConnId;
+use super::fits::client_view;
+use super::local::LOCAL_RUNNER_PREFIX;
+use super::reserve::requirements_of;
+use super::{Client, Engine, Role};
+use lr_abstractions::{Level, ReserveRow, UnmanagedRow};
+use lr_core::{
+    Declared, Endpoint, JobId, Order, QueueEntry, RunnerView, Timestamp, Zone, SLOT_PREFIX,
+};
+use lr_proto::{
+    BlockingJob, BrokerToHub, ProtocolError, ProtocolErrorCode, RunnerInfo, RunnerKind,
+    RunnerLiveness, SlotDenied, SlotGranted, SlotReleased, UnmanagedAdd, UnmanagedInfo,
+    UnmanagedKind, UnmanagedState, WireCapabilities,
+};
+use std::collections::{BTreeMap, BTreeSet};
+
+/// A slot asked for and not granted yet: the connection that waits for the answer.
+pub(crate) struct SlotWait {
+    pub(crate) conn: ConnId,
+    pub(crate) since: Timestamp,
+}
+
+/// The job id of the slot of the virtual runner `name` in the planner.
+pub(crate) fn slot_id(name: &str) -> JobId {
+    JobId(format!("{SLOT_PREFIX}{name}"))
+}
+
+/// The name of the virtual runner whose slot `id` is, when it is a slot.
+pub(crate) fn slot_name(id: &JobId) -> Option<&str> {
+    id.0.strip_prefix(SLOT_PREFIX)
+}
+
+/// How a slot is shown in texts and explanations.
+pub(crate) fn shown_slot(name: &str) -> JobId {
+    JobId(format!("{name} (slot)"))
+}
+
+fn kind_text(kind: UnmanagedKind) -> String {
+    serde_json::to_value(kind)
+        .ok()
+        .and_then(|v| v.as_str().map(str::to_string))
+        .unwrap_or_default()
+}
+
+fn kind_of(text: &str) -> UnmanagedKind {
+    serde_json::from_value(serde_json::Value::String(text.to_string()))
+        .unwrap_or(UnmanagedKind::Unknown)
+}
+
+fn refusal(code: ProtocolErrorCode, message: String) -> ProtocolError {
+    ProtocolError {
+        code,
+        message,
+        supported: None,
+    }
+}
+
+fn virtual_endpoint() -> Endpoint {
+    Endpoint::Ipc {
+        os_user: String::new(),
+    }
+}
+
+fn virtual_caps(mem_mb: u64, cpu: u32) -> WireCapabilities {
+    WireCapabilities {
+        platforms: BTreeSet::new(),
+        mem_mb,
+        cpu,
+        disk_mb: 0,
+        programs: BTreeSet::new(),
+        tags: BTreeSet::new(),
+        max_job_timeout_s: None,
+        services: BTreeMap::new(),
+        machine: None,
+        accept_min_mem_mb: None,
+        accept_min_free_disk_mb: None,
+        cache_max_mb: None,
+        cache_used_mb: None,
+        service_mem_mb: BTreeMap::new(),
+        commands: BTreeSet::new(),
+        enforcement: None,
+        version: None,
+        enforce_limit: false,
+        programs_missing: BTreeSet::new(),
+        environment: None,
+        os: None,
+        secrets: BTreeMap::new(),
+        job_env: BTreeSet::new(),
+    }
+}
+
+impl Engine {
+    fn slot_row(&self, name: &str, ttl_s: u64, now: Timestamp) -> ReserveRow {
+        let pool = self.policy.policy().pool();
+        ReserveRow {
+            name: name.to_string(),
+            mem_mb: pool.mem_mb,
+            cpu: pool.cpu,
+            tags: Vec::new(),
+            exclusive: Vec::new(),
+            taken_at: now,
+            expires_at: now.plus_secs(ttl_s),
+        }
+    }
+
+    /// Whether the reservation `name` is the held slot of a registration.
+    pub(crate) fn is_slot_row(&self, name: &str) -> bool {
+        self.unmanaged.contains_key(name)
+    }
+
+    pub(crate) async fn load_unmanaged(&mut self) {
+        match self.store.unmanaged().await {
+            Ok(rows) => {
+                self.unmanaged = rows.into_iter().map(|r| (r.name.clone(), r)).collect();
+            }
+            Err(e) => self.diag(
+                Level::Error,
+                "storage failed: could not load the unmanaged runners at start",
+                &[("error", &e.to_string())],
+            ),
+        }
+    }
+
+    /// Registers the unmanaged runner of `req`, replacing a registration of the same name and
+    /// kind; the answer lists what the user should know.
+    pub(crate) async fn unmanaged_add(
+        &mut self,
+        req: UnmanagedAdd,
+    ) -> Result<Vec<String>, ProtocolError> {
+        let name = req.name;
+        if name.is_empty() {
+            return Err(refusal(
+                ProtocolErrorCode::Malformed,
+                "an unmanaged runner needs a name".into(),
+            ));
+        }
+        if name.contains(':') {
+            return Err(refusal(
+                ProtocolErrorCode::Malformed,
+                format!("unmanaged runner name {name} must not contain a colon"),
+            ));
+        }
+        if req.ttl_s == 0 {
+            return Err(refusal(
+                ProtocolErrorCode::Malformed,
+                "the time to live of a held slot must be above zero".into(),
+            ));
+        }
+        let local = format!("{LOCAL_RUNNER_PREFIX}{name}");
+        if self.runners.contains_key(&name) || self.runners.contains_key(&local) {
+            return Err(refusal(
+                ProtocolErrorCode::NameTaken,
+                format!("runner name {name} belongs to a runner of the broker"),
+            ));
+        }
+        let kind = kind_text(req.kind);
+        if let Some(old) = self.unmanaged.get(&name) {
+            if old.kind != kind {
+                return Err(refusal(
+                    ProtocolErrorCode::NameTaken,
+                    format!(
+                        "unmanaged runner {name} is registered with kind {}; remove it first: localrunner unmanaged remove {name}",
+                        old.kind
+                    ),
+                ));
+            }
+        }
+        let row = UnmanagedRow {
+            name: name.clone(),
+            kind,
+            dir: req.dir,
+            ttl_s: req.ttl_s,
+            registered_at: self.now(),
+            last_hook_at: None,
+            last_hook: None,
+        };
+        self.store
+            .put_unmanaged(row.clone())
+            .await
+            .map_err(|e| refusal(ProtocolErrorCode::Unavailable, format!("storage failed: {e}")))?;
+        self.diag(
+            Level::Info,
+            "unmanaged runner registered",
+            &[("runner", &name), ("kind", &row.kind)],
+        );
+        self.unmanaged.insert(name, row);
+        Ok(Vec::new())
+    }
+
+    /// Removes the registration `name` with its waiting or held slot.
+    pub(crate) async fn unmanaged_remove(&mut self, name: &str) -> Result<(), ProtocolError> {
+        if !self.unmanaged.contains_key(name) {
+            return Err(refusal(
+                ProtocolErrorCode::Malformed,
+                format!("no unmanaged runner {name} is registered"),
+            ));
+        }
+        self.store
+            .drop_unmanaged(name)
+            .await
+            .map_err(|e| refusal(ProtocolErrorCode::Unavailable, format!("storage failed: {e}")))?;
+        self.unmanaged.remove(name);
+        if let Some(wait) = self.slot_waits.remove(name) {
+            self.send(
+                wait.conn,
+                &BrokerToHub::SlotDenied(SlotDenied {
+                    name: name.to_string(),
+                    message: format!("unmanaged runner {name} was removed"),
+                }),
+            );
+        }
+        if self.reserves.remove(name).is_some() {
+            if let Err(e) = self.store.drop_reserve(name).await {
+                self.diag(
+                    Level::Error,
+                    "storage failed: the slot of a removed runner stays in broker.db",
+                    &[("runner", name), ("error", &e.to_string())],
+                );
+            }
+        }
+        self.diag(Level::Info, "unmanaged runner removed", &[("runner", name)]);
+        self.plan().await;
+        Ok(())
+    }
+
+    async fn touch_unmanaged(&mut self, name: &str, event: &str) {
+        let now = self.now();
+        if let Some(row) = self.unmanaged.get_mut(name) {
+            row.last_hook_at = Some(now);
+            row.last_hook = Some(event.to_string());
+        }
+        if let Err(e) = self.store.touch_unmanaged(name, now, event).await {
+            self.diag(
+                Level::Error,
+                "storage failed: could not record a hook of an unmanaged runner",
+                &[("runner", name), ("error", &e.to_string())],
+            );
+        }
+    }
+
+    /// A hook asks for the slot of `name`: granted at once when it is held already (its time to
+    /// live starts again), else queued until the planner grants it.
+    pub(crate) async fn slot_acquire(&mut self, conn: ConnId, name: &str) {
+        let Some(ttl_s) = self.unmanaged.get(name).map(|r| r.ttl_s) else {
+            return self.send(
+                conn,
+                &BrokerToHub::SlotDenied(SlotDenied {
+                    name: name.to_string(),
+                    message: format!(
+                        "no unmanaged runner {name} is registered at the broker; register it: localrunner unmanaged add {name}"
+                    ),
+                }),
+            );
+        };
+        self.touch_unmanaged(name, "acquire").await;
+        let now = self.now();
+        if let Some(mut row) = self.reserves.get(name).cloned() {
+            row.expires_at = now.plus_secs(ttl_s);
+            if let Err(e) = self.reserve_put(row.clone()).await {
+                self.diag(
+                    Level::Error,
+                    "storage failed: the time of a held slot was not restarted",
+                    &[("runner", name), ("error", &e)],
+                );
+            }
+            return self.send(
+                conn,
+                &BrokerToHub::SlotGranted(SlotGranted {
+                    name: name.to_string(),
+                    expires_at: row.expires_at,
+                }),
+            );
+        }
+        self.slot_waits
+            .insert(name.to_string(), SlotWait { conn, since: now });
+        self.plan().await;
+    }
+
+    /// A hook gives the slot of `name` back or stops waiting for it.
+    pub(crate) async fn slot_release(&mut self, conn: ConnId, name: &str) {
+        let known = self.unmanaged.contains_key(name);
+        if known {
+            self.touch_unmanaged(name, "release").await;
+        }
+        let waited = self.slot_waits.remove(name).is_some();
+        let held = known && self.reserves.contains_key(name);
+        if held {
+            if let Err(e) = self.store.drop_reserve(name).await {
+                self.diag(
+                    Level::Error,
+                    "storage failed: a released slot stays in broker.db",
+                    &[("runner", name), ("error", &e.to_string())],
+                );
+            }
+            self.reserves.remove(name);
+            self.diag(Level::Info, "slot released", &[("runner", name)]);
+        }
+        self.send(
+            conn,
+            &BrokerToHub::SlotReleased(SlotReleased {
+                name: name.to_string(),
+                held,
+            }),
+        );
+        if held || waited {
+            self.plan().await;
+        }
+    }
+
+    /// Drops the waiting slots of a connection that closed: a killed hook holds nothing.
+    pub(crate) async fn drop_slot_waits(&mut self, conn: ConnId) {
+        let gone: Vec<String> = self
+            .slot_waits
+            .iter()
+            .filter(|(_, w)| w.conn == conn)
+            .map(|(name, _)| name.clone())
+            .collect();
+        if gone.is_empty() {
+            return;
+        }
+        for name in &gone {
+            self.slot_waits.remove(name);
+            self.diag(
+                Level::Info,
+                "a waiting slot is dropped: its connection closed",
+                &[("runner", name)],
+            );
+        }
+        self.plan().await;
+    }
+
+    /// Grants the slot `name` the planner started: it becomes a reservation of the whole pool
+    /// and the waiting hook is told when it lapses.
+    pub(crate) async fn grant_slot(&mut self, name: &str, now: Timestamp) {
+        let Some(conn) = self.slot_waits.get(name).map(|w| w.conn) else {
+            return;
+        };
+        let Some(ttl_s) = self.unmanaged.get(name).map(|r| r.ttl_s) else {
+            return;
+        };
+        let group = self.slot_client(conn).map(|c| {
+            let view = client_view(&c);
+            self.policy.policy().group_of(&view)
+        });
+        let row = self.slot_row(name, ttl_s, now);
+        if let Err(e) = self.reserve_put(row.clone()).await {
+            return self.diag(
+                Level::Error,
+                "storage failed: a slot was not granted; it waits on",
+                &[("runner", name), ("error", &e)],
+            );
+        }
+        self.slot_waits.remove(name);
+        if let Some(group) = group {
+            self.served.record(&group, now);
+        }
+        self.diag(Level::Info, "slot granted", &[("runner", name)]);
+        self.send(
+            conn,
+            &BrokerToHub::SlotGranted(SlotGranted {
+                name: name.to_string(),
+                expires_at: row.expires_at,
+            }),
+        );
+    }
+
+    fn slot_client(&self, conn: ConnId) -> Option<Client> {
+        match &self.conns.get(&conn)?.role {
+            Role::Hub(client) => Some(client.clone()),
+            _ => None,
+        }
+    }
+
+    /// The waiting slots as queue entries of the whole pool, by the client of the hook that
+    /// asked, so the rules of the policy order them like orders.
+    pub(crate) fn slot_entries(&self) -> Vec<QueueEntry> {
+        self.slot_waits
+            .iter()
+            .filter_map(|(name, wait)| {
+                let reg = self.unmanaged.get(name)?;
+                let client = self.slot_client(wait.conn)?;
+                let row = self.slot_row(name, reg.ttl_s, wait.since);
+                Some(QueueEntry {
+                    order: Order {
+                        job: slot_id(name),
+                        requirements: requirements_of(&row, reg.ttl_s),
+                        enqueued_at: wait.since,
+                        declared: Declared::default(),
+                        wanted_priority: None,
+                    },
+                    client: client_view(&client),
+                    accepted_at: wait.since,
+                })
+            })
+            .collect()
+    }
+
+    /// One virtual runner per registration: it takes only its own slot.
+    pub(crate) fn slot_views(&self) -> Vec<RunnerView> {
+        let pool = self.policy.policy().pool();
+        self.unmanaged
+            .keys()
+            .map(|name| RunnerView {
+                name: name.clone(),
+                caps: virtual_caps(pool.mem_mb, pool.cpu).into_capabilities(Zone::Local),
+                endpoint: virtual_endpoint(),
+                online: true,
+                draining: false,
+                load: None,
+                slots_only: true,
+            })
+            .collect()
+    }
+
+    /// The held slots as jobs that hold the pool, for the explanation of a waiting order.
+    pub(crate) fn held_slot_blockers(&self, now: Timestamp) -> Vec<BlockingJob> {
+        self.reserves
+            .values()
+            .filter(|row| self.is_slot_row(&row.name))
+            .map(|row| BlockingJob {
+                job: shown_slot(&row.name),
+                label: None,
+                profile: None,
+                running: true,
+                elapsed_s: now.millis_since(row.taken_at) / 1000,
+                timeout_s: row.expires_at.millis_since(row.taken_at) / 1000,
+            })
+            .collect()
+    }
+
+    pub(crate) fn unmanaged_infos(&self, client: &Client) -> Vec<RunnerInfo> {
+        let now = self.now();
+        let pool_name = self.policy.file().pool.display_name().to_string();
+        let (free_mem, free_cpu) = self.pool_free();
+        let pool = self.policy.policy().pool();
+        let zone = match client.endpoint {
+            Endpoint::Ipc { .. } => Zone::Local,
+            Endpoint::Addr(_) => self.zone_of_peer(&client.endpoint),
+        };
+        self.unmanaged
+            .values()
+            .map(|row| {
+                let held = self.reserves.get(&row.name);
+                let state = if held.is_some() {
+                    UnmanagedState::Held
+                } else if self.slot_waits.contains_key(&row.name) {
+                    UnmanagedState::Waiting
+                } else {
+                    UnmanagedState::Idle
+                };
+                RunnerInfo {
+                    name: row.name.clone(),
+                    online: true,
+                    caps: virtual_caps(pool.mem_mb, pool.cpu),
+                    last_seen: row.last_hook_at,
+                    free_mem_mb: free_mem,
+                    free_cpu,
+                    held_tags: Vec::new(),
+                    services: Vec::new(),
+                    unmet: Vec::new(),
+                    liveness: Some(RunnerLiveness::Online),
+                    silent_for_s: row.last_hook_at.map(|t| now.millis_since(t) / 1000),
+                    kind: Some(RunnerKind::Unmanaged),
+                    pool: Some(pool_name.clone()),
+                    can_start_now: Some(false),
+                    busy: Some(held.is_some()),
+                    zone: Some(zone),
+                    unmanaged: Some(UnmanagedInfo {
+                        kind: kind_of(&row.kind),
+                        dir: row.dir.clone(),
+                        ttl_s: row.ttl_s,
+                        state,
+                        held_since: held.map(|r| r.taken_at),
+                        hooks_seen_at: row.last_hook_at,
+                        last_hook: row.last_hook.clone(),
+                    }),
+                }
+            })
+            .collect()
+    }
+}

@@ -2,6 +2,7 @@
 //! Actions runner installed on the same machine: each one holds memory, cores and tags like a
 //! running job, so the budget of the pool and the exclusive tags hold for it too.
 
+use super::slot::slot_id;
 use super::Engine;
 use lr_abstractions::{Level, ReserveRow};
 use lr_core::{ClientView, Declared, Endpoint, JobId, Order, QueueEntry, Requirements, RunningJob};
@@ -12,7 +13,7 @@ pub(crate) fn holder_id(name: &str) -> JobId {
     JobId(format!("reserve:{name}"))
 }
 
-fn requirements_of(row: &ReserveRow, timeout_s: u64) -> Requirements {
+pub(crate) fn requirements_of(row: &ReserveRow, timeout_s: u64) -> Requirements {
     Requirements {
         platform: None,
         timeout_s,
@@ -47,16 +48,21 @@ pub(crate) fn view_of(row: &ReserveRow) -> ReserveView {
 impl Engine {
     /// The reservations as running jobs on no runner: the planner counts their memory and cores
     /// against the pool and refuses the tags they hold until they end, which is the moment the
-    /// reservation lapses.
+    /// reservation lapses. A held slot runs on its virtual runner, so that runner is busy.
     pub(crate) fn reserve_jobs(&self) -> Vec<RunningJob> {
         let now = self.now();
         self.reserves
             .values()
             .map(|row| {
                 let left = row.expires_at.millis_since(now) / 1000;
+                let slot = self.is_slot_row(&row.name);
                 let entry = QueueEntry {
                     order: Order {
-                        job: holder_id(&row.name),
+                        job: if slot {
+                            slot_id(&row.name)
+                        } else {
+                            holder_id(&row.name)
+                        },
                         requirements: requirements_of(row, left.max(1)),
                         enqueued_at: row.taken_at,
                         declared: Declared::default(),
@@ -74,7 +80,11 @@ impl Engine {
                 };
                 RunningJob {
                     entry,
-                    runner: String::new(),
+                    runner: if slot {
+                        row.name.clone()
+                    } else {
+                        String::new()
+                    },
                     started_at: now,
                 }
             })
@@ -119,6 +129,13 @@ impl Engine {
         let now = self.now();
         row.taken_at = now;
         row.expires_at = now.plus_secs(ttl_s);
+        self.reserve_put(row).await?;
+        self.plan().await;
+        Ok(())
+    }
+
+    /// Stores the reservation `row` and holds the pool for it, replacing one of the same name.
+    pub(crate) async fn reserve_put(&mut self, row: ReserveRow) -> Result<(), String> {
         self.store
             .put_reserve(row.clone())
             .await
@@ -133,7 +150,6 @@ impl Engine {
             ],
         );
         self.reserves.insert(row.name.clone(), row);
-        self.plan().await;
         Ok(())
     }
 

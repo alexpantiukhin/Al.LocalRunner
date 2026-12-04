@@ -14,7 +14,7 @@ use lr_core::{
 use lr_proto::{
     receive, Accepted, BrokerToHub, HubToBroker, Order, OrderSpec, ProtocolErrorCode, QueueEvent,
     ReadAnswer, ReadReply, ReadRequest, ReasonCode, Received, RejectReason, Rejected,
-    ResourceOverride, Resume,
+    ResourceOverride, Resume, UnmanagedDone,
 };
 
 pub(super) fn reject_reason(r: &Reject) -> RejectReason {
@@ -220,11 +220,35 @@ impl Engine {
             HubToBroker::SlotAcquire(_)
             | HubToBroker::SlotRelease(_)
             | HubToBroker::UnmanagedAdd(_)
-            | HubToBroker::UnmanagedRemove(_) => self.error(
-                conn,
-                ProtocolErrorCode::Malformed,
-                "unmanaged runners are not supported yet".into(),
-            ),
+            | HubToBroker::UnmanagedRemove(_)
+                if client.machine.is_some() =>
+            {
+                self.error(
+                    conn,
+                    ProtocolErrorCode::Unauthorized,
+                    "slots and unmanaged runners are served only to a local client on the broker's machine".into(),
+                )
+            }
+            HubToBroker::SlotAcquire(s) => self.slot_acquire(conn, &s.name).await,
+            HubToBroker::SlotRelease(s) => self.slot_release(conn, &s.name).await,
+            HubToBroker::UnmanagedAdd(a) => {
+                let name = a.name.clone();
+                let reply = match self.unmanaged_add(a).await {
+                    Ok(warnings) => BrokerToHub::UnmanagedDone(UnmanagedDone { name, warnings }),
+                    Err(e) => BrokerToHub::Error(e),
+                };
+                self.send(conn, &reply);
+            }
+            HubToBroker::UnmanagedRemove(r) => {
+                let reply = match self.unmanaged_remove(&r.name).await {
+                    Ok(()) => BrokerToHub::UnmanagedDone(UnmanagedDone {
+                        name: r.name,
+                        warnings: Vec::new(),
+                    }),
+                    Err(e) => BrokerToHub::Error(e),
+                };
+                self.send(conn, &reply);
+            }
             HubToBroker::Error(_) => {}
         }
     }
