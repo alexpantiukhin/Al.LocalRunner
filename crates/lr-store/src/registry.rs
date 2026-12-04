@@ -111,7 +111,9 @@ fn unmanaged_row(r: &Row<'_>) -> rusqlite::Result<UnmanagedRow> {
 pub(crate) fn put_unmanaged(conn: &mut Connection, row: UnmanagedRow) -> R<()> {
     write(conn, |tx| {
         tx.execute(
-            &format!("INSERT OR REPLACE INTO unmanaged ({UNMANAGED}) VALUES (?1,?2,?3,?4,?5,?6,?7)"),
+            &format!(
+                "INSERT OR REPLACE INTO unmanaged ({UNMANAGED}) VALUES (?1,?2,?3,?4,?5,?6,?7)"
+            ),
             params![
                 row.name,
                 row.kind,

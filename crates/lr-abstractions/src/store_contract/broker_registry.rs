@@ -219,7 +219,10 @@ pub async fn unmanaged_rows_are_stored_replaced_touched_and_dropped(store: &dyn 
     assert_eq!(touched.last_hook_at, Some(at(5)));
     assert_eq!(touched.last_hook.as_deref(), Some("acquire"));
     assert_eq!(touched.ttl_s, 120);
-    assert!(!store.touch_unmanaged("zzz", at(6), "acquire").await.unwrap());
+    assert!(!store
+        .touch_unmanaged("zzz", at(6), "acquire")
+        .await
+        .unwrap());
     assert!(store.drop_unmanaged("a").await.unwrap());
     assert!(!store.drop_unmanaged("a").await.unwrap());
     assert_eq!(

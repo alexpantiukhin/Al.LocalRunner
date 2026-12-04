@@ -721,7 +721,9 @@ fn runner_info_without_unmanaged_parses() {
     let mut value = serde_json::to_value(runner_info()).unwrap();
     assert!(value.get("unmanaged").is_none());
     assert_eq!(
-        serde_json::from_value::<RunnerInfo>(value.clone()).unwrap().unmanaged,
+        serde_json::from_value::<RunnerInfo>(value.clone())
+            .unwrap()
+            .unmanaged,
         None
     );
     value["unmanaged"] = json!({

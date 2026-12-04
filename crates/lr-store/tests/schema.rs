@@ -604,7 +604,15 @@ fn a_version_9_file_gets_the_table_of_unmanaged_runners() {
     assert_eq!(version_of(&path), schema::BROKER.version);
     assert_eq!(
         columns(&path)["unmanaged"],
-        ["name", "kind", "dir", "ttl_s", "registered_at", "last_hook_at", "last_hook"]
+        [
+            "name",
+            "kind",
+            "dir",
+            "ttl_s",
+            "registered_at",
+            "last_hook_at",
+            "last_hook"
+        ]
     );
     assert!(path.with_file_name("broker.db.bak-9").is_file());
 }

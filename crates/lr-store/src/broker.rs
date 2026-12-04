@@ -231,7 +231,9 @@ impl BrokerStore for SqliteBrokerStore {
 
     async fn drop_unmanaged(&self, name: &str) -> Result<bool, StoreError> {
         let name = name.to_string();
-        self.db.run(move |c| registry::drop_unmanaged(c, &name)).await
+        self.db
+            .run(move |c| registry::drop_unmanaged(c, &name))
+            .await
     }
 
     async fn unmanaged(&self) -> Result<Vec<UnmanagedRow>, StoreError> {

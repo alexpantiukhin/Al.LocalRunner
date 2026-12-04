@@ -1,3 +1,4 @@
+use crate::api::UnmanagedKind;
 use crate::api::{QueueEvent, ReadReply, ReadRequest};
 use crate::caps::WireCapabilities;
 use crate::common::{Ack, Bye, Hello, Join, Joined, ProtocolError, Resume, Welcome};
@@ -7,7 +8,6 @@ use crate::job::{
     Order, OrderSpec, Rejected, Returned, StartedNotice, StepResult, Withdraw, CHUNK_TEXT_LIMIT,
 };
 use crate::seq::{final_result, seq_from_one, Direction, Sequenced};
-use crate::api::UnmanagedKind;
 use lr_core::{JobId, Timestamp, Zone};
 use serde::{Deserialize, Serialize};
 
