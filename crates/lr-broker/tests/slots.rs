@@ -544,9 +544,17 @@ async fn a_failed_remove_answers_an_error_and_keeps_the_registration() {
     FaultyStore::set(&h.faults.fail_unmanaged);
     let e = refused(&mut hook, &remove("ci")).await;
     assert_eq!(e.code, ProtocolErrorCode::Unavailable);
+    assert!(
+        e.message.contains("released but the registration remains"),
+        "{}",
+        e.message
+    );
     FaultyStore::clear(&h.faults.fail_unmanaged);
-    assert!(unmanaged_of(&mut hook, "ci").await.is_some());
+    assert_eq!(state_of(&mut hook, "ci").await, UnmanagedState::Idle);
     assert_eq!(h.store.unmanaged().await.unwrap().len(), 1);
+    assert!(h.store.reserves().await.unwrap().is_empty());
+    let (_, pools) = listing(&mut hook).await;
+    assert!(pools[0].reserves.is_empty());
 }
 
 #[tokio::test]
@@ -567,4 +575,58 @@ async fn a_runner_cannot_take_the_name_of_an_unmanaged_runner() {
             other => panic!("expected a refusal, got {other:?}"),
         }
     }
+}
+
+#[tokio::test]
+async fn on_one_connection_a_later_request_answers_the_wait_it_replaces() {
+    let h = Harness::start("");
+    let (_r, _agent) = busy_runner(&h).await;
+    let mut hook = h.local_hub("alex").await;
+    added(&mut hook, "ci", 3600).await;
+    hook.send(&acquire("ci")).await;
+    hook.send(&acquire("ci")).await;
+    assert!(hook.sync().await.is_empty());
+    assert!(!released(&mut hook, "ci").await);
+    hook.quiet().await;
+}
+
+#[tokio::test]
+async fn release_leaves_a_partial_reservation_of_the_name_alone() {
+    let h = Harness::start("");
+    let mut hook = h.local_hub("alex").await;
+    added(&mut hook, "ci", 3600).await;
+    h.handle.reserve_take(partial("ci"), 3600).await.unwrap();
+    assert!(!released(&mut hook, "ci").await);
+    let rows = h.store.reserves().await.unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].mem_mb, 1000);
+    assert_eq!(state_of(&mut hook, "ci").await, UnmanagedState::Idle);
+}
+
+#[tokio::test]
+async fn a_failed_add_says_what_was_done() {
+    let h = Harness::start("");
+    h.handle.reserve_take(partial("ci"), 3600).await.unwrap();
+    let mut alex = h.local_hub("alex").await;
+    FaultyStore::set(&h.faults.fail_unmanaged);
+    let e = refused(&mut alex, &add("ci", 3600)).await;
+    assert!(e.message.contains("nothing changed"), "{}", e.message);
+    FaultyStore::clear(&h.faults.fail_unmanaged);
+    assert!(unmanaged_of(&mut alex, "ci").await.is_none());
+    assert!(h.store.unmanaged().await.unwrap().is_empty());
+    assert_eq!(h.store.reserves().await.unwrap().len(), 1);
+    FaultyStore::set(&h.faults.fail_reserve);
+    let e = refused(&mut alex, &add("ci", 3600)).await;
+    assert_eq!(e.code, ProtocolErrorCode::Unavailable);
+    assert!(
+        e.message.contains("is registered, but its old reservation could not be removed"),
+        "{}",
+        e.message
+    );
+    FaultyStore::clear(&h.faults.fail_reserve);
+    assert_eq!(state_of(&mut alex, "ci").await, UnmanagedState::Idle);
+    assert_eq!(h.store.unmanaged().await.unwrap().len(), 1);
+    assert_eq!(h.store.reserves().await.unwrap().len(), 1);
+    let (_, pools) = listing(&mut alex).await;
+    assert_eq!(pools[0].reserves.len(), 1);
 }

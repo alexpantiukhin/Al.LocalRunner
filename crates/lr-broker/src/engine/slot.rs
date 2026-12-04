@@ -117,7 +117,16 @@ impl Engine {
 
     /// Whether the reservation `name` is the held slot of a registration.
     pub(crate) fn is_slot_row(&self, name: &str) -> bool {
-        self.unmanaged.contains_key(name)
+        self.held_slot(name).is_some()
+    }
+
+    /// The held slot of the registration `name`: its reservation, when it holds the whole pool
+    /// as a grant writes it.
+    pub(crate) fn held_slot(&self, name: &str) -> Option<&ReserveRow> {
+        if !self.unmanaged.contains_key(name) {
+            return None;
+        }
+        self.reserves.get(name).filter(|r| self.holds_whole_pool(r))
     }
 
     pub(crate) async fn load_unmanaged(&mut self) {
@@ -186,28 +195,34 @@ impl Engine {
             last_hook_at: None,
             last_hook: None,
         };
-        let taken_over = self.reserves.contains_key(&name);
         self.store
-            .drop_reserve(&name)
+            .put_unmanaged(row.clone())
             .await
             .map_err(storage_error)?;
-        self.reserves.remove(&name);
-        let stored = self.store.put_unmanaged(row.clone()).await;
-        if taken_over {
-            self.plan().await;
-        }
-        stored.map_err(storage_error)?;
         self.diag(
             Level::Info,
             "unmanaged runner registered",
             &[("runner", &name), ("kind", &row.kind)],
         );
-        self.unmanaged.insert(name, row);
+        self.unmanaged.insert(name.clone(), row);
+        if let Err(e) = self.store.drop_reserve(&name).await {
+            return Err(refusal(
+                ProtocolErrorCode::Unavailable,
+                format!(
+                    "unmanaged runner {name} is registered, but its old reservation could not be removed: storage failed: {e}"
+                ),
+            ));
+        }
+        if self.reserves.remove(&name).is_some() {
+            self.plan().await;
+        }
         Ok(Vec::new())
     }
 
-    /// Removes the registration `name` with its waiting or held slot. The store is changed
-    /// first: when it fails, the registration stays as it was.
+    /// Removes the registration `name` with its waiting or held slot: the reservation of the
+    /// name first, then the registration, each in the store before memory. A failure of the
+    /// first step changes nothing; a failure of the second leaves the reservation released and
+    /// the registration in place, and the error says so.
     pub(crate) async fn unmanaged_remove(&mut self, name: &str) -> Result<(), ProtocolError> {
         if !self.unmanaged.contains_key(name) {
             return Err(refusal(
@@ -222,7 +237,12 @@ impl Engine {
         let dropped = self.store.drop_unmanaged(name).await;
         if let Err(e) = dropped {
             self.plan().await;
-            return Err(storage_error(e));
+            return Err(refusal(
+                ProtocolErrorCode::Unavailable,
+                format!(
+                    "storage failed: {e}; the reservation of {name} was released but the registration remains"
+                ),
+            ));
         }
         self.unmanaged.remove(name);
         self.end_wait(name, None, &format!("unmanaged runner {name} was removed"));
@@ -281,6 +301,10 @@ impl Engine {
     /// A hook asks for the slot of `name`: granted at once when it is held already (its time to
     /// live starts again), else queued until the planner grants it. A request that waited for
     /// the same name before is answered as replaced.
+    ///
+    /// On one connection, a wait that a later request of the same connection replaces or
+    /// withdraws is answered only by the reply to that later request; a wait of another
+    /// connection is always answered with a denial.
     pub(crate) async fn slot_acquire(&mut self, conn: ConnId, name: &str) {
         let Some(ttl_s) = self.unmanaged.get(name).map(|r| r.ttl_s) else {
             return self.deny(
@@ -327,13 +351,18 @@ impl Engine {
     }
 
     /// A hook gives the slot of `name` back or stops waiting for it. The store is changed
-    /// first: when it fails, the slot stays held and the answer is a denial.
+    /// first: when it fails, the slot stays held and the answer is a denial. A reservation of the
+    /// name that does not hold the whole pool is no slot: it is left alone and not held.
+    ///
+    /// On one connection, a wait that a later request of the same connection replaces or
+    /// withdraws is answered only by the reply to that later request; a wait of another
+    /// connection is always answered with a denial.
     pub(crate) async fn slot_release(&mut self, conn: ConnId, name: &str) {
         let known = self.unmanaged.contains_key(name);
         if known {
             self.touch_unmanaged(name, "release").await;
         }
-        let held = known && self.reserves.contains_key(name);
+        let held = known && self.held_slot(name).is_some();
         if held {
             if let Err(e) = self.store.drop_reserve(name).await {
                 return self.deny(
@@ -495,7 +524,7 @@ impl Engine {
         self.unmanaged
             .values()
             .map(|row| {
-                let held = self.reserves.get(&row.name);
+                let held = self.held_slot(&row.name);
                 let state = if held.is_some() {
                     UnmanagedState::Held
                 } else if self.slot_waits.contains_key(&row.name) {

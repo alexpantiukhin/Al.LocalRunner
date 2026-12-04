@@ -220,6 +220,9 @@ impl BrokerStore for FaultyStore {
         self.inner.reserves().await
     }
     async fn put_unmanaged(&self, row: lr_abstractions::UnmanagedRow) -> Result<(), StoreError> {
+        if self.fail_unmanaged.load(Ordering::SeqCst) {
+            return Err(io());
+        }
         self.inner.put_unmanaged(row).await
     }
     async fn drop_unmanaged(&self, name: &str) -> Result<bool, StoreError> {
