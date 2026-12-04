@@ -18,12 +18,21 @@ const HANG: Duration = Duration::from_secs(600);
 
 struct PausedClock {
     base: tokio::time::Instant,
+    lag: Duration,
 }
 
 impl PausedClock {
     fn new() -> PausedClock {
         PausedClock {
             base: tokio::time::Instant::now(),
+            lag: Duration::ZERO,
+        }
+    }
+
+    fn late() -> PausedClock {
+        PausedClock {
+            lag: Duration::from_millis(1),
+            ..PausedClock::new()
         }
     }
 }
@@ -34,7 +43,7 @@ impl Clock for PausedClock {
     }
 
     fn sleep(&self, duration: Duration) -> Sleep {
-        Box::pin(tokio::time::sleep(duration))
+        Box::pin(tokio::time::sleep(duration + self.lag))
     }
 }
 
@@ -383,7 +392,7 @@ async fn a_welcome_on_the_sixty_second_boundary_is_not_accepted() {
     let layout = layout(&dir);
     let log = log_of(&dir);
     let broker = Broker::listen(&layout).await;
-    let clock = PausedClock::new();
+    let clock = PausedClock::late();
     let side = async {
         broker.drop_after_acquire().await;
         loop {
@@ -412,7 +421,7 @@ async fn a_reconnect_welcomed_when_max_wait_ends_exits_one() {
     let layout = layout(&dir);
     let log = log_of(&dir);
     let broker = Broker::listen(&layout).await;
-    let clock = PausedClock::new();
+    let clock = PausedClock::late();
     let side = async {
         broker.drop_after_acquire().await;
         let conn = broker.hello().await;
@@ -437,7 +446,7 @@ async fn a_first_connection_welcomed_when_max_wait_ends_exits_one() {
     let layout = layout(&dir);
     let log = log_of(&dir);
     let broker = Broker::listen(&layout).await;
-    let clock = PausedClock::new();
+    let clock = PausedClock::late();
     let side = async {
         let conn = broker.hello().await;
         conn.welcome_at(&clock, 5).await;
