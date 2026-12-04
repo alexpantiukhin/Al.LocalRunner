@@ -1,7 +1,9 @@
 use crate::admission::{same_host, ForeignLoadMode};
 use crate::model::{JobId, Timestamp, Zone};
 use crate::policy::Policy;
-use crate::queue::{Assignment, QueueEntry, Reservation, RunnerView, RunningJob, ServeLog};
+use crate::queue::{
+    Assignment, QueueEntry, Reservation, RunnerView, RunningJob, ServeLog, SLOT_PREFIX,
+};
 use crate::routing::{sort_by_preference, suitable};
 use crate::scheduler::{Scheduler, Wait};
 use crate::zone::Site;
@@ -55,6 +57,9 @@ impl<'a> Planner<'a> {
         let mut any_draining = false;
         let mut free = Vec::new();
         for runner in self.runners {
+            if !takes_kind(runner, entry) {
+                continue;
+            }
             let Ok(zone) = suitable(entry, runner, self.site) else {
                 continue;
             };
@@ -207,6 +212,13 @@ pub fn earliest_start(
     };
     let slots: Vec<Slot<'_>> = running.iter().map(slot_of).collect();
     planner.earliest(entry, &slots)
+}
+
+fn takes_kind(runner: &RunnerView, entry: &QueueEntry) -> bool {
+    match entry.order.job.0.strip_prefix(SLOT_PREFIX) {
+        Some(name) => runner.slots_only && runner.name == name,
+        None => !runner.slots_only,
+    }
 }
 
 fn slot_of(job: &RunningJob) -> Slot<'_> {
