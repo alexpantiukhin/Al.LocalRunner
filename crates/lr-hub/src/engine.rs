@@ -140,6 +140,7 @@ pub(crate) struct Engine {
     pub(crate) ids: JobIds,
     pub(crate) reaper: Reaper,
     pub(crate) tx: mpsc::Sender<Event>,
+    pub(crate) clients: Vec<(String, tokio::task::JoinHandle<()>)>,
     pub(crate) next_outbox_sample: Timestamp,
     pub(crate) next_move_check: Timestamp,
 }
@@ -210,6 +211,7 @@ impl Hub {
             ids: JobIds::default(),
             reaper: Reaper::new(d.clock.now()),
             tx: tx.clone(),
+            clients: Vec::new(),
             next_outbox_sample: d.clock.now(),
             next_move_check: d.clock.now(),
         };
@@ -217,10 +219,12 @@ impl Hub {
         engine.restore().await;
         engine.sample_outbox().await;
         let started = d.clock.now();
-        let mut clients = Vec::new();
         for t in targets {
             engine.links.entry(t.name.clone()).or_default().since = Some(started);
-            clients.push(client::spawn(t, shared.clone(), tx.clone()));
+            let name = t.name.clone();
+            engine
+                .clients
+                .push((name, client::spawn(t, shared.clone(), tx.clone())));
         }
         let (ipc_tx, ipc_shared) = (tx.clone(), shared.clone());
         let ipc =
@@ -252,10 +256,11 @@ impl Hub {
         }
         ipc.abort();
         ticks.abort();
-        for c in &clients {
+        let clients = std::mem::take(&mut engine.clients);
+        for (_, c) in &clients {
             c.abort();
         }
-        for c in clients {
+        for (_, c) in clients {
             let _ = c.await;
         }
         drop(engine);
@@ -320,6 +325,46 @@ impl Engine {
             ),
         }
         targets
+    }
+
+    /// Connects the brokers the store lists and no client serves yet: the ones `hub join` added
+    /// while the hub runs. Returns their names.
+    pub(crate) async fn connect_new_brokers(&mut self) -> Vec<String> {
+        let list = match self.s.store.brokers().await {
+            Ok(list) => list,
+            Err(e) => {
+                self.s.diag(
+                    Level::Error,
+                    "broker list unreadable",
+                    &[("error", &e.to_string())],
+                );
+                return Vec::new();
+            }
+        };
+        let now = self.now();
+        let mut added = Vec::new();
+        for b in list {
+            if b.name == LOCAL_BROKER || self.clients.iter().any(|(n, _)| *n == b.name) {
+                continue;
+            }
+            let link = self.links.entry(b.name.clone()).or_default();
+            link.zone = b.last_zone;
+            link.since = Some(now);
+            let target = Target {
+                name: b.name.clone(),
+                address: b.address,
+                fingerprint: Some(b.fingerprint),
+            };
+            self.s.diag(
+                Level::Info,
+                "broker joined while the hub runs, connecting",
+                &[("broker", &b.name)],
+            );
+            let handle = client::spawn(target, self.s.clone(), self.tx.clone());
+            self.clients.push((b.name.clone(), handle));
+            added.push(b.name);
+        }
+        added
     }
 
     async fn restore(&mut self) {

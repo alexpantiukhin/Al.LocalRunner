@@ -85,3 +85,24 @@ async fn a_hub_without_a_reloader_refuses_reload() {
         CliReply::Error(e) if e.code == ProtocolErrorCode::Unavailable
     ));
 }
+
+#[tokio::test]
+async fn a_broker_joined_while_the_hub_runs_is_connected_by_the_reload() {
+    let mut rig = Rig::new();
+    rig.policy.brokers.order = vec!["lan-a".into(), "lan-b".into()];
+    rig.join("lan-a").await;
+    let a = rig.broker("lan-a", Zone::Lan, Script::linux(Zone::Lan));
+    let b = rig.broker("lan-b", Zone::Lan, Script::linux(Zone::Lan));
+    let file = Arc::new(Mutex::new(
+        "[brokers]\norder = [\"lan-a\", \"lan-b\"]\n".to_string(),
+    ));
+    tokio::spawn(Hub::new(rig.deps()).with_policy_reload(reloader(&file)).run());
+    until(&a, "first broker connected", || a.resumed()).await;
+    settle().await;
+    assert!(!b.resumed(), "the hub does not know the second broker yet");
+    rig.join("lan-b").await;
+    let cli = rig.cli().await;
+    cli.send(CliRequest::PolicyReload).await;
+    assert_eq!(cli.reply().await, CliReply::Reloaded);
+    until(&b, "the joined broker connected without a restart", || b.resumed()).await;
+}

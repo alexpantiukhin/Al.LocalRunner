@@ -125,7 +125,7 @@ pub async fn hub_join(
         })
         .await
         .map_err(|e| e.to_string())?;
-    println!("joined broker {broker} at {address}; a running hub connects to it after a restart");
+    println!("joined broker {broker} at {address}; a running hub connects to it after `localrunner reload hub`, a stopped one when it starts");
     Ok(0)
 }
 
