@@ -392,17 +392,26 @@ pub struct HooksRemoval {
 
 /// Deletes the hook scripts of `dir` that carry the marker of runner `name`, leaves any other
 /// file alone (and says which and why), and then `hooks` itself when it is empty; a file that
-/// is not there is not an error.
-pub fn remove_hooks(os: Os, dir: &Path, name: &str) -> io::Result<HooksRemoval> {
+/// is not there is not an error. A file that cannot be read or deleted stops it: the error comes
+/// with what was removed and left before it.
+pub fn remove_hooks(
+    os: Os,
+    dir: &Path,
+    name: &str,
+) -> Result<HooksRemoval, (HooksRemoval, io::Error)> {
     let files = HookFiles::of(os, dir);
     let mut done = HooksRemoval::default();
     for path in [&files.started, &files.completed] {
-        match owner_of(path)? {
+        let owner = match owner_of(path) {
+            Ok(owner) => owner,
+            Err(e) => return Err((done, with_path(path, e))),
+        };
+        match owner {
             Owner::Absent => {}
-            Owner::Runner(owner) if owner == name => {
-                std::fs::remove_file(path)?;
-                done.removed.push(path.clone());
-            }
+            Owner::Runner(owner) if owner == name => match std::fs::remove_file(path) {
+                Ok(()) => done.removed.push(path.clone()),
+                Err(e) => return Err((done, with_path(path, e))),
+            },
             Owner::Runner(owner) => done.left.push((
                 path.clone(),
                 format!("it belongs to unmanaged runner {owner}"),
@@ -417,4 +426,8 @@ pub fn remove_hooks(os: Os, dir: &Path, name: &str) -> io::Result<HooksRemoval> 
         let _ = std::fs::remove_dir(parent);
     }
     Ok(done)
+}
+
+fn with_path(path: &Path, e: io::Error) -> io::Error {
+    io::Error::new(e.kind(), format!("{}: {e}", path.display()))
 }

@@ -8,7 +8,7 @@ use crate::os_service::Os;
 use crate::paths::Layout;
 use crate::unmanaged_hooks::{
     check_hooks, quote, remove_env, remove_hooks, write_env, write_hooks_with, EnvChange,
-    HookFiles, HookFlags, JOB_COMPLETED_VAR, JOB_STARTED_VAR,
+    HookFiles, HookFlags, HooksRemoval, JOB_COMPLETED_VAR, JOB_STARTED_VAR,
 };
 use lr_proto::{
     BrokerToHub, HubToBroker, UnmanagedAdd, UnmanagedDone, UnmanagedKind, UnmanagedRemove,
@@ -230,9 +230,21 @@ pub async fn remove_with(layout: &Layout, os: Os, name: &str) -> Reported {
     let files = HookFiles::of(os, &dir);
     let (env, left, outcome) = match remove_env(&dir, &files) {
         Ok((env, left)) => (Some(env), left, remove_hooks(os, &dir, name)),
-        Err(e) => (None, Vec::new(), Err(e)),
+        Err(e) => (None, Vec::new(), Err((HooksRemoval::default(), e))),
     };
     let env_file = dir.join(".env");
+    let removed_text = |hooks: &HooksRemoval| {
+        if hooks.removed.is_empty() {
+            "no hook file removed".to_string()
+        } else {
+            let paths: Vec<String> = hooks
+                .removed
+                .iter()
+                .map(|p| p.display().to_string())
+                .collect();
+            format!("hook files removed: {}", paths.join(", "))
+        }
+    };
     match outcome {
         Ok(hooks) => {
             for line in &left {
@@ -245,23 +257,14 @@ pub async fn remove_with(layout: &Layout, os: Os, name: &str) -> Reported {
                 out.stderr
                     .push(format!("warning: {} was left: {why}", path.display()));
             }
-            let removed = if hooks.removed.is_empty() {
-                "no hook file removed".to_string()
-            } else {
-                let paths: Vec<String> = hooks
-                    .removed
-                    .iter()
-                    .map(|p| p.display().to_string())
-                    .collect();
-                format!("hook files removed: {}", paths.join(", "))
-            };
             let note = match env {
                 Some(EnvChange::Changed) => "; .env lines removed, restart the Actions runner",
                 _ => "",
             };
-            out.stdout.push(format!("removed {name}; {removed}{note}"));
+            out.stdout
+                .push(format!("removed {name}; {}{note}", removed_text(&hooks)));
         }
-        Err(e) => {
+        Err((hooks, e)) => {
             out.code = 1;
             let kept = if left.is_empty() {
                 String::new()
@@ -272,9 +275,15 @@ pub async fn remove_with(layout: &Layout, os: Os, name: &str) -> Reported {
                     left.join(" | ")
                 )
             };
+            let left_files: String = hooks
+                .left
+                .iter()
+                .map(|(path, why)| format!("; {} was left: {why}", path.display()))
+                .collect();
             out.stderr.push(format!(
-                "error: {name} is removed, but its files under {} could not be cleaned: {e}{kept}. To finish by hand: delete {} and {} when their second line (first for .ps1) is '# localrunner unmanaged hook {name}', and delete the lines {JOB_STARTED_VAR}={} and {JOB_COMPLETED_VAR}={} from {}",
+                "error: {name} is removed, but its files under {} could not be cleaned: {e}; {}{left_files}{kept}. To finish by hand: delete {} and {} when their second line (first for .ps1) is '# localrunner unmanaged hook {name}', and delete the lines {JOB_STARTED_VAR}={} and {JOB_COMPLETED_VAR}={} from {}",
                 dir.display(),
+                removed_text(&hooks),
                 files.started.display(),
                 files.completed.display(),
                 files.started.display(),

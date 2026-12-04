@@ -886,12 +886,52 @@ async fn remove_says_what_it_removed_and_what_it_left_and_why() {
     );
     assert_eq!(out.code, 0, "{out:?}");
     assert!(out.stdout[0].contains("no hook file removed"), "{out:?}");
-    assert_eq!(out.stderr.len(), 2, "{out:?}");
-    assert!(
-        out.stderr[0].contains(&files.started.display().to_string())
-            && out.stderr[0].contains("belongs to unmanaged runner other"),
-        "{out:?}"
+    assert_eq!(
+        out.stderr,
+        vec![
+            format!(
+                "warning: {} was left: it belongs to unmanaged runner other",
+                files.started.display()
+            ),
+            format!(
+                "warning: {} was left: it belongs to unmanaged runner other",
+                files.completed.display()
+            ),
+        ]
     );
+}
+
+#[tokio::test]
+async fn remove_reports_what_it_did_before_a_hook_file_could_not_be_read() {
+    let dir = TempDir::new("remove-partial");
+    let first_layout = layout(&dir);
+    let runner = spaced_runner_dir(&dir);
+    let files = write_hooks(Os::current(), &runner, &exe(), "ci").unwrap();
+    std::fs::remove_file(&files.completed).unwrap();
+    std::fs::create_dir(&files.completed).unwrap();
+    let foreign = format!("{JOB_STARTED_VAR}=/other/started.sh");
+    std::fs::write(runner.join(".env"), format!("{foreign}\n")).unwrap();
+    let listener = broker(&first_layout).await;
+    let (out, _) = tokio::join!(
+        remove_with(&first_layout, Os::current(), "ci"),
+        serve(&listener, done("ci", Some(&runner)))
+    );
+    assert_eq!(out.code, 1, "{out:?}");
+    let text = &out.stderr[0];
+    assert!(
+        text.contains(&format!("hook files removed: {}", files.started.display())),
+        "{text}"
+    );
+    assert!(
+        text.contains(&format!("{}: ", files.completed.display())),
+        "{text}"
+    );
+    assert!(
+        text.contains("were left") && text.contains(&foreign),
+        "{text}"
+    );
+    assert!(text.contains("To finish by hand"), "{text}");
+    assert!(!files.started.exists());
 }
 
 #[test]
