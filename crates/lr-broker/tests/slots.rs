@@ -497,7 +497,10 @@ async fn acquire_leaves_a_plain_reservation_of_the_name_alone_and_waits_for_it()
     );
     let rows = h.store.reserves().await.unwrap();
     assert_eq!(rows.len(), 1);
-    assert_eq!((rows[0].mem_mb, rows[0].cpu, rows[0].slot), (16384, 8, true));
+    assert_eq!(
+        (rows[0].mem_mb, rows[0].cpu, rows[0].slot),
+        (16384, 8, true)
+    );
 }
 
 #[tokio::test]
