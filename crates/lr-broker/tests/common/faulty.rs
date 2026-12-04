@@ -209,6 +209,23 @@ impl BrokerStore for FaultyStore {
     async fn reserves(&self) -> Result<Vec<lr_abstractions::ReserveRow>, StoreError> {
         self.inner.reserves().await
     }
+    async fn put_unmanaged(&self, row: lr_abstractions::UnmanagedRow) -> Result<(), StoreError> {
+        self.inner.put_unmanaged(row).await
+    }
+    async fn drop_unmanaged(&self, name: &str) -> Result<bool, StoreError> {
+        self.inner.drop_unmanaged(name).await
+    }
+    async fn unmanaged(&self) -> Result<Vec<lr_abstractions::UnmanagedRow>, StoreError> {
+        self.inner.unmanaged().await
+    }
+    async fn touch_unmanaged(
+        &self,
+        name: &str,
+        at: Timestamp,
+        event: &str,
+    ) -> Result<bool, StoreError> {
+        self.inner.touch_unmanaged(name, at, event).await
+    }
     async fn redeem(&self, join: Join) -> Result<MachineRow, StoreError> {
         self.inner.redeem(join).await
     }

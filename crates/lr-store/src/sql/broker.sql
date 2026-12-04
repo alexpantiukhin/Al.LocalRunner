@@ -32,6 +32,16 @@ CREATE TABLE reserve (
     expires_at INTEGER NOT NULL
 );
 
+CREATE TABLE unmanaged (
+    name          TEXT PRIMARY KEY,
+    kind          TEXT NOT NULL,
+    dir           TEXT,
+    ttl_s         INTEGER NOT NULL,
+    registered_at INTEGER NOT NULL,
+    last_hook_at  INTEGER,
+    last_hook     TEXT
+);
+
 CREATE TABLE runner (
     name          TEXT PRIMARY KEY,
     machine_name  TEXT NOT NULL REFERENCES machine (name),

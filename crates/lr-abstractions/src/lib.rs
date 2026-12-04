@@ -51,9 +51,9 @@ pub use store::{
     CacheKey, ClientUsage, GithubRunRow, HubStore, Inbound, Intake, JobFilter, JobKey, JobLogRow,
     JobRecord, JobRow, JobSpecRow, Join, JoinCodeRow, LogAppend, MachineKind, MachineRow,
     MemoryStats, OrderRow, OutboxBacklog, OutboxEntry, OutboxKind, Placement, ProfileStats,
-    PruneLimits, PruneReport, ReserveRow, Revoked, RunnerRow, RunnerState, UnmanagedRow, RunnerStore, ServiceRow,
+    PruneLimits, PruneReport, ReserveRow, Revoked, RunnerRow, RunnerState, RunnerStore, ServiceRow,
     ServiceState, SourceKind, Spread, Stats, StatsQuery, StepRow, StepStats, StepUpdate,
-    StoreError, Transition, LOG_TRUNCATED_MARK,
+    StoreError, Transition, UnmanagedRow, LOG_TRUNCATED_MARK,
 };
 pub use transport::{
     Dialer, Frame, Listener, Peer, PeerAccess, Transport, TransportError, MAX_FRAME_BYTES,

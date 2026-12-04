@@ -8,7 +8,7 @@ use crate::db::{not_found, write, Fail, R};
 use crate::outbox::{self, RESULTS};
 use lr_abstractions::{
     Join, JoinCodeRow, MachineKind, MachineRow, ReserveRow, Revoked, RunnerRow, RunnerState,
-    StoreError,
+    StoreError, UnmanagedRow,
 };
 use lr_core::Timestamp;
 use rusqlite::{params, Connection, OptionalExtension, Row};
@@ -92,6 +92,66 @@ pub(crate) fn reserves(conn: &Connection) -> R<Vec<ReserveRow>> {
         .query_map([], reserve_row)?
         .collect::<Result<Vec<_>, _>>()?;
     Ok(rows)
+}
+
+const UNMANAGED: &str = "name, kind, dir, ttl_s, registered_at, last_hook_at, last_hook";
+
+fn unmanaged_row(r: &Row<'_>) -> rusqlite::Result<UnmanagedRow> {
+    Ok(UnmanagedRow {
+        name: r.get(0)?,
+        kind: r.get(1)?,
+        dir: r.get(2)?,
+        ttl_s: col_u64(r, 3)?,
+        registered_at: col_time(r, 4)?,
+        last_hook_at: col_opt_time(r, 5)?,
+        last_hook: r.get(6)?,
+    })
+}
+
+pub(crate) fn put_unmanaged(conn: &mut Connection, row: UnmanagedRow) -> R<()> {
+    write(conn, |tx| {
+        tx.execute(
+            &format!("INSERT OR REPLACE INTO unmanaged ({UNMANAGED}) VALUES (?1,?2,?3,?4,?5,?6,?7)"),
+            params![
+                row.name,
+                row.kind,
+                row.dir,
+                int(row.ttl_s),
+                time(row.registered_at),
+                opt_time(row.last_hook_at),
+                row.last_hook
+            ],
+        )?;
+        Ok(())
+    })
+}
+
+pub(crate) fn drop_unmanaged(conn: &mut Connection, name: &str) -> R<bool> {
+    write(conn, |tx| {
+        Ok(tx.execute("DELETE FROM unmanaged WHERE name = ?1", [name])? > 0)
+    })
+}
+
+pub(crate) fn unmanaged(conn: &Connection) -> R<Vec<UnmanagedRow>> {
+    let mut stmt = conn.prepare(&format!("SELECT {UNMANAGED} FROM unmanaged ORDER BY name"))?;
+    let rows = stmt
+        .query_map([], unmanaged_row)?
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(rows)
+}
+
+pub(crate) fn touch_unmanaged(
+    conn: &mut Connection,
+    name: &str,
+    at: Timestamp,
+    event: &str,
+) -> R<bool> {
+    write(conn, |tx| {
+        Ok(tx.execute(
+            "UPDATE unmanaged SET last_hook_at = ?2, last_hook = ?3 WHERE name = ?1",
+            params![name, time(at), event],
+        )? > 0)
+    })
 }
 
 fn accept_floors(r: &Row<'_>, idx: usize) -> rusqlite::Result<(Option<u64>, Option<u64>)> {

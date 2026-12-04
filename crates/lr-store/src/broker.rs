@@ -6,7 +6,7 @@ use lr_abstractions::{
     Admission, Applied, BrokerStore, Inbound, Intake, JobFilter, JobKey, JobRecord, JobSpecRow,
     Join, JoinCodeRow, LogAppend, MachineRow, OrderRow, OutboxBacklog, OutboxEntry, OutboxKind,
     Placement, PruneLimits, PruneReport, ReserveRow, Revoked, RunnerRow, RunnerState, Stats,
-    StatsQuery, StepUpdate, StoreError, Transition,
+    StatsQuery, StepUpdate, StoreError, Transition, UnmanagedRow,
 };
 use lr_core::{JobId, Timestamp};
 use std::any::Any;
@@ -223,6 +223,31 @@ impl BrokerStore for SqliteBrokerStore {
 
     async fn reserves(&self) -> Result<Vec<ReserveRow>, StoreError> {
         self.db.run(|c| registry::reserves(c)).await
+    }
+
+    async fn put_unmanaged(&self, row: UnmanagedRow) -> Result<(), StoreError> {
+        self.db.run(move |c| registry::put_unmanaged(c, row)).await
+    }
+
+    async fn drop_unmanaged(&self, name: &str) -> Result<bool, StoreError> {
+        let name = name.to_string();
+        self.db.run(move |c| registry::drop_unmanaged(c, &name)).await
+    }
+
+    async fn unmanaged(&self) -> Result<Vec<UnmanagedRow>, StoreError> {
+        self.db.run(|c| registry::unmanaged(c)).await
+    }
+
+    async fn touch_unmanaged(
+        &self,
+        name: &str,
+        at: Timestamp,
+        event: &str,
+    ) -> Result<bool, StoreError> {
+        let (name, event) = (name.to_string(), event.to_string());
+        self.db
+            .run(move |c| registry::touch_unmanaged(c, &name, at, &event))
+            .await
     }
 
     async fn redeem(&self, join: Join) -> Result<MachineRow, StoreError> {
