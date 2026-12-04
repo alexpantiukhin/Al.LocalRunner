@@ -236,24 +236,35 @@ pub async fn remove_with(layout: &Layout, os: Os, name: &str) -> Reported {
         Err(e) => (None, Vec::new(), Some(e)),
     };
     let env_file = dir.join(".env");
-    match failure {
-        None => {
+    match outcome {
+        Ok(hooks) => {
             for line in &left {
                 out.stderr.push(format!(
                     "warning: {line} was left in {}: it does not point at the hook files of {name}",
                     env_file.display()
                 ));
             }
-            let hooks = files.started.parent().unwrap_or(&dir).display().to_string();
+            for (path, why) in &hooks.left {
+                out.stderr
+                    .push(format!("warning: {} was left: {why}", path.display()));
+            }
+            let removed = if hooks.removed.is_empty() {
+                "no hook file removed".to_string()
+            } else {
+                let paths: Vec<String> = hooks
+                    .removed
+                    .iter()
+                    .map(|p| p.display().to_string())
+                    .collect();
+                format!("hook files removed: {}", paths.join(", "))
+            };
             let note = match env {
                 Some(EnvChange::Changed) => "; .env lines removed, restart the Actions runner",
                 _ => "",
             };
-            out.stdout.push(format!(
-                "removed {name}; hook files removed from {hooks}{note}"
-            ));
+            out.stdout.push(format!("removed {name}; {removed}{note}"));
         }
-        Some(e) => {
+        Err(e) => {
             out.code = 1;
             let kept = if left.is_empty() {
                 String::new()

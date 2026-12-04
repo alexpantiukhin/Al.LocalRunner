@@ -1044,16 +1044,17 @@ async fn a_failed_grant_denies_the_waiting_hook_and_announces_the_change() {
     changed(&mut h);
     FaultyStore::set(&h.faults.fail_reserve);
     end_j1(&r).await;
-    let got = hook.sync().await;
-    let got2 = second.sync().await;
-    FaultyStore::clear(&h.faults.fail_reserve);
-    for (name, replies) in [("ci", &got), ("ci2", &got2)] {
-        assert_eq!(replies.len(), 1, "{name}: {replies:?}");
+    for (name, conn) in [("ci", &mut hook), ("ci2", &mut second)] {
+        let d = denied(conn).await;
+        assert_eq!(d.name, name);
         assert!(
-            matches!(&replies[0], BrokerToHub::SlotDenied(d) if d.name == name && d.message.contains("could not record the grant")),
-            "{name}: {replies:?}"
+            d.message.contains("could not record the grant"),
+            "{}",
+            d.message
         );
+        assert!(conn.sync().await.is_empty(), "{name}: one reply only");
     }
+    FaultyStore::clear(&h.faults.fail_reserve);
     assert!(!changed(&mut h).is_empty());
     assert_eq!(state_of(&mut hook, "ci").await, UnmanagedState::Idle);
 }
@@ -1083,8 +1084,30 @@ async fn a_lapsed_slot_announces_its_change_also_when_the_store_drop_fails() {
     hook.sync().await;
     changed(&mut h);
     FaultyStore::set(&h.faults.fail_reserve);
+    FaultyStore::set(&h.faults.hold_drop);
     h.clock.advance(Duration::from_secs(30));
-    h.poke().await;
+    let faults = h.faults.clone();
+    let mut seen = h.events.resubscribe();
+    let probe = async {
+        tokio::time::timeout(Duration::from_secs(5), faults.drop_entered.notified())
+            .await
+            .expect("the store drop is attempted");
+        assert!(
+            matches!(
+                seen.try_recv(),
+                Err(tokio::sync::broadcast::error::TryRecvError::Empty)
+            ),
+            "the event is published only after the drop was attempted"
+        );
+        FaultyStore::clear(&faults.hold_drop);
+        faults.drop_release.notify_one();
+        let event = tokio::time::timeout(Duration::from_secs(5), seen.recv())
+            .await
+            .expect("the change is announced")
+            .unwrap();
+        assert!(matches!(event.event, QueueEvent::RunnerChanged { ref name } if name == "ci"));
+    };
+    tokio::join!(h.poke(), probe);
     hook.sync().await;
     FaultyStore::clear(&h.faults.fail_reserve);
     assert!(h

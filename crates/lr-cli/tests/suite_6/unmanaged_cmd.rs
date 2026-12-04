@@ -849,3 +849,87 @@ async fn remove_names_the_env_lines_it_left_when_the_hook_cleanup_fails() {
         "{out:?}"
     );
 }
+
+#[tokio::test]
+async fn remove_says_what_it_removed_and_what_it_left_and_why() {
+    let dir = TempDir::new("remove-prints-left");
+    let layout = layout(&dir);
+    let runner = spaced_runner_dir(&dir);
+    let files = write_hooks(Os::current(), &runner, &exe(), "ci").unwrap();
+    std::fs::write(&files.completed, "echo mine\n").unwrap();
+    let listener = broker(&layout).await;
+    let (out, _) = tokio::join!(
+        remove_with(&layout, Os::current(), "ci"),
+        serve(&listener, done("ci", Some(&runner)))
+    );
+    assert_eq!(out.code, 0, "{out:?}");
+    assert!(
+        out.stdout[0].contains(&format!("hook files removed: {}", files.started.display()))
+            && !out.stdout[0].contains(&files.completed.display().to_string()),
+        "{out:?}"
+    );
+    assert_eq!(
+        out.stderr,
+        vec![format!(
+            "warning: {} was left: it was not written by localrunner",
+            files.completed.display()
+        )]
+    );
+    let other = TempDir::new("remove-prints-other");
+    let layout = layout(&other);
+    let runner = spaced_runner_dir(&other);
+    let files = write_hooks(Os::current(), &runner, &exe(), "other").unwrap();
+    let listener = broker(&layout).await;
+    let (out, _) = tokio::join!(
+        remove_with(&layout, Os::current(), "ci"),
+        serve(&listener, done("ci", Some(&runner)))
+    );
+    assert_eq!(out.code, 0, "{out:?}");
+    assert!(out.stdout[0].contains("no hook file removed"), "{out:?}");
+    assert_eq!(out.stderr.len(), 2, "{out:?}");
+    assert!(
+        out.stderr[0].contains(&files.started.display().to_string())
+            && out.stderr[0].contains("belongs to unmanaged runner other"),
+        "{out:?}"
+    );
+}
+
+#[test]
+fn hooks_carry_the_state_directory_the_environment_gave() {
+    let dir = TempDir::new("flags-from-env");
+    let root = dir.path().join("custom state");
+    let layout = Layout::new(root.clone(), root.clone());
+    let default = dir.path().join("default");
+    let env = std::ffi::OsString::from(root.as_os_str());
+    let from_env = HookFlags::resolved(&layout, None, None, Some(env.as_os_str()), Some(&default));
+    assert_eq!(from_env.state_dir, Some(root.clone()));
+    assert_eq!(from_env.config_dir, None);
+    let at_default = Layout::new(default.clone(), default.clone());
+    let same = HookFlags::resolved(
+        &at_default,
+        None,
+        None,
+        Some(default.as_os_str()),
+        Some(&default),
+    );
+    assert_eq!(same, HookFlags::default());
+    let flag = dir.path().join("flag");
+    let given = HookFlags::resolved(
+        &layout,
+        Some(flag.clone()),
+        None,
+        Some(env.as_os_str()),
+        Some(&default),
+    );
+    assert_eq!(given.state_dir, Some(flag));
+    let none = HookFlags::resolved(&at_default, None, None, None, Some(&default));
+    assert_eq!(none, HookFlags::default());
+    let empty = HookFlags::resolved(
+        &layout,
+        None,
+        None,
+        Some(std::ffi::OsStr::new("")),
+        Some(&default),
+    );
+    assert_eq!(empty, HookFlags::default());
+}

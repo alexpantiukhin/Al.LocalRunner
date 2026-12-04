@@ -73,6 +73,25 @@ pub struct HookFlags {
 }
 
 impl HookFlags {
+    /// The flags of an `unmanaged add`: the flags it was given and, when no `--state-dir` was
+    /// given but `env_state` (LOCALRUNNER_STATE_DIR) made the state directory, that resolved
+    /// directory too, since the environment of the Actions runner is not this one; not when it is
+    /// `default_root`, which the hooks use anyway.
+    pub fn resolved(
+        layout: &crate::paths::Layout,
+        state_flag: Option<PathBuf>,
+        config_flag: Option<PathBuf>,
+        env_state: Option<&std::ffi::OsStr>,
+        default_root: Option<&Path>,
+    ) -> HookFlags {
+        let from_env =
+            env_state.is_some_and(|v| !v.is_empty()) && default_root != Some(layout.root.as_path());
+        HookFlags {
+            state_dir: state_flag.or_else(|| from_env.then(|| layout.root.clone())),
+            config_dir: config_flag,
+        }
+    }
+
     /// The flags as words of a command line of `os`, each with a leading space and its path
     /// quoted the way the hook scripts quote it; empty when none is set.
     pub fn quoted(&self, os: Os) -> String {
@@ -362,20 +381,40 @@ pub fn check_hooks(os: Os, dir: &Path, name: &str) -> io::Result<()> {
     Ok(())
 }
 
+/// What `remove_hooks` did.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct HooksRemoval {
+    /// The hook files it deleted.
+    pub removed: Vec<PathBuf>,
+    /// The hook files it left, each with the reason.
+    pub left: Vec<(PathBuf, String)>,
+}
+
 /// Deletes the hook scripts of `dir` that carry the marker of runner `name`, leaves any other
-/// file alone, and then `hooks` itself when it is empty; a file that is not there is not an
-/// error.
-pub fn remove_hooks(os: Os, dir: &Path, name: &str) -> io::Result<()> {
+/// file alone (and says which and why), and then `hooks` itself when it is empty; a file that
+/// is not there is not an error.
+pub fn remove_hooks(os: Os, dir: &Path, name: &str) -> io::Result<HooksRemoval> {
     let files = HookFiles::of(os, dir);
+    let mut done = HooksRemoval::default();
     for path in [&files.started, &files.completed] {
-        if let Owner::Runner(owner) = owner_of(path)? {
-            if owner == name {
+        match owner_of(path)? {
+            Owner::Absent => {}
+            Owner::Runner(owner) if owner == name => {
                 std::fs::remove_file(path)?;
+                done.removed.push(path.clone());
             }
+            Owner::Runner(owner) => done.left.push((
+                path.clone(),
+                format!("it belongs to unmanaged runner {owner}"),
+            )),
+            Owner::Foreign => done.left.push((
+                path.clone(),
+                "it was not written by localrunner".to_string(),
+            )),
         }
     }
     if let Some(parent) = files.started.parent() {
         let _ = std::fs::remove_dir(parent);
     }
-    Ok(())
+    Ok(done)
 }

@@ -33,6 +33,9 @@ pub struct FaultyStore {
     pub runner_states: AtomicUsize,
     pub fail_reserve: AtomicBool,
     pub fail_unmanaged: AtomicBool,
+    pub hold_drop: AtomicBool,
+    pub drop_entered: Notify,
+    pub drop_release: Notify,
     changed: watch::Sender<u64>,
 }
 
@@ -60,6 +63,9 @@ impl FaultyStore {
             runner_states: AtomicUsize::new(0),
             fail_reserve: AtomicBool::new(false),
             fail_unmanaged: AtomicBool::new(false),
+            hold_drop: AtomicBool::new(false),
+            drop_entered: Notify::new(),
+            drop_release: Notify::new(),
             changed: watch::channel(0).0,
         }
     }
@@ -211,6 +217,10 @@ impl BrokerStore for FaultyStore {
         self.inner.put_reserve(row).await
     }
     async fn drop_reserve(&self, name: &str) -> Result<bool, StoreError> {
+        if self.hold_drop.load(Ordering::SeqCst) {
+            self.drop_entered.notify_one();
+            self.drop_release.notified().await;
+        }
         if self.fail_reserve.load(Ordering::SeqCst) {
             return Err(io());
         }
