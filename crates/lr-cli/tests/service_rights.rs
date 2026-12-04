@@ -34,6 +34,10 @@ fn broker_service_commands_without_administrator_rights_are_refused_before_any_c
         Err(INSTALL.to_string())
     );
     assert_eq!(
+        lr_cli::commands::service_cmd::start_service_with(false, false, installed),
+        Err("broker start-service needs administrator rights (run it elevated or with sudo)".to_string())
+    );
+    assert_eq!(
         autostart_with(
             &layout,
             Switch::Off,

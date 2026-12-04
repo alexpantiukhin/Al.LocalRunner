@@ -78,27 +78,72 @@ fn exe() -> Result<std::path::PathBuf, String> {
 
 /// The plan of `broker install-service` for this machine.
 pub fn install_service_plan(layout: &Layout) -> Result<Vec<Action>, String> {
+    install_service_plan_with(layout, false)
+}
+
+/// The plan of `broker install-service [--no-start]` for this machine.
+pub fn install_service_plan_with(layout: &Layout, no_start: bool) -> Result<Vec<Action>, String> {
     let os = Os::current();
-    Ok(plans::install_service(&ServiceInputs {
+    let inputs = ServiceInputs {
         os,
         exe: exe()?,
         binary: service_binary(os),
         root: service_root(),
         configs: layout.config.clone(),
         user: original_user()?,
-    }))
+    };
+    Ok(if no_start {
+        plans::install_service_no_start(&inputs)
+    } else {
+        plans::install_service(&inputs)
+    })
 }
 
 /// `broker install-service [--dry-run]`.
 pub fn install_service(layout: &Layout, dry_run: bool) -> Result<i32, String> {
-    install_service_with(layout, dry_run, crate::host::is_elevated())
+    install_service_opts(layout, dry_run, false)
+}
+
+/// `broker install-service [--dry-run] [--no-start]`.
+pub fn install_service_opts(layout: &Layout, dry_run: bool, no_start: bool) -> Result<i32, String> {
+    install_service_started(layout, dry_run, crate::host::is_elevated(), no_start)
+}
+
+/// `broker start-service [--dry-run]`: starts the installed broker service. Without
+/// administrator rights it is refused before any change.
+pub fn start_service(dry_run: bool) -> Result<i32, String> {
+    start_service_with(dry_run, crate::host::is_elevated(), service_installed(Os::current()))
+}
+
+/// `broker start-service` in a process whose rights are `elevated`, on a machine where the
+/// service is `installed` or not.
+pub fn start_service_with(dry_run: bool, elevated: bool, installed: bool) -> Result<i32, String> {
+    needs_admin("broker start-service", dry_run, elevated)?;
+    if !installed {
+        return Err(
+            "the broker is not installed as a service: run `broker install-service`".into(),
+        );
+    }
+    admin_marker(dry_run, elevated);
+    apply(&plans::start_service(Os::current()), dry_run)?;
+    Ok(0)
 }
 
 /// `broker install-service` in a process whose rights are `elevated`: without them and without
 /// `--dry-run` it is refused before any change (spec 16.5).
 pub fn install_service_with(layout: &Layout, dry_run: bool, elevated: bool) -> Result<i32, String> {
+    install_service_started(layout, dry_run, elevated, false)
+}
+
+/// [`install_service_with`] that, with `no_start`, leaves the service stopped.
+pub fn install_service_started(
+    layout: &Layout,
+    dry_run: bool,
+    elevated: bool,
+    no_start: bool,
+) -> Result<i32, String> {
     needs_admin("broker install-service", dry_run, elevated)?;
-    let plan = install_service_plan(layout)?;
+    let plan = install_service_plan_with(layout, no_start)?;
     if dry_run {
         admin_marker(true, elevated);
         apply(&plan, true)?;
@@ -108,10 +153,17 @@ pub fn install_service_with(layout: &Layout, dry_run: bool, elevated: bool) -> R
         apply_or_undo(&OsSystem, &plan, &undo)?;
     }
     if !dry_run {
-        println!(
-            "the broker runs as a service from {}; `localrunner broker add` prints join codes",
-            service_root().display()
-        );
+        if no_start {
+            println!(
+                "the broker is installed as a service in {} and not started: `localrunner broker start-service` starts it",
+                service_root().display()
+            );
+        } else {
+            println!(
+                "the broker runs as a service from {}; `localrunner broker add` prints join codes",
+                service_root().display()
+            );
+        }
         if Os::current() == Os::Linux {
             println!("log in again so that your user's new group membership applies");
         }

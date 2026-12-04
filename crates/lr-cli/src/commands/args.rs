@@ -294,6 +294,16 @@ pub enum BrokerAction {
         /// Print what would be done and change nothing.
         #[arg(long)]
         dry_run: bool,
+        /// Install and enable the service but do not start it now; `broker start-service`
+        /// starts it.
+        #[arg(long)]
+        no_start: bool,
+    },
+    /// Start the installed broker service (administrator).
+    StartService {
+        /// Print what would be done and change nothing.
+        #[arg(long)]
+        dry_run: bool,
     },
     /// Replace the broker service's own copy of the binary with this one and restart the
     /// service (administrator).
