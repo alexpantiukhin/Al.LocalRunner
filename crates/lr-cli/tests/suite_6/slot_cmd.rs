@@ -43,7 +43,9 @@ impl Clock for PausedClock {
     }
 
     fn sleep(&self, duration: Duration) -> Sleep {
-        Box::pin(tokio::time::sleep(duration + self.lag))
+        Box::pin(tokio::time::sleep_until(
+            tokio::time::Instant::now() + duration + self.lag,
+        ))
     }
 }
 
