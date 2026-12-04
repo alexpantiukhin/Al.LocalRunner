@@ -876,12 +876,12 @@ async fn remove_says_what_it_removed_and_what_it_left_and_why() {
         )]
     );
     let other = TempDir::new("remove-prints-other");
-    let layout = layout(&other);
+    let other_layout = layout(&other);
     let runner = spaced_runner_dir(&other);
     let files = write_hooks(Os::current(), &runner, &exe(), "other").unwrap();
-    let listener = broker(&layout).await;
+    let listener = broker(&other_layout).await;
     let (out, _) = tokio::join!(
-        remove_with(&layout, Os::current(), "ci"),
+        remove_with(&other_layout, Os::current(), "ci"),
         serve(&listener, done("ci", Some(&runner)))
     );
     assert_eq!(out.code, 0, "{out:?}");
