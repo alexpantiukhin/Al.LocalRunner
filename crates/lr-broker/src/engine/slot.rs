@@ -179,10 +179,12 @@ impl Engine {
             last_hook_at: None,
             last_hook: None,
         };
-        self.store
-            .put_unmanaged(row.clone())
-            .await
-            .map_err(|e| refusal(ProtocolErrorCode::Unavailable, format!("storage failed: {e}")))?;
+        self.store.put_unmanaged(row.clone()).await.map_err(|e| {
+            refusal(
+                ProtocolErrorCode::Unavailable,
+                format!("storage failed: {e}"),
+            )
+        })?;
         self.diag(
             Level::Info,
             "unmanaged runner registered",
@@ -200,10 +202,12 @@ impl Engine {
                 format!("no unmanaged runner {name} is registered"),
             ));
         }
-        self.store
-            .drop_unmanaged(name)
-            .await
-            .map_err(|e| refusal(ProtocolErrorCode::Unavailable, format!("storage failed: {e}")))?;
+        self.store.drop_unmanaged(name).await.map_err(|e| {
+            refusal(
+                ProtocolErrorCode::Unavailable,
+                format!("storage failed: {e}"),
+            )
+        })?;
         self.unmanaged.remove(name);
         if let Some(wait) = self.slot_waits.remove(name) {
             self.send(

@@ -426,5 +426,8 @@ async fn fits_and_explain_list_a_virtual_runner_as_not_suitable_for_an_ordinary_
     let ci = fits.iter().find(|f| f.runner == "ci").expect("listed");
     assert!(!ci.fits);
     assert!(ci.reasons.iter().any(|r| r.contains("slot")), "{ci:?}");
-    assert!(text.contains("ci: the runner takes only the slot"), "{text}");
+    assert!(
+        text.contains("ci: the runner takes only the slot"),
+        "{text}"
+    );
 }
