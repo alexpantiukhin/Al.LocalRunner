@@ -31,6 +31,8 @@ pub struct FaultyStore {
     pub whole_log_reads: AtomicUsize,
     pub filters: Mutex<Vec<JobFilter>>,
     pub runner_states: AtomicUsize,
+    pub fail_reserve: AtomicBool,
+    pub fail_unmanaged: AtomicBool,
     changed: watch::Sender<u64>,
 }
 
@@ -56,6 +58,8 @@ impl FaultyStore {
             whole_log_reads: AtomicUsize::new(0),
             filters: Mutex::new(Vec::new()),
             runner_states: AtomicUsize::new(0),
+            fail_reserve: AtomicBool::new(false),
+            fail_unmanaged: AtomicBool::new(false),
             changed: watch::channel(0).0,
         }
     }
@@ -201,9 +205,15 @@ impl BrokerStore for FaultyStore {
         self.inner.join_codes().await
     }
     async fn put_reserve(&self, row: lr_abstractions::ReserveRow) -> Result<(), StoreError> {
+        if self.fail_reserve.load(Ordering::SeqCst) {
+            return Err(io());
+        }
         self.inner.put_reserve(row).await
     }
     async fn drop_reserve(&self, name: &str) -> Result<bool, StoreError> {
+        if self.fail_reserve.load(Ordering::SeqCst) {
+            return Err(io());
+        }
         self.inner.drop_reserve(name).await
     }
     async fn reserves(&self) -> Result<Vec<lr_abstractions::ReserveRow>, StoreError> {
@@ -213,6 +223,9 @@ impl BrokerStore for FaultyStore {
         self.inner.put_unmanaged(row).await
     }
     async fn drop_unmanaged(&self, name: &str) -> Result<bool, StoreError> {
+        if self.fail_unmanaged.load(Ordering::SeqCst) {
+            return Err(io());
+        }
         self.inner.drop_unmanaged(name).await
     }
     async fn unmanaged(&self) -> Result<Vec<lr_abstractions::UnmanagedRow>, StoreError> {

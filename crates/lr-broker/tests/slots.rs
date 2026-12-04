@@ -1,7 +1,8 @@
 mod common;
 
 use common::harness::*;
-use lr_abstractions::BrokerStore;
+use common::faulty::FaultyStore;
+use lr_abstractions::{BrokerStore, MachineKind, ReserveRow};
 use lr_core::{JobId, JobState, Timestamp};
 use lr_proto::*;
 use std::time::Duration;
@@ -48,6 +49,25 @@ async fn granted(c: &mut Conn) -> SlotGranted {
     match c.hub().await {
         BrokerToHub::SlotGranted(g) => g,
         other => panic!("expected slot_granted, got {other:?}"),
+    }
+}
+
+async fn denied(c: &mut Conn) -> SlotDenied {
+    match c.hub().await {
+        BrokerToHub::SlotDenied(d) => d,
+        other => panic!("expected slot_denied, got {other:?}"),
+    }
+}
+
+fn partial(name: &str) -> ReserveRow {
+    ReserveRow {
+        name: name.into(),
+        mem_mb: 1000,
+        cpu: 1,
+        tags: Vec::new(),
+        exclusive: Vec::new(),
+        taken_at: Timestamp(0),
+        expires_at: Timestamp(0),
     }
 }
 
@@ -339,6 +359,7 @@ async fn a_second_acquire_of_a_waiting_name_replaces_the_first() {
     let mut second = h.local_hub("alex").await;
     second.send(&acquire("ci")).await;
     assert!(second.sync().await.is_empty());
+    assert!(denied(&mut first).await.message.contains("replaced"));
     end_j1(&r).await;
     assert_eq!(granted(&mut second).await.name, "ci");
     first.quiet().await;
@@ -430,4 +451,120 @@ async fn fits_and_explain_list_a_virtual_runner_as_not_suitable_for_an_ordinary_
         text.contains("ci: the runner takes only the slot"),
         "{text}"
     );
+}
+
+#[tokio::test]
+async fn a_release_of_a_waiting_name_answers_the_waiting_connection() {
+    let h = Harness::start("");
+    let (_r, _agent) = busy_runner(&h).await;
+    let mut alex = h.local_hub("alex").await;
+    added(&mut alex, "ci", 3600).await;
+    let mut hook = h.local_hub("alex").await;
+    hook.send(&acquire("ci")).await;
+    assert!(hook.sync().await.is_empty());
+    assert!(!released(&mut alex, "ci").await);
+    assert!(denied(&mut hook).await.message.contains("released"));
+    assert_eq!(state_of(&mut alex, "ci").await, UnmanagedState::Idle);
+}
+
+#[tokio::test]
+async fn add_takes_over_an_old_reservation_of_the_same_name() {
+    let h = Harness::start("");
+    h.handle.reserve_take(partial("ci"), 3600).await.unwrap();
+    let mut alex = h.local_hub("alex").await;
+    added(&mut alex, "ci", 3600).await;
+    assert!(h.store.reserves().await.unwrap().is_empty());
+    assert_eq!(state_of(&mut alex, "ci").await, UnmanagedState::Idle);
+    let (_, pools) = listing(&mut alex).await;
+    assert_eq!(pools[0].mem_free_mb, 16384);
+}
+
+#[tokio::test]
+async fn acquire_replaces_a_partial_row_by_a_whole_pool_slot() {
+    let h = Harness::start("");
+    let mut hook = h.local_hub("alex").await;
+    added(&mut hook, "ci", 3600).await;
+    h.handle.reserve_take(partial("ci"), 60).await.unwrap();
+    hook.send(&acquire("ci")).await;
+    assert_eq!(
+        granted(&mut hook).await.expires_at,
+        Timestamp(START).plus_secs(3600)
+    );
+    let rows = h.store.reserves().await.unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!((rows[0].mem_mb, rows[0].cpu), (16384, 8));
+}
+
+#[tokio::test]
+async fn a_failed_renewal_denies_and_keeps_the_old_expiry() {
+    let h = Harness::start("");
+    let mut hook = h.local_hub("alex").await;
+    added(&mut hook, "ci", 60).await;
+    hook.send(&acquire("ci")).await;
+    let first = granted(&mut hook).await.expires_at;
+    h.clock.advance(Duration::from_secs(10));
+    FaultyStore::set(&h.faults.fail_reserve);
+    hook.send(&acquire("ci")).await;
+    assert!(denied(&mut hook).await.message.contains("storage failed"));
+    FaultyStore::clear(&h.faults.fail_reserve);
+    let (_, pools) = listing(&mut hook).await;
+    assert_eq!(pools[0].reserves[0].expires_at, first);
+    assert_eq!(h.store.reserves().await.unwrap()[0].expires_at, first);
+}
+
+#[tokio::test]
+async fn a_failed_release_denies_and_the_slot_stays_held() {
+    let h = Harness::start("");
+    let mut hook = h.local_hub("alex").await;
+    added(&mut hook, "ci", 3600).await;
+    hook.send(&acquire("ci")).await;
+    granted(&mut hook).await;
+    FaultyStore::set(&h.faults.fail_reserve);
+    hook.send(&release("ci")).await;
+    assert!(denied(&mut hook).await.message.contains("storage failed"));
+    FaultyStore::clear(&h.faults.fail_reserve);
+    assert_eq!(state_of(&mut hook, "ci").await, UnmanagedState::Held);
+    assert_eq!(h.store.reserves().await.unwrap().len(), 1);
+    assert!(released(&mut hook, "ci").await);
+}
+
+#[tokio::test]
+async fn a_failed_remove_answers_an_error_and_keeps_the_registration() {
+    let h = Harness::start("");
+    let mut hook = h.local_hub("alex").await;
+    added(&mut hook, "ci", 3600).await;
+    hook.send(&acquire("ci")).await;
+    granted(&mut hook).await;
+    FaultyStore::set(&h.faults.fail_reserve);
+    let e = refused(&mut hook, &remove("ci")).await;
+    assert_eq!(e.code, ProtocolErrorCode::Unavailable);
+    FaultyStore::clear(&h.faults.fail_reserve);
+    assert_eq!(state_of(&mut hook, "ci").await, UnmanagedState::Held);
+    assert_eq!(h.store.reserves().await.unwrap().len(), 1);
+    FaultyStore::set(&h.faults.fail_unmanaged);
+    let e = refused(&mut hook, &remove("ci")).await;
+    assert_eq!(e.code, ProtocolErrorCode::Unavailable);
+    FaultyStore::clear(&h.faults.fail_unmanaged);
+    assert!(unmanaged_of(&mut hook, "ci").await.is_some());
+    assert_eq!(h.store.unmanaged().await.unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn a_runner_cannot_take_the_name_of_an_unmanaged_runner() {
+    let h = Harness::start("");
+    let mut alex = h.local_hub("alex").await;
+    added(&mut alex, "ci", 3600).await;
+    let key = h.seed("ci", MachineKind::Runner, "").await;
+    let mut joined = h.dial(member_peer(&key, "10.0.0.7")).await;
+    let mut local = h.connect_local("alex").await;
+    for conn in [&mut joined, &mut local] {
+        conn.send(&hello("ci", Some(linux()))).await;
+        match conn.hub().await {
+            BrokerToHub::Error(e) => {
+                assert_eq!(e.code, ProtocolErrorCode::NameTaken);
+                assert!(e.message.contains("unmanaged runner"), "{}", e.message);
+            }
+            other => panic!("expected a refusal, got {other:?}"),
+        }
+    }
 }

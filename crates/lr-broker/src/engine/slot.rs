@@ -60,6 +60,13 @@ fn refusal(code: ProtocolErrorCode, message: String) -> ProtocolError {
     }
 }
 
+fn storage_error(e: lr_abstractions::StoreError) -> ProtocolError {
+    refusal(
+        ProtocolErrorCode::Unavailable,
+        format!("storage failed: {e}; nothing changed"),
+    )
+}
+
 fn virtual_endpoint() -> Endpoint {
     Endpoint::Ipc {
         os_user: String::new(),
@@ -179,12 +186,14 @@ impl Engine {
             last_hook_at: None,
             last_hook: None,
         };
-        self.store.put_unmanaged(row.clone()).await.map_err(|e| {
-            refusal(
-                ProtocolErrorCode::Unavailable,
-                format!("storage failed: {e}"),
-            )
-        })?;
+        let taken_over = self.reserves.contains_key(&name);
+        self.store.drop_reserve(&name).await.map_err(storage_error)?;
+        self.reserves.remove(&name);
+        let stored = self.store.put_unmanaged(row.clone()).await;
+        if taken_over {
+            self.plan().await;
+        }
+        stored.map_err(storage_error)?;
         self.diag(
             Level::Info,
             "unmanaged runner registered",
@@ -194,7 +203,8 @@ impl Engine {
         Ok(Vec::new())
     }
 
-    /// Removes the registration `name` with its waiting or held slot.
+    /// Removes the registration `name` with its waiting or held slot. The store is changed
+    /// first: when it fails, the registration stays as it was.
     pub(crate) async fn unmanaged_remove(&mut self, name: &str) -> Result<(), ProtocolError> {
         if !self.unmanaged.contains_key(name) {
             return Err(refusal(
@@ -202,34 +212,52 @@ impl Engine {
                 format!("no unmanaged runner {name} is registered"),
             ));
         }
-        self.store.drop_unmanaged(name).await.map_err(|e| {
-            refusal(
-                ProtocolErrorCode::Unavailable,
-                format!("storage failed: {e}"),
-            )
-        })?;
+        if self.reserves.contains_key(name) {
+            self.store.drop_reserve(name).await.map_err(storage_error)?;
+            self.reserves.remove(name);
+        }
+        let dropped = self.store.drop_unmanaged(name).await;
+        if let Err(e) = dropped {
+            self.plan().await;
+            return Err(storage_error(e));
+        }
         self.unmanaged.remove(name);
-        if let Some(wait) = self.slot_waits.remove(name) {
-            self.send(
-                wait.conn,
-                &BrokerToHub::SlotDenied(SlotDenied {
-                    name: name.to_string(),
-                    message: format!("unmanaged runner {name} was removed"),
-                }),
-            );
-        }
-        if self.reserves.remove(name).is_some() {
-            if let Err(e) = self.store.drop_reserve(name).await {
-                self.diag(
-                    Level::Error,
-                    "storage failed: the slot of a removed runner stays in broker.db",
-                    &[("runner", name), ("error", &e.to_string())],
-                );
-            }
-        }
+        self.end_wait(name, None, &format!("unmanaged runner {name} was removed"));
         self.diag(Level::Info, "unmanaged runner removed", &[("runner", name)]);
         self.plan().await;
         Ok(())
+    }
+
+    /// Drops the waiting request for `name` and tells its connection why, unless that
+    /// connection is `except`, which gets its own answer.
+    fn end_wait(&mut self, name: &str, except: Option<ConnId>, message: &str) -> bool {
+        let Some(wait) = self.slot_waits.remove(name) else {
+            return false;
+        };
+        if Some(wait.conn) != except {
+            self.deny(wait.conn, name, message.to_string());
+        }
+        true
+    }
+
+    fn deny(&self, conn: ConnId, name: &str, message: String) {
+        self.send(
+            conn,
+            &BrokerToHub::SlotDenied(SlotDenied {
+                name: name.to_string(),
+                message,
+            }),
+        );
+    }
+
+    /// Whether `row` holds the whole pool as a grant does; any other row of the name is not a
+    /// held slot.
+    fn holds_whole_pool(&self, row: &ReserveRow) -> bool {
+        let pool = self.policy.policy().pool();
+        row.mem_mb == pool.mem_mb
+            && row.cpu == pool.cpu
+            && row.tags.is_empty()
+            && row.exclusive.is_empty()
     }
 
     async fn touch_unmanaged(&mut self, name: &str, event: &str) {
@@ -248,62 +276,69 @@ impl Engine {
     }
 
     /// A hook asks for the slot of `name`: granted at once when it is held already (its time to
-    /// live starts again), else queued until the planner grants it.
+    /// live starts again), else queued until the planner grants it. A request that waited for
+    /// the same name before is answered as replaced.
     pub(crate) async fn slot_acquire(&mut self, conn: ConnId, name: &str) {
         let Some(ttl_s) = self.unmanaged.get(name).map(|r| r.ttl_s) else {
-            return self.send(
+            return self.deny(
                 conn,
-                &BrokerToHub::SlotDenied(SlotDenied {
-                    name: name.to_string(),
-                    message: format!(
-                        "no unmanaged runner {name} is registered at the broker; register it: localrunner unmanaged add {name}"
-                    ),
-                }),
+                name,
+                format!(
+                    "no unmanaged runner {name} is registered at the broker; register it: localrunner unmanaged add {name}"
+                ),
             );
         };
         self.touch_unmanaged(name, "acquire").await;
         let now = self.now();
         if let Some(mut row) = self.reserves.get(name).cloned() {
-            row.expires_at = now.plus_secs(ttl_s);
-            if let Err(e) = self.reserve_put(row.clone()).await {
-                self.diag(
-                    Level::Error,
-                    "storage failed: the time of a held slot was not restarted",
-                    &[("runner", name), ("error", &e)],
-                );
+            if self.holds_whole_pool(&row) {
+                row.expires_at = now.plus_secs(ttl_s);
+                return match self.reserve_put(row.clone()).await {
+                    Ok(()) => self.send(
+                        conn,
+                        &BrokerToHub::SlotGranted(SlotGranted {
+                            name: name.to_string(),
+                            expires_at: row.expires_at,
+                        }),
+                    ),
+                    Err(e) => self.deny(conn, name, format!("{e}; the slot was not renewed")),
+                };
             }
-            return self.send(
-                conn,
-                &BrokerToHub::SlotGranted(SlotGranted {
-                    name: name.to_string(),
-                    expires_at: row.expires_at,
-                }),
-            );
+            if let Err(e) = self.store.drop_reserve(name).await {
+                return self.deny(conn, name, format!("storage failed: {e}; no slot was asked for"));
+            }
+            self.reserves.remove(name);
         }
+        self.end_wait(
+            name,
+            Some(conn),
+            &format!("replaced by a newer slot acquire for {name}"),
+        );
         self.slot_waits
             .insert(name.to_string(), SlotWait { conn, since: now });
         self.plan().await;
     }
 
-    /// A hook gives the slot of `name` back or stops waiting for it.
+    /// A hook gives the slot of `name` back or stops waiting for it. The store is changed
+    /// first: when it fails, the slot stays held and the answer is a denial.
     pub(crate) async fn slot_release(&mut self, conn: ConnId, name: &str) {
         let known = self.unmanaged.contains_key(name);
         if known {
             self.touch_unmanaged(name, "release").await;
         }
-        let waited = self.slot_waits.remove(name).is_some();
         let held = known && self.reserves.contains_key(name);
         if held {
             if let Err(e) = self.store.drop_reserve(name).await {
-                self.diag(
-                    Level::Error,
-                    "storage failed: a released slot stays in broker.db",
-                    &[("runner", name), ("error", &e.to_string())],
+                return self.deny(
+                    conn,
+                    name,
+                    format!("storage failed: {e}; the slot stays held"),
                 );
             }
             self.reserves.remove(name);
             self.diag(Level::Info, "slot released", &[("runner", name)]);
         }
+        let waited = self.end_wait(name, Some(conn), &format!("the wait for {name} was released"));
         self.send(
             conn,
             &BrokerToHub::SlotReleased(SlotReleased {
