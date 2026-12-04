@@ -414,6 +414,7 @@ pub(crate) fn kind_text(r: &RunnerInfo) -> Option<&'static str> {
     match r.kind {
         Some(RunnerKind::Local) => Some("local"),
         Some(RunnerKind::Joined) => Some("joined"),
+        Some(RunnerKind::Unmanaged) => Some("unmanaged"),
         Some(RunnerKind::Unknown) => Some("?"),
         None => None,
     }

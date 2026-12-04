@@ -474,6 +474,7 @@ fn runners_on_another_version_are_named_per_broker() {
         pool: None,
         can_start_now: None,
         busy: None,
+        unmanaged: None,
     };
     let per = vec![
         ("a".to_string(), vec![runner("r1", Some("1.2.0"))]),
@@ -539,6 +540,7 @@ fn doctor_warns_about_runners_of_a_broker_that_miss_programs_but_not_about_its_o
         pool: None,
         can_start_now: None,
         busy: None,
+        unmanaged: None,
     };
     let per = vec![(
         "office".to_string(),

@@ -702,3 +702,37 @@ fn a_refusal_in_a_capabilities_reply_round_trips_and_is_absent_from_older_broker
     };
     assert_eq!(old.refusal, None);
 }
+
+#[test]
+fn an_older_reader_takes_the_unmanaged_kind_as_unknown() {
+    let kind = |s: &str| serde_json::from_value::<RunnerKind>(json!(s)).unwrap();
+    assert_eq!(kind("unmanaged"), RunnerKind::Unmanaged);
+    assert_eq!(kind("future"), RunnerKind::Unknown);
+    let state = |s: &str| serde_json::from_value::<UnmanagedState>(json!(s)).unwrap();
+    assert_eq!(state("held"), UnmanagedState::Held);
+    assert_eq!(state("future"), UnmanagedState::Unknown);
+    let unmanaged = |s: &str| serde_json::from_value::<UnmanagedKind>(json!(s)).unwrap();
+    assert_eq!(unmanaged("actions"), UnmanagedKind::Actions);
+    assert_eq!(unmanaged("future"), UnmanagedKind::Unknown);
+}
+
+#[test]
+fn runner_info_without_unmanaged_parses() {
+    let mut value = serde_json::to_value(runner_info()).unwrap();
+    assert!(value.get("unmanaged").is_none());
+    assert_eq!(
+        serde_json::from_value::<RunnerInfo>(value.clone()).unwrap().unmanaged,
+        None
+    );
+    value["unmanaged"] = json!({
+        "kind": "actions",
+        "dir": null,
+        "ttl_s": 60,
+        "state": "idle",
+        "held_since": null,
+        "hooks_seen_at": null,
+        "last_hook": null
+    });
+    let info: RunnerInfo = serde_json::from_value(value).unwrap();
+    assert_eq!(info.unmanaged.unwrap().state, UnmanagedState::Idle);
+}

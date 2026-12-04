@@ -671,6 +671,7 @@ fn stats_and_runners_print_per_broker() {
         pool: None,
         can_start_now: None,
         busy: None,
+        unmanaged: None,
     };
     let text = runner_card(&runner).lines(&Out::plain()).join("\n");
     for needed in [
@@ -958,6 +959,7 @@ fn runner_info(name: &str, liveness: RunnerLiveness, silent: u64) -> RunnerInfo 
         pool: None,
         can_start_now: None,
         busy: None,
+        unmanaged: None,
     }
 }
 

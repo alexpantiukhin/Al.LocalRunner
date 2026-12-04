@@ -618,9 +618,57 @@ pub enum RunnerKind {
     Local,
     /// Connected by key; never in the zone `local`.
     Joined,
+    /// A third-party runner on this machine that holds a slot of the pool through hooks; it
+    /// has no connection to the broker.
+    Unmanaged,
     /// A kind this version does not know.
     #[serde(other)]
     Unknown,
+}
+
+/// The kind of a third-party runner that holds a slot of the pool.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum UnmanagedKind {
+    /// A GitHub Actions self-hosted runner.
+    Actions,
+    /// A kind this version does not know.
+    #[serde(other)]
+    Unknown,
+}
+
+/// Where an unmanaged runner stands in the queue for its slot.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum UnmanagedState {
+    /// It holds no slot and asks for none.
+    Idle,
+    /// It asked for the slot and waits.
+    Waiting,
+    /// It holds the slot.
+    Held,
+    /// A state this version does not know.
+    #[serde(other)]
+    Unknown,
+}
+
+/// What the broker knows about an unmanaged runner.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UnmanagedInfo {
+    /// Kind of the runner.
+    pub kind: UnmanagedKind,
+    /// Directory of the runner on its machine, when it was given.
+    pub dir: Option<String>,
+    /// Seconds after which a held slot is taken back when no release arrives.
+    pub ttl_s: u64,
+    /// Where it stands now.
+    pub state: UnmanagedState,
+    /// Since when it holds the slot.
+    pub held_since: Option<Timestamp>,
+    /// When a hook of the runner was last seen.
+    pub hooks_seen_at: Option<Timestamp>,
+    /// Name of the last hook seen.
+    pub last_hook: Option<String>,
 }
 
 /// Seconds of silence after which an offline runner counts as long offline and is left out of
@@ -686,6 +734,9 @@ pub struct RunnerInfo {
     /// Zone of the runner relative to the client that asked; absent from an older broker.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub zone: Option<lr_core::Zone>,
+    /// Details of an unmanaged runner; absent for the other kinds and from an older broker.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unmanaged: Option<UnmanagedInfo>,
 }
 
 /// A pool: the budget its runners share.

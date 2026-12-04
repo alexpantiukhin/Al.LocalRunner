@@ -166,6 +166,7 @@ impl Engine {
                         &slot.endpoint,
                         name,
                     )),
+                    unmanaged: None,
                 }
             })
             .collect()

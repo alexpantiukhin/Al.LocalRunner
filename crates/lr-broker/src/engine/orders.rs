@@ -217,6 +217,14 @@ impl Engine {
                 ProtocolErrorCode::Malformed,
                 "already registered on this connection".into(),
             ),
+            HubToBroker::SlotAcquire(_)
+            | HubToBroker::SlotRelease(_)
+            | HubToBroker::UnmanagedAdd(_)
+            | HubToBroker::UnmanagedRemove(_) => self.error(
+                conn,
+                ProtocolErrorCode::Malformed,
+                "unmanaged runners are not supported yet".into(),
+            ),
             HubToBroker::Error(_) => {}
         }
     }

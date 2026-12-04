@@ -482,3 +482,51 @@ fn heartbeat_has_no_payload_and_drain_is_a_runner_message() {
     assert!(RunnerToBroker::TYPES.contains(&"drain"));
     assert!(!HubToBroker::TYPES.contains(&"drain"));
 }
+
+#[test]
+fn slot_and_unmanaged_messages_round_trip() {
+    let to_broker: Vec<HubToBroker> = hub_to_broker()
+        .into_iter()
+        .filter(|m| {
+            matches!(
+                m,
+                HubToBroker::SlotAcquire(_)
+                    | HubToBroker::SlotRelease(_)
+                    | HubToBroker::UnmanagedAdd(_)
+                    | HubToBroker::UnmanagedRemove(_)
+            )
+        })
+        .collect();
+    let to_hub: Vec<BrokerToHub> = broker_to_hub()
+        .into_iter()
+        .filter(|m| {
+            matches!(
+                m,
+                BrokerToHub::SlotGranted(_)
+                    | BrokerToHub::SlotDenied(_)
+                    | BrokerToHub::SlotReleased(_)
+                    | BrokerToHub::UnmanagedDone(_)
+            )
+        })
+        .collect();
+    let tags: Vec<String> = to_broker
+        .iter()
+        .map(tag_of)
+        .chain(to_hub.iter().map(tag_of))
+        .collect();
+    assert_eq!(
+        tags,
+        [
+            "slot_acquire",
+            "slot_release",
+            "unmanaged_add",
+            "unmanaged_remove",
+            "slot_granted",
+            "slot_denied",
+            "slot_released",
+            "unmanaged_done"
+        ]
+    );
+    round_trip_all(to_broker);
+    round_trip_all(to_hub);
+}
