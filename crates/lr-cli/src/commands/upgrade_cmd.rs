@@ -921,17 +921,17 @@ impl Job<'_> {
         };
         for job in blocking.running_jobs.iter().filter(|j| !left.contains(&j.job)) {
             match roles.job_outcome(&job.job).await {
-                Some(outcome) => println!("{}: {outcome}", job.job),
-                None => println!("{}: no longer running", job.job),
+                Some(outcome) => roles.say(&format!("{}: {outcome}", job.job)),
+                None => roles.say(&format!("{}: no longer running", job.job)),
             }
         }
         if left.is_empty() {
             return true;
         }
-        eprintln!(
+        roles.say_err(&format!(
             "{} still listed as running although the runners that ran them have stopped: the hub and the broker keep running, nothing replaced; see `localrunner status`, cancel them (`localrunner cancel <job> --as <label>`) or run `upgrade --cancel`, then run `upgrade` again",
             left.join(", ")
-        );
+        ));
         false
     }
 }

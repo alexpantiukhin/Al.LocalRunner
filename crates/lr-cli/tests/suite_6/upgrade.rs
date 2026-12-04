@@ -138,6 +138,8 @@ struct Case {
     service_rights: bool,
     dashboard: bool,
     dashboard_fails: bool,
+    listed: Option<Vec<RunningJob>>,
+    outcomes: Vec<(&'static str, &'static str)>,
 }
 
 struct Outcome {
@@ -152,6 +154,7 @@ struct Outcome {
     broker_stops: usize,
     out: String,
     said: Vec<String>,
+    said_err: Vec<String>,
     service_starts: Vec<Vec<String>>,
     dashboard_starts: usize,
 }
@@ -165,6 +168,12 @@ async fn run(case: Case) -> Outcome {
     roles.service_rights = case.service_rights;
     roles.dashboard = case.dashboard;
     roles.dashboard_fails = case.dashboard_fails;
+    *roles.listed.lock().unwrap() = case.listed.clone();
+    *roles.outcomes.lock().unwrap() = case
+        .outcomes
+        .iter()
+        .map(|(j, o)| (j.to_string(), o.to_string()))
+        .collect();
     let lock = lr_cli::upgrade_lock::lock_path(&layout);
     *roles.lock_file.lock().unwrap() = Some(lock.clone());
     *roles.after_restart.lock().unwrap() = case.after_restart.clone();
@@ -229,6 +238,7 @@ async fn run(case: Case) -> Outcome {
         broker_stops,
         out,
         said: roles.said(),
+        said_err: roles.said_err(),
         service_starts,
         dashboard_starts: roles
             .dashboard_starts
@@ -258,6 +268,8 @@ fn case(old: &'static str, new: &'static str) -> Case {
         service_rights: true,
         dashboard: false,
         dashboard_fails: false,
+        listed: None,
+        outcomes: Vec::new(),
     }
 }
 
@@ -565,6 +577,38 @@ async fn a_wait_that_ends_before_the_timeout_replaces_the_binary() {
     let o = run(c).await;
     assert!(o.result.is_ok(), "{:?}", o.result);
     assert!(!o.copies.is_empty());
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_outcome_of_each_awaited_job_is_printed_when_the_wait_ends() {
+    let mut c = busy_case();
+    c.answers = 3;
+    c.outcomes = vec![("j1", "passed, -")];
+    let o = run(c).await;
+    assert!(o.result.is_ok(), "{:?}", o.result);
+    assert!(o.said.iter().any(|l| l == "j1: passed, -"), "{:?}", o.said);
+    assert!(!o.copies.is_empty());
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_job_still_listed_as_running_after_its_runner_went_keeps_the_hub_and_the_broker_up() {
+    let mut c = busy_case();
+    c.running = running(true, true, &["r1"]);
+    c.answers = 3;
+    c.listed = Some(vec![RunningJob {
+        job: "j1".into(),
+        runner: Some("local:r1".into()),
+        running_ms: Some(0),
+    }]);
+    let o = run(c).await;
+    assert_eq!(o.result, Ok(1));
+    assert_eq!((o.hub_stops, o.broker_stops), (0, 0));
+    assert!(o.copies.is_empty(), "nothing is replaced: {:?}", o.copies);
+    assert!(
+        o.said_err.iter().any(|l| l.contains("j1 still listed as running")),
+        "{:?}",
+        o.said_err
+    );
 }
 
 #[test]
