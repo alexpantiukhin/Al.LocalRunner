@@ -288,11 +288,46 @@ pub(crate) async fn on_cancel(s: &mut Session<'_>, c: RunnerCancel) {
         .as_ref()
         .is_some_and(|cur| cur.job == c.job);
     if !running {
+        let has_result = s
+            .shared
+            .deps
+            .store
+            .pending_outbox()
+            .await
+            .map(|p| {
+                p.iter()
+                    .any(|e| e.job == c.job && e.kind == lr_abstractions::OutboxKind::JobResult)
+            })
+            .unwrap_or(true);
+        if has_result {
+            s.shared.diag.event(
+                Level::Info,
+                "cancel of a job not running",
+                &[("job", &c.job.0)],
+            );
+            return;
+        }
         s.shared.diag.event(
-            Level::Info,
-            "cancel of a job not running",
+            Level::Warn,
+            "cancel of an order that was received and never ran: reported as cancelled so the broker frees it",
             &[("job", &c.job.0)],
         );
+        let f = Final {
+            state: JobState::Cancelled,
+            exit_code: None,
+            reason: Some(c.code),
+            detail: Some("the order was received and never ran".into()),
+            peak_mem_mb: None,
+            peak_disk_mb: None,
+        };
+        s.shared
+            .outbox
+            .push_once(
+                &c.job,
+                &result_msg(&c.job, f),
+                "job result not stored, dropped",
+            )
+            .await;
         return;
     }
     let text = match &c.detail {

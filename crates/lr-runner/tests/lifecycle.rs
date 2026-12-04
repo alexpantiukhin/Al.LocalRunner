@@ -384,6 +384,20 @@ async fn a_refusal_for_drain_the_broker_already_holds_is_forgotten_when_the_resu
 }
 
 #[tokio::test]
+async fn a_cancel_of_a_received_order_that_never_ran_is_answered_with_cancelled() {
+    let rig = Rig::new();
+    let job = JobId("job-9".into());
+    assert!(rig.store.accept_seq(&job, 1).await.unwrap());
+    let (_c, _h) = rig.start();
+    let b = Broker::accept(&rig).await;
+    b.cancel("job-9", 2, ReasonCode::CancelledByUser).await;
+    let r = result_of(&b.until_result().await);
+    assert_eq!(r.job.0, "job-9");
+    assert_eq!(r.state, JobState::Cancelled);
+    assert_eq!(r.reason, Some(ReasonCode::CancelledByUser));
+}
+
+#[tokio::test]
 async fn a_runner_drained_for_an_upgrade_that_ended_takes_work_again() {
     let mut rig = Rig::new();
     rig.upgrade_live = Some(upgrade_flag(false));
