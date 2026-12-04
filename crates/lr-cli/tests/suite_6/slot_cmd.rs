@@ -187,7 +187,7 @@ fn assert_exhausted(out: &Hooked, log: &Path, text: &str) {
 }
 
 #[tokio::test(start_paused = true)]
-async fn acquire_prints_granted_and_exits_zero() {
+async fn acquire_prints_granted_and_exits_zero_and_leaves_the_refusal_log_empty() {
     let dir = TempDir::new("slot-granted");
     let layout = layout(&dir);
     let log = log_of(&dir);
@@ -542,7 +542,7 @@ async fn release_exits_zero_when_the_broker_is_gone() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn release_sends_the_release_and_prints_nothing() {
+async fn release_sends_the_release_and_prints_nothing_and_leaves_the_refusal_log_empty() {
     let dir = TempDir::new("slot-release");
     let layout = layout(&dir);
     let log = log_of(&dir);

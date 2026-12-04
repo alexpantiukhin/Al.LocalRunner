@@ -458,9 +458,7 @@ pub fn add_runners(doc: &mut Value, per: &[(String, Vec<RunnerInfo>)]) {
                 if !r.caps.programs_missing.is_empty() {
                     note["programs_missing"] = json!(r.caps.programs_missing);
                 }
-                if !super::read_cmd::is_unmanaged(r)
-                    && super::read_cmd::version_behind(r.caps.version.as_deref(), current)
-                {
+                if super::read_cmd::version_behind(r.caps.version.as_deref(), current) {
                     note["version_behind"] = json!(r.caps.version.as_deref().unwrap_or("unknown"));
                 }
                 note
@@ -476,14 +474,15 @@ pub fn add_runners(doc: &mut Value, per: &[(String, Vec<RunnerInfo>)]) {
 /// not find, and a version that lags behind `current`. The runner stays online.
 fn runner_notes(r: &RunnerInfo, current: &str) -> Vec<String> {
     let mut notes = Vec::new();
+    if super::read_cmd::is_unmanaged(r) {
+        return notes;
+    }
     if !r.caps.programs_missing.is_empty() {
         notes.push(super::read_cmd::missing_programs_text(
             &r.caps.programs_missing,
         ));
     }
-    if !super::read_cmd::is_unmanaged(r)
-        && super::read_cmd::version_behind(r.caps.version.as_deref(), current)
-    {
+    if super::read_cmd::version_behind(r.caps.version.as_deref(), current) {
         notes.push(super::read_cmd::behind_text(
             r.caps.version.as_deref(),
             current,

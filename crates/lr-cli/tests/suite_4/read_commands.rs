@@ -1864,6 +1864,11 @@ fn runners_card_shows_slot_dir_ttl_and_hooks_seen() {
     let fresh = unmanaged("gh", UnmanagedState::Idle, None);
     let text = runner_card(&fresh).lines(&Out::plain()).join("\n");
     assert!(has_words(&text, &["hooks", "seen", "never"]), "{text}");
+    assert!(has_words(&text, &["state", "unknown"]), "{text}");
+    assert!(has_words(&text, &["slot", "unknown"]), "{text}");
+    assert!(!text.contains("free"), "{text}");
+    let seen = unmanaged("gh", UnmanagedState::Idle, Some(SEEN));
+    let text = runner_card(&seen).lines(&Out::plain()).join("\n");
     assert!(has_words(&text, &["slot", "free"]), "{text}");
     assert!(!text.contains("last hook"), "{text}");
 }
@@ -1883,6 +1888,7 @@ fn runners_json_has_the_unmanaged_object() {
     assert_eq!(u["dir"], "/opt/runner");
     assert_eq!(u["ttl_s"], 7200);
     assert_eq!(u["state"], "held");
+    assert_eq!(u["held_since"], SEEN);
     assert_eq!(u["hooks_seen_at"], SEEN);
     assert_eq!(u["last_hook"], "job-started");
 }
@@ -1902,6 +1908,14 @@ fn status_names_unmanaged_runners_and_does_not_count_them_as_serving() {
     assert!(text.contains("gh-held  holds the pool"), "{text}");
     assert!(text.contains("gh-idle  idle"), "{text}");
     assert!(runner_note_lines_for(&per, "9.9.9").is_empty());
+    let mut missing = unmanaged("gh-missing", UnmanagedState::Idle, Some(SEEN));
+    missing.caps.programs_missing = ["node".to_string()].into_iter().collect();
+    missing.caps.version = Some("0.1.0".into());
+    let with_missing = vec![("office".to_string(), vec![missing])];
+    assert!(runner_note_lines_for(&with_missing, "9.9.9").is_empty());
+    let mut doc = serde_json::json!({"brokers": [{"broker": "office"}]});
+    lr_cli::commands::view::add_runners(&mut doc, &with_missing);
+    assert!(doc["brokers"][0].get("runner_notes").is_none(), "{doc}");
     let up = runners_up_lines(&per);
     assert!(up.is_empty(), "{up:?}");
 }

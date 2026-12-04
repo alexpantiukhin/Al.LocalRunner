@@ -822,7 +822,8 @@ const HOOK_LOG_WINDOW_MS: u64 = 24 * 3600 * 1000;
 
 /// One check per unmanaged runner in `infos`: whether a hook has reached the broker, whether the
 /// hook files and the `.env` lines are in place (for the runners of this machine), and whether
-/// the hook log holds a refusal of the last 24 hours; `ok` when all is in place.
+/// the hook log was written in the last 24 hours (the hooks write it only when they refuse or
+/// fail, never on a granted or released slot); `ok` when all is in place.
 pub fn unmanaged_checks(infos: &[lr_proto::RunnerInfo], facts: &dyn HookFacts) -> Vec<Check> {
     let mut out = Vec::new();
     for r in infos {

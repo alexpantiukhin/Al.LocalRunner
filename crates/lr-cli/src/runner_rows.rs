@@ -146,6 +146,7 @@ fn unmanaged_rows(r: &RunnerInfo, u: &UnmanagedInfo, jobs: &[RunnerJob]) -> Vec<
         UnmanagedKind::Unknown => "unmanaged (?)",
     };
     let slot = match (u.state, u.held_since) {
+        (UnmanagedState::Idle, _) if u.hooks_seen_at.is_none() => "unknown".to_string(),
         (UnmanagedState::Held, Some(at)) => format!("held since {}", format_time(at)),
         (UnmanagedState::Held, None) => "held".to_string(),
         (UnmanagedState::Waiting, _) => "waiting for the pool".to_string(),
