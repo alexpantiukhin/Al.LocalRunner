@@ -198,3 +198,78 @@ async fn list_shows_the_state_the_runner_reports_not_this_machines_view() {
     );
     assert!(!lines.contains("s3cret"), "{lines}");
 }
+
+fn reporting_runner(name: &str, set: bool) -> lr_proto::RunnerInfo {
+    use lr_proto::{RunnerInfo, WireCapabilities, WireSecret};
+    RunnerInfo {
+        zone: None,
+        name: name.into(),
+        online: true,
+        caps: WireCapabilities {
+            environment: None,
+            os: None,
+            secrets: std::collections::BTreeMap::from([(
+                "TOKEN".to_string(),
+                WireSecret {
+                    source: "file".into(),
+                    set,
+                    checked_at: None,
+                },
+            )]),
+            job_env: Default::default(),
+            platforms: Default::default(),
+            mem_mb: 1,
+            cpu: 1,
+            disk_mb: 1,
+            programs: Default::default(),
+            tags: Default::default(),
+            max_job_timeout_s: None,
+            services: Default::default(),
+            machine: None,
+            accept_min_mem_mb: None,
+            accept_min_free_disk_mb: None,
+            cache_max_mb: None,
+            cache_used_mb: None,
+            service_mem_mb: Default::default(),
+            commands: Default::default(),
+            enforcement: None,
+            version: None,
+            enforce_limit: false,
+            programs_missing: Default::default(),
+        },
+        last_seen: None,
+        free_mem_mb: 0,
+        free_cpu: 0,
+        held_tags: Vec::new(),
+        services: Vec::new(),
+        unmet: Vec::new(),
+        liveness: None,
+        silent_for_s: None,
+        kind: None,
+        pool: None,
+        can_start_now: None,
+        busy: None,
+    }
+}
+
+#[test]
+fn a_runner_name_shared_by_brokers_is_not_answered_from_one_of_them() {
+    use lr_cli::commands::secret_cmd::reported_by_runner;
+    let both = vec![
+        ("office".to_string(), vec![reporting_runner("r1", true)]),
+        ("vps".to_string(), vec![reporting_runner("r1", false)]),
+    ];
+    let (reported, notes) = reported_by_runner(both);
+    assert!(reported.is_empty(), "{reported:?}");
+    assert_eq!(notes.len(), 1);
+    assert!(
+        notes[0].contains("r1") && notes[0].contains("office") && notes[0].contains("vps"),
+        "{}",
+        notes[0]
+    );
+    assert!(notes[0].contains("--broker"), "{}", notes[0]);
+    let one = vec![("vps".to_string(), vec![reporting_runner("r1", false)])];
+    let (reported, notes) = reported_by_runner(one);
+    assert!(notes.is_empty());
+    assert!(!reported["r1"]["TOKEN"].set);
+}
