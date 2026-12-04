@@ -1030,7 +1030,7 @@ async fn a_store_failure_that_leaves_the_state_unchanged_announces_nothing() {
 }
 
 #[tokio::test]
-async fn a_failed_grant_announces_nothing() {
+async fn a_failed_grant_denies_the_waiting_hook_and_announces_the_change() {
     let mut h = Harness::start("");
     let (r, _agent) = busy_runner(&h).await;
     let mut hook = h.local_hub("alex").await;
@@ -1040,9 +1040,14 @@ async fn a_failed_grant_announces_nothing() {
     changed(&mut h);
     FaultyStore::set(&h.faults.fail_reserve);
     end_j1(&r).await;
-    hook.sync().await;
+    let got = hook.sync().await;
     FaultyStore::clear(&h.faults.fail_reserve);
-    assert!(changed(&mut h).is_empty());
+    assert!(
+        got.iter().any(|m| matches!(m, BrokerToHub::SlotDenied(d) if d.name == "ci" && d.message.contains("could not record the grant"))),
+        "{got:?}"
+    );
+    assert!(!changed(&mut h).is_empty());
+    assert_eq!(state_of(&mut hook, "ci").await, UnmanagedState::Idle);
 }
 
 #[tokio::test]
