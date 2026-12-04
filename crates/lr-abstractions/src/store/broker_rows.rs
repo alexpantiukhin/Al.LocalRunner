@@ -444,6 +444,11 @@ pub struct RunnerRow {
     pub enforcement: Option<String>,
     /// The `localrunner` version the runner registered with; `None` when unknown.
     pub version: Option<String>,
+    /// Where the runner runs (`host`, `container` or `unknown`), as it reported; `None` when
+    /// it did not report.
+    pub environment: Option<String>,
+    /// The operating system the runner reported; `None` when it did not report.
+    pub os: Option<String>,
     /// Last heartbeat.
     pub last_seen: Option<Timestamp>,
     /// State.

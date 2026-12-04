@@ -31,6 +31,18 @@
     if (s < 3600) return Math.floor(s / 60) + "m" + (s % 60) + "s";
     return Math.floor(s / 3600) + "h" + Math.floor(s % 3600 / 60) + "m";
   }
+  function shortDur(ms) {
+    if (ms == null) return "";
+    var s = Math.max(0, Math.round(ms / 1000));
+    if (s < 60) return s + "s";
+    if (s < 3600) return Math.floor(s / 60) + "m";
+    if (s < 86400) return Math.floor(s / 3600) + "h" + Math.floor(s % 3600 / 60) + "m";
+    return Math.floor(s / 86400) + "d" + Math.floor(s % 86400 / 3600) + "h";
+  }
+  function shortWait(reason) {
+    var r = reason || "";
+    return r.length > 40 ? r.slice(0, 39).replace(/\s+$/, "") + "…" : r;
+  }
   function when(ms) { return ms != null ? new Date(ms).toLocaleString() : ""; }
   function store(key, value) { try { localStorage.setItem("lr." + key, value); } catch (e) { return; } }
   function load(key) { try { return localStorage.getItem("lr." + key); } catch (e) { return null; } }
@@ -45,7 +57,7 @@
     var t = now();
     var info = j.list === "running" && s.started_at
       ? dur(t - s.started_at) + (budget ? " / " + dur(budget) : "")
-      : (d.wait_reason || "") + (s.started_at ? "" : " (" + dur(t - s.queued_at) + ")");
+      : shortWait(d.wait_reason) + (s.started_at ? "" : " (" + shortDur(t - s.queued_at) + ")");
     return {
       j: j, position: j.position || "", job: s.job, state: shown(s), priority: j.priority != null ? j.priority : (s.priority == null ? null : s.priority), zone: s.zone || "", project: s.project || "",
       source: d.source || "", client_label: s.label || "", labels: (s.labels || []).join(", "), profile: s.profile || "", cwd: d.cwd || "",
@@ -112,7 +124,10 @@
       var tr = el("tr", { "data-job": r.job, tabindex: "-1" }, cols.map(function (c) {
         var v = c === "queued" ? when(r.queued) : c === "finished" ? when(r.finished) : c === "duration" ? dur(r.duration) : r[c] == null ? "" : String(r[c]);
         var td = el("td", { "data-col": c, text: v });
-        if (c === "wait") S.waitCells.push({ td: td, j: r.j });
+        if (c === "wait") {
+          S.waitCells.push({ td: td, j: r.j });
+          if (r.j.detail.wait_reason) td.title = r.j.detail.wait_reason;
+        }
         if (c === "state") td.className = "state-" + r.state;
         if (c === "source" && r.j.detail.github_run_url && /^https:\/\//.test(r.j.detail.github_run_url)) {
           td.replaceChildren(el("a", { href: r.j.detail.github_run_url, rel: "noreferrer noopener", target: "_blank", text: v }));
@@ -376,7 +391,7 @@
     var rows = c.fits.map(function (f) {
       var broker = f.broker || c.broker;
       return el("tr", { "data-runner": f.runner }, [
-        el("td", {}, [link(f.runner, function () { openRunner(broker, f.runner, true); }), " ", el("span", { cls: "chip", text: f.state })]),
+        el("td", {}, [link(runnerOf(broker, f.runner), function () { openRunner(broker, f.runner, true); }), " ", el("span", { cls: "chip", text: f.state })]),
         el("td", { text: zoneOf(broker, f.runner) }),
         el("td", { cls: f.fits ? "state-passed" : "state-failed", text: f.fits ? "fits" : "does not fit" }),
         el("td", {}, (f.reasons || []).map(function (x) { return el("div", { text: x }); }))
@@ -409,6 +424,28 @@
     if (!j) return el("dd", { text: r.value });
     return el("dd", {}, [m[1] + " by ", link(m[2], function () { openJob(j, true); }), m[3]]);
   }
+  var CAPS = [["platforms", "platform"], ["max_job_timeout_s", "timeout_s"], ["mem_mb", "mem_mb"], ["cpu", "cpu"], ["disk", "disk_mb"], ["programs", "programs"], ["tags", "tags"], ["tag held", "exclusive"],
+    ["services", "services"], ["cache", "cache"], ["commands", "commands"], ["zone", "zones"], ["", "variants"], ["secrets", "secrets"], ["", "args"], ["job_env", ""], ["min_mem_mb", ""], ["min_free_disk_mb", ""], ["enforcement", ""]];
+  function capIndex(label, side) {
+    if (!label) return -1;
+    for (var i = 0; i < CAPS.length; i++) { if (CAPS[i][side] === label) return i; }
+    return -1;
+  }
+  function splitRows(rows, side) {
+    var rest = [], caps = [], last = null;
+    rows.forEach(function (r) {
+      var i = r.label === "" && last ? last.i : capIndex(r.label, side);
+      if (i < 0) { rest.push(r); last = null; return; }
+      caps.push({ i: i, n: caps.length, r: r });
+      last = { i: i };
+    });
+    caps.sort(function (a, b) { return a.i - b.i || a.n - b.n; });
+    return { rest: rest, caps: caps.map(function (c) { return c.r; }) };
+  }
+  function sectionHead(dl, text) {
+    dl.appendChild(el("dt", { cls: "section-head", text: text }));
+    dl.appendChild(el("dd", { cls: "section-head", text: "" }));
+  }
   function cardOf(broker, name) {
     return (S.data.runner_cards || []).filter(function (c) { return c.broker === broker && c.runner === name; })[0] || null;
   }
@@ -420,12 +457,15 @@
       dl.appendChild(el("dt", { text: "" }));
       dl.appendChild(el("dd", { text: "This snapshot carries no card for this runner." }));
     } else {
-      var jobs = jobsCell(broker, name), rows = card.rows.filter(function (r) { return r.label !== "jobs"; });
-      rows.forEach(function (r) {
+      var jobs = jobsCell(broker, name), parts = splitRows(card.rows.filter(function (r) { return r.label !== "jobs"; }), 0);
+      var put = function (r) {
         dl.appendChild(el("dt", { text: r.label }));
         dl.appendChild(r.label === "tag held" ? heldCell(r) : el("dd", { cls: r.tone && r.tone !== "plain" ? "tone-" + r.tone : "", text: r.value }));
-      });
+      };
+      sectionHead(dl, "Description");
+      parts.rest.forEach(put);
       if (jobs) { dl.appendChild(el("dt", { text: "job" })); dl.appendChild(jobs); }
+      if (parts.caps.length) { sectionHead(dl, "Provided capabilities"); parts.caps.forEach(put); }
     }
     $("node-card").hidden = false;
   }
@@ -579,13 +619,14 @@
     $("card-title").textContent = s.job + " · " + shown(s) + (j.stale ? " (stale: " + staleNote(j.broker).replace(/^stale: /, "") + ")" : "");
     var f = [["Project", s.project], ["Source", d.source], ["Run", d.github_run_url], ["Client label (--as)", s.label], ["Profile labels", (s.labels || []).join(", ")], ["Priority", j.priority], ["Client", s.client_label], ["Note", d.note],
       ["Directory", d.cwd], ["Profile", s.profile], ["Platform", s.platform], ["Runner", runnerOf(j.broker, s.runner)], ["Zone", s.zone], ["Rule", s.rule],
-      ["Requests", j.requested ? j.requested.mem_mb + " MB, " + j.requested.cpu + " CPU" + (j.requested.tags && j.requested.tags.length ? ", tags " + j.requested.tags.join(", ") : "") : null],
-      ["Timeout", s.timeout_s ? dur(s.timeout_s * 1000) : null],
+      ["Requests", j.requested && !(j.needs || []).length ? j.requested.mem_mb + " MB, " + j.requested.cpu + " CPU" + (j.requested.tags && j.requested.tags.length ? ", tags " + j.requested.tags.join(", ") : "") : null],
+      ["Timeout", s.timeout_s && !(j.needs || []).length ? dur(s.timeout_s * 1000) : null],
       ["Broker", j.broker], [isRejected(s) ? "Rejected because" : "Waiting because", d.wait_reason], ["Queued", when(s.queued_at)], ["Exit code", s.exit_code], ["Reason", s.reason],
       ["Peak memory", s.peak_mem_mb != null ? s.peak_mem_mb + " MB" : null], ["Peak disk", s.peak_disk_mb != null ? s.peak_disk_mb + " MB" : null],
       ["Cancelled by", d.cancelled_by], ["Secrets", (d.secrets || []).join(", ")]];
     var dl = $("card-fields");
     dl.replaceChildren();
+    sectionHead(dl, "Description");
     f.forEach(function (p) {
       if (p[1] == null || p[1] === "") return;
       dl.appendChild(el("dt", { text: p[0] }));
@@ -596,9 +637,9 @@
       }
     });
     if ((j.needs || []).length) {
-      dl.appendChild(el("dt", { cls: "needs-head", text: "Needs from a runner" }));
-      dl.appendChild(el("dd", { cls: "needs-head", text: "" }));
-      j.needs.forEach(function (r) {
+      sectionHead(dl, "Requested");
+      var asked = splitRows(j.needs, 1);
+      asked.caps.concat(asked.rest).forEach(function (r) {
         dl.appendChild(el("dt", { text: r.label }));
         dl.appendChild(el("dd", { cls: r.tone && r.tone !== "plain" ? "tone-" + r.tone : "", text: r.value }));
       });

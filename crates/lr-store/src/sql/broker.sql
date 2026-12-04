@@ -47,7 +47,9 @@ CREATE TABLE runner (
     last_seen     INTEGER,
     state         TEXT NOT NULL,
     enforcement   TEXT,
-    version       TEXT
+    version       TEXT,
+    environment   TEXT,
+    os            TEXT
 );
 
 CREATE TABLE job (

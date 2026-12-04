@@ -43,7 +43,7 @@ impl Engine {
             CliRequest::Orders => Some(self.orders(&e.os_user)),
             CliRequest::Shutdown => None,
             CliRequest::LoggingReload => Some(self.reload_logging()),
-            CliRequest::PolicyReload => Some(self.reload_policy()),
+            CliRequest::PolicyReload => Some(self.reload_policy().await),
             CliRequest::Events if !self.watching.insert(e.conn) => Some(CliReply::Watching),
             CliRequest::Events => {
                 crate::bus::watch(&self.s, e.reply.clone());
@@ -217,7 +217,7 @@ impl Engine {
         );
     }
 
-    fn reload_policy(&mut self) -> CliReply {
+    async fn reload_policy(&mut self) -> CliReply {
         let Some(reload) = &self.s.reload_policy else {
             return error(
                 ProtocolErrorCode::Unavailable,
@@ -227,6 +227,7 @@ impl Engine {
         match reload() {
             Ok(policy) => {
                 self.policy = policy;
+                self.connect_new_brokers().await;
                 self.count_reload("ok");
                 self.s.diag(Level::Info, "hub policy reloaded", &[]);
                 CliReply::Reloaded

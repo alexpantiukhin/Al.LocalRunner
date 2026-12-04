@@ -32,10 +32,10 @@ pub struct Schema {
 pub static BROKER: Schema = Schema {
     name: "broker.db",
     application_id: 0x4c52_4231,
-    version: 8,
+    version: 9,
     create: include_str!("sql/broker.sql"),
     migrations: &[
-        broker_v2, broker_v3, broker_v4, broker_v5, broker_v6, broker_v7, broker_v8,
+        broker_v2, broker_v3, broker_v4, broker_v5, broker_v6, broker_v7, broker_v8, broker_v9,
     ],
 };
 
@@ -120,6 +120,15 @@ fn broker_v8(tx: &Transaction<'_>) -> rusqlite::Result<()> {
             expires_at INTEGER NOT NULL
         );",
     )
+}
+
+fn broker_v9(tx: &Transaction<'_>) -> rusqlite::Result<()> {
+    for column in ["environment", "os"] {
+        if !has_column(tx, "runner", column)? {
+            tx.execute_batch(&format!("ALTER TABLE runner ADD COLUMN {column} TEXT;"))?;
+        }
+    }
+    Ok(())
 }
 
 /// Schema of `hub.db`.

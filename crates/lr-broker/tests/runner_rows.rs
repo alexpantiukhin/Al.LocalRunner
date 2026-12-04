@@ -151,3 +151,36 @@ async fn after_a_restart_runners_are_offline_with_the_pool_as_capacity_and_remot
     assert_eq!(restored.zone, Zone::Remote);
     assert!(!restored.online);
 }
+
+#[tokio::test]
+async fn a_restored_runner_keeps_where_it_runs_and_its_operating_system() {
+    let h = Harness::start("");
+    let r = h
+        .member_runner(
+            "in-box",
+            "10.0.0.7",
+            WireCapabilities {
+                environment: Some(RunnerEnvironment::Container),
+                os: Some("Alpine Linux v3.20".into()),
+                ..linux()
+            },
+        )
+        .await;
+    until_row_state(&h, "in-box", RunnerState::Online).await;
+    r.close().await;
+    let h2 = h.restart().await;
+    let mut root = h2.local_hub("root").await;
+    let ReadReply::Runners { runners, .. } = root.read(ReadRequest::Runners).await else {
+        panic!("runners")
+    };
+    let restored = runners
+        .iter()
+        .find(|x| x.name == "in-box")
+        .expect("restored");
+    assert!(!restored.online);
+    assert_eq!(
+        restored.caps.environment,
+        Some(RunnerEnvironment::Container)
+    );
+    assert_eq!(restored.caps.os.as_deref(), Some("Alpine Linux v3.20"));
+}

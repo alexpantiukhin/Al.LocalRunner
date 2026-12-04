@@ -225,6 +225,10 @@ pub enum SecretAction {
     List {
         /// The runner; every runner of the installation when omitted.
         runner: Option<String>,
+        /// Show what the runners of this broker report; needed when runners of several brokers
+        /// share a name.
+        #[arg(long)]
+        broker: Option<String>,
     },
     /// Remove a secret from a runner and delete the value file `secret set` made for it.
     Remove {
@@ -287,6 +291,16 @@ pub enum BrokerAction {
     },
     /// Install the broker as an OS service under its own unprivileged account (administrator).
     InstallService {
+        /// Print what would be done and change nothing.
+        #[arg(long)]
+        dry_run: bool,
+        /// Install and enable the service but do not start it now; `broker start-service`
+        /// starts it.
+        #[arg(long)]
+        no_start: bool,
+    },
+    /// Start the installed broker service (administrator).
+    StartService {
         /// Print what would be done and change nothing.
         #[arg(long)]
         dry_run: bool,

@@ -330,6 +330,74 @@ async fn a_refusal_for_drain_not_yet_acked_when_the_runner_restarts_is_still_for
 }
 
 #[tokio::test]
+async fn a_refusal_for_drain_the_broker_already_holds_is_forgotten_when_the_resume_after_a_restart_covers_it(
+) {
+    let rig = Rig::new();
+    rig.files.mkdir(Path::new("/w/tree"));
+    rig.script("job-1", JobScript::new(vec![StepScript::new(30 * SEC, 0)]));
+    rig.script(
+        "job-2",
+        JobScript::new(vec![StepScript::new(Duration::ZERO, 0)]),
+    );
+    let spec = worktree_spec("/w/tree", vec![step("b", "make", 120)], 120);
+    let (c, h) = rig.start();
+    let mut b = Broker::accept(&rig).await;
+    b.auto_ack = false;
+    b.assign("job-1", 1, spec.clone()).await;
+    b.next_job_msg().await.unwrap();
+    c.drain(lr_proto::DrainReason::Upgrade).await;
+    b.until(|m| matches!(m, RunnerToBroker::Drain { .. })).await;
+    b.assign("job-2", 1, spec.clone()).await;
+    let first = result_of(&b.until_result().await);
+    assert_eq!(first.reason, Some(ReasonCode::RunnerDraining));
+    h.abort();
+    let (c2, _h2) = rig.start();
+    let b2 = Broker::accept(&rig).await;
+    b2.send(BrokerToRunner::Resume(lr_proto::Resume {
+        points: vec![lr_proto::ResumePoint {
+            job: JobId("job-2".into()),
+            last_seq: 1,
+        }],
+        incomplete: false,
+    }))
+    .await;
+    rig.settle().await;
+    assert_eq!(
+        rig.store.last_seq(&JobId("job-2".into())).await.unwrap(),
+        0,
+        "the broker holds the refusal and took the order back: the runner forgets it"
+    );
+    b2.assign("job-2", 1, spec).await;
+    let r = loop {
+        let r = result_of(&b2.until_result().await);
+        if r.job.0 == "job-2" && r.reason != Some(ReasonCode::RunnerDraining) {
+            break r;
+        }
+    };
+    assert_eq!(
+        r.state,
+        JobState::Passed,
+        "the order the broker sends again runs: {:?}",
+        r.detail
+    );
+    drop(c2);
+}
+
+#[tokio::test]
+async fn a_cancel_of_a_received_order_that_never_ran_is_answered_with_cancelled() {
+    let rig = Rig::new();
+    let job = JobId("job-9".into());
+    assert!(rig.store.accept_seq(&job, 1).await.unwrap());
+    let (_c, _h) = rig.start();
+    let b = Broker::accept(&rig).await;
+    b.cancel("job-9", 2, ReasonCode::CancelledByUser).await;
+    let r = result_of(&b.until_result().await);
+    assert_eq!(r.job.0, "job-9");
+    assert_eq!(r.state, JobState::Cancelled);
+    assert_eq!(r.reason, Some(ReasonCode::CancelledByUser));
+}
+
+#[tokio::test]
 async fn a_runner_drained_for_an_upgrade_that_ended_takes_work_again() {
     let mut rig = Rig::new();
     rig.upgrade_live = Some(upgrade_flag(false));

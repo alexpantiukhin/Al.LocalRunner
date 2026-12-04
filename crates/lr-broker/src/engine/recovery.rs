@@ -1,5 +1,5 @@
 use super::local::LOCAL_RUNNER_PREFIX;
-use super::runners::RunnerSlot;
+use super::runners::{environment_of, RunnerSlot};
 use super::{Cancel, Client, Engine, Job};
 use lr_abstractions::{JobFilter, JobKey, JobRecord, Level, MachineRow, RunnerRow, RunnerState};
 use lr_core::{ClientView, Declared, Endpoint, JobState, QueueEntry};
@@ -50,8 +50,8 @@ impl Engine {
     fn wire_of(&self, row: &RunnerRow) -> WireCapabilities {
         let pool = self.policy.policy().pool();
         WireCapabilities {
-            environment: None,
-            os: None,
+            environment: row.environment.as_deref().map(environment_of),
+            os: row.os.clone(),
             secrets: Default::default(),
             job_env: Default::default(),
             platforms: row.platforms.clone(),

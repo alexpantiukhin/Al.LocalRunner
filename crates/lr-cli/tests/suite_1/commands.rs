@@ -887,7 +887,7 @@ fn cancel_without_as_names_the_label_of_a_known_job() {
     let d = detail_with_label(Some("agent-1"));
     assert_eq!(
         missing_label_text(Some("j1"), LabelLookup::Known(Some(&d))),
-        "cancel: --as <LABEL> is required; the label of j1 is agent-1: run `localrunner cancel j1 --as agent-1` (--force for a job of another label)"
+        "cancel: --as <LABEL> is required; the label of j1 is agent-1: run `localrunner cancel j1 --as agent-1`, or add --force to cancel it without --as"
     );
 }
 

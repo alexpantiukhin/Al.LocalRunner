@@ -358,6 +358,31 @@ pub async fn runner_enforcement_stored(store: &dyn BrokerStore) {
     );
 }
 
+/// Where a runner runs and its operating system are stored with the runner and replaced by the
+/// next registration; a runner that reports neither stores none.
+pub async fn runner_environment_and_os_stored(store: &dyn BrokerStore) {
+    joined(store, "box", MachineKind::Runner).await;
+    let mut row = runner("alpine", "box");
+    store.upsert_runner(row.clone()).await.unwrap();
+    let stored = store.runners().await.unwrap();
+    assert_eq!(
+        (stored[0].environment.clone(), stored[0].os.clone()),
+        (None, None)
+    );
+    row.environment = Some("container".into());
+    row.os = Some("Alpine Linux v3.20".into());
+    store.upsert_runner(row.clone()).await.unwrap();
+    let stored = store.runners().await.unwrap();
+    assert_eq!(stored[0].environment.as_deref(), Some("container"));
+    assert_eq!(stored[0].os.as_deref(), Some("Alpine Linux v3.20"));
+    row.environment = Some("host".into());
+    row.os = None;
+    store.upsert_runner(row).await.unwrap();
+    let stored = store.runners().await.unwrap();
+    assert_eq!(stored[0].environment.as_deref(), Some("host"));
+    assert_eq!(stored[0].os, None);
+}
+
 /// Result seq counts per client and job from 1 and keeps growing after an ack; an ack removes
 /// entries up to its seq (spec 15.3).
 pub async fn result_outbox_seq_per_client_and_job_and_ack_removes(store: &dyn BrokerStore) {

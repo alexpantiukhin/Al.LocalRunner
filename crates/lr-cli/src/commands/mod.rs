@@ -215,7 +215,7 @@ pub enum Command {
         /// All own active jobs.
         #[arg(long)]
         mine: bool,
-        /// Cancel a job of another label.
+        /// Cancel a job of another label; with one named job `--as` may be left out.
         #[arg(long)]
         force: bool,
         /// Reason written to the log.
@@ -505,8 +505,8 @@ async fn secret(
         crate::config_edit::LiveRoles,
     );
     match action {
-        SecretAction::List { runner } => {
-            for line in list_lines(layout, runner.as_deref()).await? {
+        SecretAction::List { runner, broker } => {
+            for line in list_lines(layout, runner.as_deref(), broker.as_deref()).await? {
                 println!("{line}");
             }
             Ok(0)
@@ -872,16 +872,31 @@ pub async fn run(cli: Cli) -> i32 {
                 background,
                 service,
             } => roles_cmd::broker_run(&layout, background, service).await,
-            BrokerAction::InstallService { dry_run } => {
+            BrokerAction::StartService { dry_run } => {
+                let need = rights::Need {
+                    what: "broker start-service",
+                    why: "start the broker OS service",
+                };
+                let mut args = rights::layout_args(&layout);
+                args.extend(["broker".into(), "start-service".into()]);
+                let session = rights::session(dry_run, no_elevate, elevated_child);
+                rights::run_with_rights(&need, &session, &args, || {
+                    service_cmd::start_service(dry_run)
+                })
+            }
+            BrokerAction::InstallService { dry_run, no_start } => {
                 let need = rights::Need {
                     what: "broker install-service",
                     why: "install the broker as an OS service under its own account",
                 };
                 let mut args = rights::layout_args(&layout);
                 args.extend(["broker".into(), "install-service".into()]);
+                if no_start {
+                    args.push("--no-start".into());
+                }
                 let session = rights::session(dry_run, no_elevate, elevated_child);
                 rights::run_with_rights(&need, &session, &args, || {
-                    service_cmd::install_service(&layout, dry_run)
+                    service_cmd::install_service_opts(&layout, dry_run, no_start)
                 })
             }
             BrokerAction::UpdateService { dry_run } => {

@@ -825,6 +825,10 @@ pub fn mine_line(j: &lr_proto::JobSummary) -> String {
     line
 }
 
+/// The label `cancel <job> --force` acts under when no `--as` is given: a forced cancel of one
+/// named job does not depend on the label of the caller.
+const FORCE_ACTOR: &str = "force";
+
 /// `cancel` as the command line runs it (see [`cancel_asked`]).
 pub async fn cancel_cli(
     layout: &Layout,
@@ -835,8 +839,10 @@ pub async fn cancel_cli(
     reason: Option<String>,
     yes: bool,
 ) -> Result<i32, String> {
-    let Some(label) = label else {
-        return Err(missing_label_error(layout, job.as_deref()).await);
+    let label = match label {
+        Some(label) => label,
+        None if force && !mine && job.is_some() => FORCE_ACTOR.to_string(),
+        None => return Err(missing_label_error(layout, job.as_deref()).await),
     };
     let label = label.as_str();
     let mut stdio = Stdio::new();
@@ -882,10 +888,10 @@ pub fn missing_label_text(job: Option<&str>, lookup: LabelLookup<'_>) -> String 
     match lookup {
         LabelLookup::Known(detail) => match detail.and_then(|d| d.summary.label.as_deref()) {
             Some(label) => format!(
-                "{base}; the label of {job} is {label}: run `localrunner cancel {job} --as {label}` (--force for a job of another label)"
+                "{base}; the label of {job} is {label}: run `localrunner cancel {job} --as {label}`, or add --force to cancel it without --as"
             ),
             None => format!(
-                "{base}; the label of {job} is not shown to you (use --force for a job of another label)"
+                "{base}; the label of {job} is not shown to you (use --force to cancel it without --as)"
             ),
         },
         _ => format!("{base}; job {job} is not known to the brokers of this hub, so its label is unknown"),

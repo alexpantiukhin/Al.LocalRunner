@@ -254,6 +254,44 @@ pub fn install_service(i: &ServiceInputs) -> Vec<Action> {
     }
 }
 
+/// `broker install-service --no-start`: the plan of [`install_service`] without the step that
+/// starts the service now. The service stays registered and enabled for the next boot (macOS:
+/// its definition is in place and loads at boot); `broker start-service` starts it.
+pub fn install_service_no_start(i: &ServiceInputs) -> Vec<Action> {
+    let mut plan = install_service(i);
+    plan.pop();
+    if i.os == Os::Linux {
+        plan.push(Action::run(
+            "systemctl",
+            &["enable", &format!("{}.service", service_name(i.os))],
+        ));
+    }
+    plan
+}
+
+/// `broker start-service`: starts the registered broker service.
+pub fn start_service(os: Os) -> Vec<Action> {
+    let name = service_name(os);
+    match os {
+        Os::Windows => {
+            vec![Action::run("sc.exe", &["start", name]).tolerating(Tolerate::Codes(vec![1056]))]
+        }
+        Os::Linux => vec![Action::run(
+            "systemctl",
+            &["start", &format!("{name}.service")],
+        )],
+        Os::MacOs => vec![Action::run(
+            "launchctl",
+            &[
+                "bootstrap",
+                "system",
+                &format!("/Library/LaunchDaemons/{name}.plist"),
+            ],
+        )
+        .tolerating(Tolerate::Codes(vec![5]))],
+    }
+}
+
 /// `broker update-service`: stops the registered service, replaces its own copy of the binary
 /// with `exe` and starts it again (on Linux and macOS the old file is renamed away first, so a
 /// binary that is still mapped never makes the copy fail with "Text file busy"); the registration, the state and the keys stay.

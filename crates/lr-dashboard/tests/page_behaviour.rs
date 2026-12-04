@@ -955,10 +955,16 @@ fn the_runner_card_lists_the_rows_of_the_model_and_has_no_field_list_of_its_own(
     assert_eq!(
         out["cells"],
         serde_json::json!([
+            ["DT", "Description", "section-head"],
+            ["DD", "", "section-head"],
             ["DT", "name", ""],
             ["DD", "docker-1", ""],
             ["DT", "state", ""],
             ["DD", "online, busy; can start a job now: no", "tone-ok"],
+            ["DT", "unmet", ""],
+            ["DD", "adb not found", "tone-bad"],
+            ["DT", "Provided capabilities", "section-head"],
+            ["DD", "", "section-head"],
             ["DT", "programs", ""],
             [
                 "DD",
@@ -966,9 +972,7 @@ fn the_runner_card_lists_the_rows_of_the_model_and_has_no_field_list_of_its_own(
                 ""
             ],
             ["DT", "", ""],
-            ["DD", "programs not found: adb", "tone-warn"],
-            ["DT", "unmet", ""],
-            ["DD", "adb not found", "tone-bad"]
+            ["DD", "programs not found: adb", "tone-warn"]
         ]),
         "{out}"
     );
@@ -1267,14 +1271,11 @@ fn the_card_has_a_needs_block_and_an_older_snapshot_has_none() {
             .map(|c| c[1].as_str().unwrap().to_string())
             .collect()
     };
-    assert!(
-        !texts(&older).contains(&"Needs from a runner".to_string()),
-        "{older}"
-    );
+    assert!(!texts(&older).contains(&"Requested".to_string()), "{older}");
     let found = texts(&newer);
     let at = found
         .iter()
-        .position(|t| t == "Needs from a runner")
+        .position(|t| t == "Requested")
         .unwrap_or_else(|| panic!("{newer}"));
     assert_eq!(
         found[at + 2..at + 6],
@@ -1692,7 +1693,15 @@ fn the_runner_card_links_its_jobs_and_the_holder_of_a_tag() {
     );
     assert_eq!(
         out["labels"],
-        serde_json::json!(["name", "machine", "zone", "tag held", "job"]),
+        serde_json::json!([
+            "Description",
+            "name",
+            "machine",
+            "job",
+            "Provided capabilities",
+            "tag held",
+            "zone"
+        ]),
         "{out}"
     );
     assert_eq!(
@@ -1812,4 +1821,132 @@ fn the_graph_shows_the_version_of_a_broker_and_of_its_runners() {
         out["card"].as_str().unwrap().contains("Version0.18.0"),
         "{out}"
     );
+}
+
+#[test]
+fn the_list_of_suitable_runners_names_a_runner_as_the_grid_does() {
+    let out = nav(
+        r#"
+  routes["/api/explain/"] = { body: { fits: [
+    { broker: "vps", runner: "local:light", fits: true, state: "online" }
+  ] } };
+  $("queue-body").children[0].fire("click"); await tick();
+  $("card-tab-runners").fire("click"); await tick();
+  out.rows = verdicts();
+"#,
+        "the_list_names_a_runner_as_the_grid",
+    );
+    assert_eq!(out["rows"][0][0], "vps:light", "{out}");
+}
+
+#[test]
+fn a_runner_card_and_a_job_card_list_capabilities_and_requests_in_one_order() {
+    let mut v: Value = serde_json::from_str(&cards_snapshot()).unwrap();
+    v["jobs"][0]["needs"] = serde_json::json!([
+        {"label": "programs", "value": "cargo", "tone": "plain"},
+        {"label": "cpu", "value": "2", "tone": "plain"},
+        {"label": "mem_mb", "value": "8192", "tone": "plain"},
+        {"label": "timeout_s", "value": "600", "tone": "plain"},
+        {"label": "platform", "value": "linux", "tone": "plain"}
+    ]);
+    v["runner_cards"] = serde_json::json!([
+        {"broker": "home", "runner": "box-1", "rows": [
+            {"label": "programs", "value": "cargo", "tone": "plain"},
+            {"label": "cpu", "value": "4", "tone": "plain"},
+            {"label": "name", "value": "box-1", "tone": "plain"},
+            {"label": "mem_mb", "value": "16384", "tone": "plain"},
+            {"label": "max_job_timeout_s", "value": "3600", "tone": "plain"},
+            {"label": "platforms", "value": "linux", "tone": "plain"}
+        ]}
+    ]);
+    let out = run_snapshot(
+        "{ live: true, logs: {} }",
+        &v.to_string(),
+        &format!(
+            r##"{NAV}
+  sources[0].onopen(); await tick();
+  var labels = function (id) {{
+    return $(id).children.filter(function (c) {{ return c.tagName === "DT"; }}).map(function (c) {{ return c.textContent; }});
+  }};
+  $("queue-body").children[0].fire("click"); await tick();
+  out.job = labels("card-fields");
+  toNodes();
+  graphRow("box-1").fire("click"); await tick();
+  out.runner = labels("node-card-fields");
+"##
+        ),
+        "cards_in_one_order",
+    );
+    let tail = |key: &str, head: &str| -> Vec<String> {
+        let all: Vec<String> = out[key]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|l| l.as_str().unwrap().to_string())
+            .collect();
+        let at = all
+            .iter()
+            .position(|l| l == head)
+            .unwrap_or_else(|| panic!("{out}"));
+        all[at + 1..].to_vec()
+    };
+    assert_eq!(
+        tail("job", "Requested"),
+        ["platform", "timeout_s", "mem_mb", "cpu", "programs"],
+        "{out}"
+    );
+    assert_eq!(
+        tail("runner", "Provided capabilities"),
+        [
+            "platforms",
+            "max_job_timeout_s",
+            "mem_mb",
+            "cpu",
+            "programs"
+        ],
+        "{out}"
+    );
+    assert_eq!(out["job"][0], "Description", "{out}");
+    assert_eq!(out["runner"][0], "Description", "{out}");
+}
+
+#[test]
+fn a_long_wait_stays_short_in_the_grid_and_whole_in_the_card() {
+    let mut v: Value = serde_json::from_str(&cards_snapshot()).unwrap();
+    let reason = "no runner of any broker fits: the runner box-1 is busy with a job, the runner mac-1 is offline since yesterday";
+    v["jobs"][1]["detail"]["wait_reason"] = reason.into();
+    v["jobs"][1]["detail"]["summary"]["queued_at"] = 1_700_000_000_000u64.into();
+    let id = v["jobs"][1]["detail"]["summary"]["job"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let out = run_snapshot(
+        "{ live: true, logs: {} }",
+        &v.to_string(),
+        &format!(
+            r##"{NAV}
+  sources[0].onopen(); await tick();
+  var tr = $("queue-body").children.filter(function (r) {{ return r.getAttribute("data-job") === "{id}"; }})[0];
+  var td = tr.children.filter(function (c) {{ return c.getAttribute("data-col") === "wait"; }})[0];
+  out.cell = td.textContent;
+  out.title = td.title;
+  tr.fire("click"); await tick();
+  out.card = $("card-fields").text();
+"##
+        ),
+        "a_long_wait",
+    );
+    let cell = out["cell"].as_str().unwrap();
+    assert!(cell.len() < 60, "{cell}");
+    assert!(cell.contains('…'), "{cell}");
+    let age = cell.rsplit('(').next().unwrap();
+    assert!(
+        age.trim_end_matches(')')
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric())
+            && age.contains('d'),
+        "a wait of years shows days and hours only: {cell}"
+    );
+    assert_eq!(out["title"], reason, "{out}");
+    assert!(out["card"].as_str().unwrap().contains(reason), "{out}");
 }

@@ -28,6 +28,8 @@ pub struct FakeRoles {
     pub hub_stops: AtomicUsize,
     pub broker_stops: AtomicUsize,
     pub jobs: Mutex<Option<Vec<String>>>,
+    pub listed: Mutex<Option<Vec<lr_cli::commands::upgrade_jobs::RunningJob>>>,
+    pub outcomes: Mutex<Vec<(String, String)>>,
     pub said: Mutex<Vec<String>>,
     pub said_err: Mutex<Vec<String>>,
     pub broker_unreachable: bool,
@@ -55,6 +57,8 @@ impl FakeRoles {
             hub_stops: AtomicUsize::new(0),
             broker_stops: AtomicUsize::new(0),
             jobs: Mutex::new(None),
+            listed: Mutex::new(None),
+            outcomes: Mutex::new(Vec::new()),
             said: Mutex::new(Vec::new()),
             said_err: Mutex::new(Vec::new()),
             broker_unreachable: false,
@@ -135,6 +139,19 @@ impl Roles for FakeRoles {
 
     async fn running_jobs(&self) -> Option<Vec<String>> {
         self.jobs.lock().unwrap().clone()
+    }
+
+    async fn running_job_list(&self) -> Option<Vec<lr_cli::commands::upgrade_jobs::RunningJob>> {
+        self.listed.lock().unwrap().clone()
+    }
+
+    async fn job_outcome(&self, job: &str) -> Option<String> {
+        self.outcomes
+            .lock()
+            .unwrap()
+            .iter()
+            .find(|(j, _)| j == job)
+            .map(|(_, o)| o.clone())
     }
 
     fn say(&self, line: &str) {
