@@ -814,10 +814,10 @@ async fn a_failed_add_prints_a_retry_command_with_the_quoted_path_and_the_flags_
     );
     assert!(out.stderr[0].contains(&retry), "{retry}: {out:?}");
     let plain = TempDir::new("add-retry-plain");
-    let layout = layout(&plain);
+    let plain_layout = layout(&plain);
     let runner = spaced_runner_dir(&plain);
     std::fs::create_dir(runner.join(".env")).unwrap();
-    let (out, _) = added(&layout, &runner, UnmanagedKindArg::Actions).await;
+    let (out, _) = added(&plain_layout, &runner, UnmanagedKindArg::Actions).await;
     let retry = format!(
         "run again: localrunner unmanaged add ci --dir '{}' (",
         runner.display()
