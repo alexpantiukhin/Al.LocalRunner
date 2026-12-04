@@ -12,6 +12,9 @@ use std::collections::BTreeMap;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 
+/// The secrets the runners report: by runner name, then by secret name.
+pub type ReportedSecrets = BTreeMap<String, BTreeMap<String, WireSecret>>;
+
 /// Where `secret set` takes the value from.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ValueSource {
@@ -205,7 +208,7 @@ pub async fn list_lines(
 async fn reported_states(
     layout: &Layout,
     broker: Option<&str>,
-) -> (BTreeMap<String, BTreeMap<String, WireSecret>>, Vec<String>) {
+) -> (ReportedSecrets, Vec<String>) {
     let Ok(client) = super::jobs::hub(layout).await else {
         return (BTreeMap::new(), Vec::new());
     };
@@ -222,8 +225,9 @@ async fn reported_states(
 /// be shown as the answer of the other.
 pub fn reported_by_runner(
     per: Vec<(String, Vec<lr_proto::RunnerInfo>)>,
-) -> (BTreeMap<String, BTreeMap<String, WireSecret>>, Vec<String>) {
-    let mut seen: BTreeMap<String, Vec<(String, BTreeMap<String, WireSecret>)>> = BTreeMap::new();
+) -> (ReportedSecrets, Vec<String>) {
+    type Answers = Vec<(String, BTreeMap<String, WireSecret>)>;
+    let mut seen: BTreeMap<String, Answers> = BTreeMap::new();
     for (broker, runners) in per {
         for r in runners
             .into_iter()
