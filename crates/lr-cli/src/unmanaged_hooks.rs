@@ -78,14 +78,7 @@ impl HookFlags {
     }
 }
 
-fn script(
-    os: Os,
-    exe: &Path,
-    flags: &HookFlags,
-    verb: &str,
-    name: &str,
-    log: &Path,
-) -> String {
+fn script(os: Os, exe: &Path, flags: &HookFlags, verb: &str, name: &str, log: &Path) -> String {
     let (exe, log, name) = (exe.display().to_string(), log.display().to_string(), name);
     if os == Os::Windows {
         format!(

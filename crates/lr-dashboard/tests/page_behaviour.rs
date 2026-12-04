@@ -878,10 +878,16 @@ fn the_card_of_an_unmanaged_runner_has_no_empty_description_or_capability_rows()
         "the_card_of_an_unmanaged",
     );
     let card = out["unmanaged"].as_str().unwrap();
-    assert!(card.contains("holds the pool") && card.contains("/opt/runner"), "{card}");
+    assert!(
+        card.contains("holds the pool") && card.contains("/opt/runner"),
+        "{card}"
+    );
     assert!(!card.contains("Description"), "{card}");
     assert!(!card.contains("Provided capabilities"), "{card}");
-    assert!(out["plain"].as_str().unwrap().contains("Description"), "{out}");
+    assert!(
+        out["plain"].as_str().unwrap().contains("Description"),
+        "{out}"
+    );
 }
 
 #[test]

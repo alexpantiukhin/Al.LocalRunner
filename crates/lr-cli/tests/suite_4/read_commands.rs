@@ -92,9 +92,19 @@ fn cells(line: &str) -> Vec<String> {
 fn parse_time_reads_back_what_format_time_writes() {
     for ms in [0, 1_700_000_000_000, 1_796_000_123_000] {
         let text = format!("{} slot acquire ci: x", format_time(Timestamp(ms)));
-        assert_eq!(parse_time(&text), Some(Timestamp(ms / 1000 * 1000)), "{text}");
+        assert_eq!(
+            parse_time(&text),
+            Some(Timestamp(ms / 1000 * 1000)),
+            "{text}"
+        );
     }
-    for bad in ["", "slot acquire", "2026-13-01 00:00:00Z x", "2026-11-01 24:00:00Z", "2026-11-01 00:00:00 x"] {
+    for bad in [
+        "",
+        "slot acquire",
+        "2026-13-01 00:00:00Z x",
+        "2026-11-01 24:00:00Z",
+        "2026-11-01 00:00:00 x",
+    ] {
         assert_eq!(parse_time(bad), None, "{bad}");
     }
 }
@@ -1912,7 +1922,10 @@ fn runners_json_has_the_unmanaged_object() {
         "unknown"
     );
     let text = pool_runner_lines(&unseen).join("\n");
-    assert!(has_cells(&text, &["gh-new", "unknown", "unmanaged"]), "{text}");
+    assert!(
+        has_cells(&text, &["gh-new", "unknown", "unmanaged"]),
+        "{text}"
+    );
 }
 
 #[test]

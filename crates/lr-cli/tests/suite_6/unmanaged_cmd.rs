@@ -582,7 +582,9 @@ fn write_hooks_with_flags_puts_them_before_slot_quoted_for_each_shell() {
     let ps = write_hooks_with(Os::Windows, &runner, Path::new("C:\\lr.exe"), "ci", &flags).unwrap();
     let text = std::fs::read_to_string(&ps.completed).unwrap();
     assert!(
-        text.contains("& 'C:\\lr.exe' --state-dir 'C:\\Users\\o''brien\\my state' slot release 'ci' --log "),
+        text.contains(
+            "& 'C:\\lr.exe' --state-dir 'C:\\Users\\o''brien\\my state' slot release 'ci' --log "
+        ),
         "{text}"
     );
     assert!(!text.contains("--config-dir"), "{text}");
@@ -591,12 +593,21 @@ fn write_hooks_with_flags_puts_them_before_slot_quoted_for_each_shell() {
 #[test]
 fn write_hooks_without_flags_writes_no_flag() {
     let dir = TempDir::new("hooks-noflags");
-    let files = write_hooks_with(Os::Linux, dir.path(), &exe(), "ci", &HookFlags::default()).unwrap();
+    let files =
+        write_hooks_with(Os::Linux, dir.path(), &exe(), "ci", &HookFlags::default()).unwrap();
     let text = std::fs::read_to_string(&files.started).unwrap();
-    assert!(!text.contains("--state-dir") && !text.contains("--config-dir"), "{text}");
+    assert!(
+        !text.contains("--state-dir") && !text.contains("--config-dir"),
+        "{text}"
+    );
     assert_eq!(
         text,
-        std::fs::read_to_string(&write_hooks(Os::Linux, dir.path(), &exe(), "ci").unwrap().started).unwrap()
+        std::fs::read_to_string(
+            &write_hooks(Os::Linux, dir.path(), &exe(), "ci")
+                .unwrap()
+                .started
+        )
+        .unwrap()
     );
 }
 
@@ -612,15 +623,36 @@ async fn add_with_flags_writes_absolute_flags_into_the_scripts_and_a_rerun_repla
     };
     let listener = broker(&layout).await;
     let (out, _) = tokio::join!(
-        add_with_flags(&layout, &exe(), Os::current(), "ci", UnmanagedKindArg::Actions, Some(&runner), TTL, &flags),
+        add_with_flags(
+            &layout,
+            &exe(),
+            Os::current(),
+            "ci",
+            UnmanagedKindArg::Actions,
+            Some(&runner),
+            TTL,
+            &flags
+        ),
         serve(&listener, done("ci", None))
     );
     assert_eq!(out.code, 0, "{out:?}");
     let files = HookFiles::of(Os::current(), &runner);
     let text = std::fs::read_to_string(&files.started).unwrap();
-    assert!(text.contains(&format!("--state-dir '{}' slot acquire", state.display())), "{text}");
+    assert!(
+        text.contains(&format!("--state-dir '{}' slot acquire", state.display())),
+        "{text}"
+    );
     let (again, _) = tokio::join!(
-        add_with_flags(&layout, &exe(), Os::current(), "ci", UnmanagedKindArg::Actions, Some(&runner), TTL, &HookFlags::default()),
+        add_with_flags(
+            &layout,
+            &exe(),
+            Os::current(),
+            "ci",
+            UnmanagedKindArg::Actions,
+            Some(&runner),
+            TTL,
+            &HookFlags::default()
+        ),
         serve(&listener, done("ci", None))
     );
     assert_eq!(again.code, 0, "{again:?}");

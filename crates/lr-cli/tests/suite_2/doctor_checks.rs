@@ -892,14 +892,23 @@ mod unmanaged_doctor {
     fn doctor_says_a_broker_is_unreachable_for_its_unmanaged_runners() {
         use lr_cli::doctor::unmanaged_unreachable_checks;
         let problems = vec![
-            "broker local unreachable since 2026-12-04 10:00:00Z (the hub retries on its own)".to_string(),
+            "broker local unreachable since 2026-12-04 10:00:00Z (the hub retries on its own)"
+                .to_string(),
             "broker x is not known to this hub".to_string(),
         ];
         let found = unmanaged_unreachable_checks(&problems);
         assert_eq!(found.len(), 1, "{found:?}");
         assert_eq!(found[0].status, Status::Warn);
-        assert!(found[0].detail.contains("broker local unreachable since"), "{:?}", found[0]);
-        assert!(found[0].detail.contains("unmanaged runners"), "{:?}", found[0]);
+        assert!(
+            found[0].detail.contains("broker local unreachable since"),
+            "{:?}",
+            found[0]
+        );
+        assert!(
+            found[0].detail.contains("unmanaged runners"),
+            "{:?}",
+            found[0]
+        );
         assert!(unmanaged_unreachable_checks(&[]).is_empty());
     }
 
