@@ -840,6 +840,51 @@ fn the_nodes_tab_lists_an_unmanaged_runner_with_a_state_and_the_pool_share() {
 }
 
 #[test]
+fn the_card_of_an_unmanaged_runner_has_no_empty_description_or_capability_rows() {
+    let mut v: Value = serde_json::from_str(&nodes_snapshot()).unwrap();
+    v["runners"][0]["runners"]
+        .as_array_mut()
+        .unwrap()
+        .push(unmanaged_runner("gh-held", "held", true));
+    v["runner_cards"] = serde_json::json!([
+        {"broker": "home", "runner": "gh-held", "rows": [
+            {"label": "name", "value": "gh-held", "tone": "plain"},
+            {"label": "state", "value": "holds the pool", "tone": "plain"},
+            {"label": "kind", "value": "unmanaged (actions)", "tone": "plain"},
+            {"label": "dir", "value": "/opt/runner", "tone": "plain"},
+            {"label": "slot", "value": "held", "tone": "plain"}
+        ]},
+        {"broker": "home", "runner": "box-1", "rows": [
+            {"label": "name", "value": "box-1", "tone": "plain"},
+            {"label": "kind", "value": "local", "tone": "plain"}
+        ]}
+    ]);
+    let scenario = format!(
+        r##"{WALK}
+  location.hash = "#tab=nodes";
+  handlers.hashchange();
+  var open = function (name) {{
+    find($("tab-nodes"), function (n) {{ return n.attrs && n.attrs["data-runner"] === name; }})[0].fire("click");
+    return $("node-card-fields").text();
+  }};
+  out.unmanaged = open("gh-held");
+  out.plain = open("box-1");
+"##
+    );
+    let out = run_snapshot(
+        "{ live: true, logs: {} }",
+        &v.to_string(),
+        &scenario,
+        "the_card_of_an_unmanaged",
+    );
+    let card = out["unmanaged"].as_str().unwrap();
+    assert!(card.contains("holds the pool") && card.contains("/opt/runner"), "{card}");
+    assert!(!card.contains("Description"), "{card}");
+    assert!(!card.contains("Provided capabilities"), "{card}");
+    assert!(out["plain"].as_str().unwrap().contains("Description"), "{out}");
+}
+
+#[test]
 fn a_click_on_a_machine_opens_its_card_and_escape_closes_it() {
     let scenario = r##"
   location.hash = "#tab=nodes";

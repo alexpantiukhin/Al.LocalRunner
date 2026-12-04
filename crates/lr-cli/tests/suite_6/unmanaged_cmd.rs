@@ -2,12 +2,12 @@ use crate::common::loopback::layout;
 use crate::common::TempDir;
 use lr_abstractions::{Frame, Listener, Transport};
 use lr_cli::commands::args::UnmanagedKindArg;
-use lr_cli::commands::unmanaged_cmd::{add_with, remove_with, Reported};
+use lr_cli::commands::unmanaged_cmd::{add_with, add_with_flags, remove_with, Reported};
 use lr_cli::os_service::Os;
 use lr_cli::paths::Layout;
 use lr_cli::unmanaged_hooks::{
-    remove_env, remove_hooks, write_env, write_hooks, EnvChange, HookFiles, JOB_COMPLETED_VAR,
-    JOB_STARTED_VAR,
+    remove_env, remove_hooks, write_env, write_hooks, write_hooks_with, EnvChange, HookFiles,
+    HookFlags, JOB_COMPLETED_VAR, JOB_STARTED_VAR,
 };
 use lr_net::{IpcAccess, IpcListener};
 use lr_proto::{
@@ -557,4 +557,73 @@ async fn add_says_so_when_the_files_cannot_be_written_after_the_registration() {
         out.stderr[0].contains("ci is registered, but its hook files could not be written"),
         "{out:?}"
     );
+}
+
+#[test]
+fn write_hooks_with_flags_puts_them_before_slot_quoted_for_each_shell() {
+    let dir = TempDir::new("hooks-flags");
+    let runner = spaced_runner_dir(&dir);
+    let flags = HookFlags {
+        state_dir: Some(PathBuf::from("/var/lib/my state/o'brien")),
+        config_dir: Some(PathBuf::from("/etc/my config")),
+    };
+    let unix = write_hooks_with(Os::Linux, &runner, Path::new("/opt/lr"), "ci", &flags).unwrap();
+    for (path, verb) in [(&unix.started, "acquire"), (&unix.completed, "release")] {
+        let text = std::fs::read_to_string(path).unwrap();
+        let want = format!(
+            "'/opt/lr' --state-dir '/var/lib/my state/o'\\''brien' --config-dir '/etc/my config' slot {verb} 'ci' --log "
+        );
+        assert!(text.contains(&want), "{text}");
+    }
+    let flags = HookFlags {
+        state_dir: Some(PathBuf::from("C:\\Users\\o'brien\\my state")),
+        config_dir: None,
+    };
+    let ps = write_hooks_with(Os::Windows, &runner, Path::new("C:\\lr.exe"), "ci", &flags).unwrap();
+    let text = std::fs::read_to_string(&ps.completed).unwrap();
+    assert!(
+        text.contains("& 'C:\\lr.exe' --state-dir 'C:\\Users\\o''brien\\my state' slot release 'ci' --log "),
+        "{text}"
+    );
+    assert!(!text.contains("--config-dir"), "{text}");
+}
+
+#[test]
+fn write_hooks_without_flags_writes_no_flag() {
+    let dir = TempDir::new("hooks-noflags");
+    let files = write_hooks_with(Os::Linux, dir.path(), &exe(), "ci", &HookFlags::default()).unwrap();
+    let text = std::fs::read_to_string(&files.started).unwrap();
+    assert!(!text.contains("--state-dir") && !text.contains("--config-dir"), "{text}");
+    assert_eq!(
+        text,
+        std::fs::read_to_string(&write_hooks(Os::Linux, dir.path(), &exe(), "ci").unwrap().started).unwrap()
+    );
+}
+
+#[tokio::test]
+async fn add_with_flags_writes_absolute_flags_into_the_scripts_and_a_rerun_replaces_them() {
+    let dir = TempDir::new("add-flags");
+    let layout = layout(&dir);
+    let runner = spaced_runner_dir(&dir);
+    let state = dir.path().join("my state");
+    let flags = HookFlags {
+        state_dir: Some(state.clone()),
+        config_dir: None,
+    };
+    let listener = broker(&layout).await;
+    let (out, _) = tokio::join!(
+        add_with_flags(&layout, &exe(), Os::current(), "ci", UnmanagedKindArg::Actions, Some(&runner), TTL, &flags),
+        serve(&listener, done("ci", None))
+    );
+    assert_eq!(out.code, 0, "{out:?}");
+    let files = HookFiles::of(Os::current(), &runner);
+    let text = std::fs::read_to_string(&files.started).unwrap();
+    assert!(text.contains(&format!("--state-dir '{}' slot acquire", state.display())), "{text}");
+    let (again, _) = tokio::join!(
+        add_with_flags(&layout, &exe(), Os::current(), "ci", UnmanagedKindArg::Actions, Some(&runner), TTL, &HookFlags::default()),
+        serve(&listener, done("ci", None))
+    );
+    assert_eq!(again.code, 0, "{again:?}");
+    let text = std::fs::read_to_string(&files.started).unwrap();
+    assert!(!text.contains("--state-dir"), "{text}");
 }

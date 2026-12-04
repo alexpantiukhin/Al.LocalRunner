@@ -727,7 +727,7 @@ mod unmanaged_doctor {
     struct Facts {
         files: BTreeSet<PathBuf>,
         env: bool,
-        log: Option<(String, Timestamp)>,
+        log: Vec<String>,
     }
 
     impl Facts {
@@ -741,7 +741,7 @@ mod unmanaged_doctor {
                 .map(PathBuf::from)
                 .collect(),
                 env: true,
-                log: None,
+                log: Vec::new(),
             }
         }
     }
@@ -759,7 +759,7 @@ mod unmanaged_doctor {
         fn env_sets_both_hooks(&self, _: &Path) -> bool {
             self.env
         }
-        fn last_log_line(&self, _: &Path) -> Option<(String, Timestamp)> {
+        fn log_lines(&self, _: &Path) -> Vec<String> {
             self.log.clone()
         }
     }
@@ -855,25 +855,52 @@ mod unmanaged_doctor {
         );
     }
 
+    fn line(ago_ms: u64, what: &str) -> String {
+        format!(
+            "{} slot acquire gh: {what}",
+            lr_cli::commands::timefmt::format_time(Timestamp(NOW - ago_ms))
+        )
+    }
+
     #[test]
-    fn doctor_warns_about_a_refusal_in_the_log_of_the_last_day_only() {
+    fn doctor_quotes_the_oldest_line_of_the_last_day_as_the_cause() {
         let mut facts = Facts::complete();
-        facts.log = Some((
-            "x slot acquire gh: broker unreachable".into(),
-            Timestamp(NOW - 3_600_000),
-        ));
+        facts.log = vec![
+            line(30 * 3_600_000, "too old to count"),
+            line(3_600_000, "the broker cannot be reached"),
+            line(1_800_000, "the release was not sent"),
+        ];
         let found = unmanaged_checks(&[runner(Some(NOW))], &facts);
         assert_eq!(found.len(), 1, "{found:?}");
         assert_eq!(found[0].status, Status::Warn);
-        assert!(
-            found[0].detail.contains("broker unreachable"),
-            "{:?}",
-            found[0]
-        );
-        facts.log = Some(("old".into(), Timestamp(NOW - 25 * 3_600_000)));
+        let d = &found[0].detail;
+        assert!(d.contains("the broker cannot be reached"), "{d}");
+        assert!(!d.contains("the release was not sent"), "{d}");
+        assert!(!d.contains("too old"), "{d}");
+    }
+
+    #[test]
+    fn doctor_ignores_a_log_that_holds_only_old_lines() {
+        let mut facts = Facts::complete();
+        facts.log = vec![line(25 * 3_600_000, "old"), "no time here".into()];
         let found = unmanaged_checks(&[runner(Some(NOW))], &facts);
         assert_eq!(found.len(), 1, "{found:?}");
         assert_eq!(found[0].status, Status::Ok);
+    }
+
+    #[test]
+    fn doctor_says_a_broker_is_unreachable_for_its_unmanaged_runners() {
+        use lr_cli::doctor::unmanaged_unreachable_checks;
+        let problems = vec![
+            "broker local unreachable since 2026-12-04 10:00:00Z (the hub retries on its own)".to_string(),
+            "broker x is not known to this hub".to_string(),
+        ];
+        let found = unmanaged_unreachable_checks(&problems);
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert_eq!(found[0].status, Status::Warn);
+        assert!(found[0].detail.contains("broker local unreachable since"), "{:?}", found[0]);
+        assert!(found[0].detail.contains("unmanaged runners"), "{:?}", found[0]);
+        assert!(unmanaged_unreachable_checks(&[]).is_empty());
     }
 
     #[test]

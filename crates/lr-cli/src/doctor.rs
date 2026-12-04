@@ -784,9 +784,8 @@ pub trait HookFacts {
     fn exists(&self, path: &Path) -> bool;
     /// Whether `<dir>/.env` sets both hook variables.
     fn env_sets_both_hooks(&self, dir: &Path) -> bool;
-    /// The last line of the file `path` and the time it was last written; `None` when the file
-    /// is missing or empty.
-    fn last_log_line(&self, path: &Path) -> Option<(String, Timestamp)>;
+    /// The last non-empty lines of the file `path`, oldest first; empty when the file is missing.
+    fn log_lines(&self, path: &Path) -> Vec<String>;
 }
 
 /// The facts of this machine.
@@ -805,25 +804,25 @@ impl HookFacts for HostHookFacts {
     fn env_sets_both_hooks(&self, dir: &Path) -> bool {
         crate::unmanaged_hooks::env_sets_both_hooks(dir)
     }
-    fn last_log_line(&self, path: &Path) -> Option<(String, Timestamp)> {
-        let text = std::fs::read_to_string(path).ok()?;
-        let line = text
-            .lines()
-            .rev()
-            .find(|l| !l.trim().is_empty())?
-            .to_string();
-        let at = std::fs::metadata(path).ok()?.modified().ok()?;
-        let ms = at.duration_since(std::time::UNIX_EPOCH).ok()?.as_millis();
-        Some((line, Timestamp(u64::try_from(ms).ok()?)))
+    fn log_lines(&self, path: &Path) -> Vec<String> {
+        let Ok(text) = std::fs::read_to_string(path) else {
+            return Vec::new();
+        };
+        let lines: Vec<&str> = text.lines().filter(|l| !l.trim().is_empty()).collect();
+        let from = lines.len().saturating_sub(HOOK_LOG_LINES);
+        lines[from..].iter().map(|l| l.to_string()).collect()
     }
 }
+
+const HOOK_LOG_LINES: usize = 200;
 
 const HOOK_LOG_WINDOW_MS: u64 = 24 * 3600 * 1000;
 
 /// One check per unmanaged runner in `infos`: whether a hook has reached the broker, whether the
 /// hook files and the `.env` lines are in place (for the runners of this machine), and whether
-/// the hook log was written in the last 24 hours (the hooks write it only when they refuse or
-/// fail, never on a granted or released slot); `ok` when all is in place.
+/// the hook log has lines of the last 24 hours (the hooks write it only when they refuse or
+/// fail, never on a granted or released slot; the oldest such line, the cause, is quoted);
+/// `ok` when all is in place.
 pub fn unmanaged_checks(infos: &[lr_proto::RunnerInfo], facts: &dyn HookFacts) -> Vec<Check> {
     let mut out = Vec::new();
     for r in infos {
@@ -862,14 +861,17 @@ pub fn unmanaged_checks(infos: &[lr_proto::RunnerInfo], facts: &dyn HookFacts) -
             if !missing.is_empty() {
                 found.push(format!("{}: missing {}; {fix}", r.name, missing.join(", ")));
             }
-            if let Some((line, at)) = facts.last_log_line(&files.log) {
-                if facts.now().millis_since(at) < HOOK_LOG_WINDOW_MS {
-                    found.push(format!(
-                        "{}: the hook log {} says: {line}",
-                        r.name,
-                        files.log.display()
-                    ));
-                }
+            let now = facts.now();
+            let cause = facts.log_lines(&files.log).into_iter().find(|line| {
+                crate::commands::timefmt::parse_time(line)
+                    .is_some_and(|at| now.millis_since(at) < HOOK_LOG_WINDOW_MS)
+            });
+            if let Some(line) = cause {
+                found.push(format!(
+                    "{}: the hook log {} says: {line}",
+                    r.name,
+                    files.log.display()
+                ));
             }
         }
         if found.is_empty() {
@@ -892,11 +894,31 @@ pub fn unmanaged_checks(infos: &[lr_proto::RunnerInfo], facts: &dyn HookFacts) -
     out
 }
 
+/// One warning per broker problem of the runners listing (a broker that cannot be reached): the
+/// unmanaged runners of that broker, if it has any, cannot be checked, and their hooks start jobs
+/// without a slot until it answers.
+pub fn unmanaged_unreachable_checks(problems: &[String]) -> Vec<Check> {
+    problems
+        .iter()
+        .filter(|p| p.contains("unreachable"))
+        .map(|p| {
+            check(
+                "unmanaged runners",
+                Status::Warn,
+                format!(
+                    "{p}; its unmanaged runners, if any, cannot be checked, and their hooks start jobs without a slot until it answers"
+                ),
+            )
+        })
+        .collect()
+}
+
 async fn runner_versions(layout: &Layout, out: &mut Vec<Check>) {
     let Ok(client) = crate::commands::jobs::hub(layout).await else {
         return;
     };
-    if let Ok((per, _)) = crate::commands::read_cmd::fetch_runners(&client, None).await {
+    if let Ok((per, problems)) = crate::commands::read_cmd::fetch_runners(&client, None).await {
+        out.extend(unmanaged_unreachable_checks(&problems));
         out.extend(runner_version_checks(&per, env!("CARGO_PKG_VERSION")));
         out.extend(runner_program_checks(&per, &layout.runner_names()));
         out.extend(runner_disk_checks(&per));

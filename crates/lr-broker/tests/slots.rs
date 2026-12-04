@@ -137,7 +137,7 @@ fn explain_of(job: &str) -> ReadRequest {
 }
 
 #[tokio::test]
-async fn add_registers_and_the_runner_is_listed_as_unmanaged_idle() {
+async fn add_registers_and_the_runner_is_listed_as_unmanaged_unknown_until_a_hook_is_seen() {
     let h = Harness::start("");
     let mut alex = h.local_hub("alex").await;
     added(&mut alex, "ci", 21600).await;
@@ -150,7 +150,7 @@ async fn add_registers_and_the_runner_is_listed_as_unmanaged_idle() {
     assert_eq!(u.kind, UnmanagedKind::Actions);
     assert_eq!(u.dir.as_deref(), Some("/opt/actions-runner"));
     assert_eq!(u.ttl_s, 21600);
-    assert_eq!(u.state, UnmanagedState::Idle);
+    assert_eq!(u.state, UnmanagedState::Unknown);
     assert_eq!(u.held_since, None);
     assert_eq!(u.hooks_seen_at, None);
     assert!(pools[0].runners.contains(&"ci".to_string()));

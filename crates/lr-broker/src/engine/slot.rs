@@ -538,6 +538,8 @@ impl Engine {
                     UnmanagedState::Held
                 } else if self.slot_waits.contains_key(&row.name) {
                     UnmanagedState::Waiting
+                } else if row.last_hook_at.is_none() {
+                    UnmanagedState::Unknown
                 } else {
                     UnmanagedState::Idle
                 };

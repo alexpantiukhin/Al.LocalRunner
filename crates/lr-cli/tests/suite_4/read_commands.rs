@@ -7,7 +7,7 @@ use lr_cli::commands::read_cmd::{
     hidden_long_offline_text, pool_runner_lines, runner_card, runner_lines, runners_document,
     stats_lines, without_long_offline,
 };
-use lr_cli::commands::timefmt::{format_ms, format_time, parse_since, Since};
+use lr_cli::commands::timefmt::{format_ms, format_time, parse_since, parse_time, Since};
 use lr_cli::commands::view::{
     add_runners, is_plain_missing, job_lines, missing_job_error, not_serving_lines,
     runner_note_lines, runner_note_lines_for, runners_of, runners_up_lines, unknown_queue_lines,
@@ -86,6 +86,17 @@ fn cells(line: &str) -> Vec<String> {
         .filter(|c| !c.is_empty())
         .map(str::to_string)
         .collect()
+}
+
+#[test]
+fn parse_time_reads_back_what_format_time_writes() {
+    for ms in [0, 1_700_000_000_000, 1_796_000_123_000] {
+        let text = format!("{} slot acquire ci: x", format_time(Timestamp(ms)));
+        assert_eq!(parse_time(&text), Some(Timestamp(ms / 1000 * 1000)), "{text}");
+    }
+    for bad in ["", "slot acquire", "2026-13-01 00:00:00Z x", "2026-11-01 24:00:00Z", "2026-11-01 00:00:00 x"] {
+        assert_eq!(parse_time(bad), None, "{bad}");
+    }
 }
 
 #[test]
@@ -1891,6 +1902,17 @@ fn runners_json_has_the_unmanaged_object() {
     assert_eq!(u["held_since"], SEEN);
     assert_eq!(u["hooks_seen_at"], SEEN);
     assert_eq!(u["last_hook"], "job-started");
+    let unseen = vec![(
+        "office".to_string(),
+        vec![unmanaged("gh-new", UnmanagedState::Unknown, None)],
+        vec![default_pool()],
+    )];
+    assert_eq!(
+        runners_document(&unseen, &[])["brokers"][0]["runners"][0]["unmanaged"]["state"],
+        "unknown"
+    );
+    let text = pool_runner_lines(&unseen).join("\n");
+    assert!(has_cells(&text, &["gh-new", "unknown", "unmanaged"]), "{text}");
 }
 
 #[test]

@@ -53,19 +53,53 @@ fn ps_quote(text: &str) -> String {
     format!("'{}'", text.replace('\'', "''"))
 }
 
-fn script(os: Os, exe: &Path, verb: &str, name: &str, log: &Path) -> String {
+/// The state and configuration directories the hooks are told to use: the global flags the
+/// registration was made with, so that the hooks talk to the broker it was registered in.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct HookFlags {
+    /// `--state-dir` of the registration.
+    pub state_dir: Option<PathBuf>,
+    /// `--config-dir` of the registration.
+    pub config_dir: Option<PathBuf>,
+}
+
+impl HookFlags {
+    fn words(&self, quote: fn(&str) -> String) -> String {
+        [
+            ("--state-dir", &self.state_dir),
+            ("--config-dir", &self.config_dir),
+        ]
+        .iter()
+        .filter_map(|(flag, dir)| {
+            dir.as_ref()
+                .map(|d| format!(" {flag} {}", quote(&d.display().to_string())))
+        })
+        .collect()
+    }
+}
+
+fn script(
+    os: Os,
+    exe: &Path,
+    flags: &HookFlags,
+    verb: &str,
+    name: &str,
+    log: &Path,
+) -> String {
     let (exe, log, name) = (exe.display().to_string(), log.display().to_string(), name);
     if os == Os::Windows {
         format!(
-            "{MARKER}{name}\r\n& {} slot {verb} {} --log {}\r\nexit $LASTEXITCODE\r\n",
+            "{MARKER}{name}\r\n& {}{} slot {verb} {} --log {}\r\nexit $LASTEXITCODE\r\n",
             ps_quote(&exe),
+            flags.words(ps_quote),
             ps_quote(name),
             ps_quote(&log)
         )
     } else {
         format!(
-            "#!/bin/sh\n{MARKER}{name}\n{} slot {verb} {} --log {}\nexit $?\n",
+            "#!/bin/sh\n{MARKER}{name}\n{}{} slot {verb} {} --log {}\nexit $?\n",
             sh_quote(&exe),
+            flags.words(sh_quote),
             sh_quote(name),
             sh_quote(&log)
         )
@@ -96,6 +130,18 @@ fn make_executable(_: &Path) -> io::Result<()> {
 /// command; the first lines are a marker naming runner `name`. A file that exists without the
 /// marker is not overwritten (see [`check_hooks`]). Writing twice leaves the same files.
 pub fn write_hooks(os: Os, dir: &Path, exe: &Path, name: &str) -> io::Result<HookFiles> {
+    write_hooks_with(os, dir, exe, name, &HookFlags::default())
+}
+
+/// [`write_hooks`] with `flags` placed before `slot` in the commands of the scripts; none given,
+/// the scripts are as `write_hooks` writes them.
+pub fn write_hooks_with(
+    os: Os,
+    dir: &Path,
+    exe: &Path,
+    name: &str,
+    flags: &HookFlags,
+) -> io::Result<HookFiles> {
     check_hooks(os, dir)?;
     let files = HookFiles::of(os, dir);
     if let Some(parent) = files.started.parent() {
@@ -104,12 +150,12 @@ pub fn write_hooks(os: Os, dir: &Path, exe: &Path, name: &str) -> io::Result<Hoo
     let unix = os != Os::Windows;
     put(
         &files.started,
-        &script(os, exe, "acquire", name, &files.log),
+        &script(os, exe, flags, "acquire", name, &files.log),
         unix,
     )?;
     put(
         &files.completed,
-        &script(os, exe, "release", name, &files.log),
+        &script(os, exe, flags, "release", name, &files.log),
         unix,
     )?;
     Ok(files)

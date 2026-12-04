@@ -465,12 +465,14 @@
       dl.appendChild(el("dt", { text: "" }));
       dl.appendChild(el("dd", { text: "This snapshot carries no card for this runner." }));
     } else {
+      var unmanaged = card.rows.some(function (r) { return r.label === "kind" && r.value.indexOf("unmanaged") === 0; });
       var jobs = jobsCell(broker, name), parts = splitRows(card.rows.filter(function (r) { return r.label !== "jobs"; }), 0);
+      if (unmanaged) parts = { rest: parts.rest.concat(parts.caps), caps: [] };
       var put = function (r) {
         dl.appendChild(el("dt", { text: r.label }));
         dl.appendChild(r.label === "tag held" ? heldCell(r) : el("dd", { cls: r.tone && r.tone !== "plain" ? "tone-" + r.tone : "", text: r.value }));
       };
-      sectionHead(dl, "Description");
+      if (!unmanaged) sectionHead(dl, "Description");
       parts.rest.forEach(put);
       if (jobs) { dl.appendChild(el("dt", { text: "job" })); dl.appendChild(jobs); }
       if (parts.caps.length) { sectionHead(dl, "Provided capabilities"); parts.caps.forEach(put); }

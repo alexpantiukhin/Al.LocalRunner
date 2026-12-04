@@ -724,6 +724,7 @@ pub async fn run(cli: Cli) -> i32 {
         }
     }
     let state_flag = cli.state_dir.clone();
+    let config_flag = cli.config_dir.clone();
     let layout = match Layout::resolve(cli.state_dir, cli.config_dir) {
         Ok(l) => l,
         Err(e) => {
@@ -1075,7 +1076,13 @@ pub async fn run(cli: Cli) -> i32 {
                 kind,
                 dir,
                 ttl,
-            } => unmanaged_cmd::add(&layout, &name, kind, dir.as_deref(), ttl).await,
+            } => {
+                let flags = crate::unmanaged_hooks::HookFlags {
+                    state_dir: state_flag.clone(),
+                    config_dir: config_flag.clone(),
+                };
+                unmanaged_cmd::add(&layout, &name, kind, dir.as_deref(), ttl, &flags).await
+            }
             UnmanagedAction::Remove { name } => unmanaged_cmd::remove(&layout, &name).await,
         }),
         Command::Client { action } => match action {

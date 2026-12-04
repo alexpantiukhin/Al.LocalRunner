@@ -647,7 +647,7 @@ pub enum UnmanagedState {
     Waiting,
     /// It holds the slot.
     Held,
-    /// A state this version does not know.
+    /// No hook of it has been seen yet, or a state this version does not know.
     #[serde(other)]
     Unknown,
 }

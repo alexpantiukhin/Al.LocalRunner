@@ -7,7 +7,8 @@ use crate::commands::slot_cmd::REPLY_WAIT;
 use crate::os_service::Os;
 use crate::paths::Layout;
 use crate::unmanaged_hooks::{
-    check_hooks, remove_env, remove_hooks, write_env, write_hooks, EnvChange, HookFiles,
+    check_hooks, remove_env, remove_hooks, write_env, write_hooks_with, EnvChange, HookFiles,
+    HookFlags,
 };
 use lr_proto::{
     BrokerToHub, HubToBroker, UnmanagedAdd, UnmanagedDone, UnmanagedKind, UnmanagedRemove,
@@ -86,9 +87,10 @@ pub async fn add(
     kind: UnmanagedKindArg,
     dir: Option<&Path>,
     ttl: Duration,
+    flags: &HookFlags,
 ) -> i32 {
     match std::env::current_exe() {
-        Ok(exe) => add_with(layout, &exe, Os::current(), name, kind, dir, ttl)
+        Ok(exe) => add_with_flags(layout, &exe, Os::current(), name, kind, dir, ttl, flags)
             .await
             .print(),
         Err(e) => Reported::fail(format!("the path of this binary is unknown: {e}")).print(),
@@ -112,7 +114,34 @@ pub async fn add_with(
     dir: Option<&Path>,
     ttl: Duration,
 ) -> Reported {
+    add_with_flags(layout, exe, os, name, kind, dir, ttl, &HookFlags::default()).await
+}
+
+/// [`add_with`] whose hook scripts carry `flags` (the `--state-dir` and `--config-dir` of the
+/// registration); a relative path is made absolute, since the Actions runner has another working
+/// directory.
+#[allow(clippy::too_many_arguments)]
+pub async fn add_with_flags(
+    layout: &Layout,
+    exe: &Path,
+    os: Os,
+    name: &str,
+    kind: UnmanagedKindArg,
+    dir: Option<&Path>,
+    ttl: Duration,
+    flags: &HookFlags,
+) -> Reported {
     let UnmanagedKindArg::Actions = kind;
+    let flags = match (
+        flags.state_dir.as_deref().map(absolute).transpose(),
+        flags.config_dir.as_deref().map(absolute).transpose(),
+    ) {
+        (Ok(state_dir), Ok(config_dir)) => HookFlags {
+            state_dir,
+            config_dir,
+        },
+        (Err(e), _) | (_, Err(e)) => return Reported::fail(e),
+    };
     let Some(dir) = dir else {
         return Reported {
             code: 2,
@@ -147,7 +176,7 @@ pub async fn add_with(
     for warning in &done.warnings {
         out.stderr.push(format!("warning: {warning}"));
     }
-    let files = match write_hooks(os, &dir, exe, name).and_then(|files| {
+    let files = match write_hooks_with(os, &dir, exe, name, &flags).and_then(|files| {
         write_env(&dir, &files)?;
         Ok(files)
     }) {
