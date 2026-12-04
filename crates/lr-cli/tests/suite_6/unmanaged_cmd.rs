@@ -783,7 +783,7 @@ async fn remove_reports_lines_it_left_in_env() {
 #[tokio::test]
 async fn a_failed_add_prints_a_retry_command_with_the_quoted_path_and_the_flags_given() {
     let dir = TempDir::new("add-retry-command");
-    let layout = layout(&dir);
+    let first_layout = layout(&dir);
     let runner = spaced_runner_dir(&dir);
     std::fs::create_dir(runner.join(".env")).unwrap();
     let state = dir.path().join("state dir");
@@ -791,11 +791,11 @@ async fn a_failed_add_prints_a_retry_command_with_the_quoted_path_and_the_flags_
         state_dir: Some(state.clone()),
         config_dir: None,
     };
-    let listener = broker(&layout).await;
+    let listener = broker(&first_layout).await;
     let exe = exe();
     let (out, _) = tokio::join!(
         add_with_flags(
-            &layout,
+            &first_layout,
             &exe,
             Os::current(),
             "ci",
