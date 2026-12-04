@@ -1,7 +1,7 @@
 mod common;
 
-use common::harness::*;
 use common::faulty::FaultyStore;
+use common::harness::*;
 use lr_abstractions::{BrokerStore, MachineKind, ReserveRow};
 use lr_core::{JobId, JobState, Timestamp};
 use lr_proto::*;

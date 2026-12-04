@@ -187,7 +187,10 @@ impl Engine {
             last_hook: None,
         };
         let taken_over = self.reserves.contains_key(&name);
-        self.store.drop_reserve(&name).await.map_err(storage_error)?;
+        self.store
+            .drop_reserve(&name)
+            .await
+            .map_err(storage_error)?;
         self.reserves.remove(&name);
         let stored = self.store.put_unmanaged(row.clone()).await;
         if taken_over {
@@ -305,7 +308,11 @@ impl Engine {
                 };
             }
             if let Err(e) = self.store.drop_reserve(name).await {
-                return self.deny(conn, name, format!("storage failed: {e}; no slot was asked for"));
+                return self.deny(
+                    conn,
+                    name,
+                    format!("storage failed: {e}; no slot was asked for"),
+                );
             }
             self.reserves.remove(name);
         }
@@ -338,7 +345,11 @@ impl Engine {
             self.reserves.remove(name);
             self.diag(Level::Info, "slot released", &[("runner", name)]);
         }
-        let waited = self.end_wait(name, Some(conn), &format!("the wait for {name} was released"));
+        let waited = self.end_wait(
+            name,
+            Some(conn),
+            &format!("the wait for {name} was released"),
+        );
         self.send(
             conn,
             &BrokerToHub::SlotReleased(SlotReleased {
