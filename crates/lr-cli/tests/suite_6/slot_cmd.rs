@@ -94,14 +94,7 @@ impl Broker {
 
     async fn accept(&self) -> Conn {
         let conn = self.hello().await;
-        conn.send(BrokerToHub::Welcome(Welcome {
-            version: PROTOCOL_VERSION,
-            zone: None,
-            heartbeat_s: HEARTBEAT_INTERVAL_S,
-            broker_lost_kill_s: None,
-            broker_version: None,
-        }))
-        .await;
+        conn.welcome().await;
         conn
     }
 
@@ -113,6 +106,26 @@ impl Broker {
 }
 
 impl Conn {
+    async fn welcome(&self) {
+        self.send(BrokerToHub::Welcome(Welcome {
+            version: PROTOCOL_VERSION,
+            zone: None,
+            heartbeat_s: HEARTBEAT_INTERVAL_S,
+            broker_lost_kill_s: None,
+            broker_version: None,
+        }))
+        .await;
+    }
+
+    async fn welcome_at(&self, clock: &PausedClock, secs: u64) {
+        tokio::time::sleep_until(clock.base + Duration::from_secs(secs)).await;
+        self.welcome().await;
+    }
+
+    async fn dropped(&self) -> bool {
+        self.t.recv().await.is_err()
+    }
+
     async fn recv(&self) -> HubToBroker {
         loop {
             let frame = self.t.recv().await.expect("a frame of the hook");
@@ -360,6 +373,86 @@ async fn acquire_makes_no_attempt_on_the_sixty_second_boundary() {
     assert_eq!(late.get(), None, "no attempt once 60 s have passed");
     assert_eq!(clock.now(), at(60));
     assert_gave_up(&out, &log);
+    let queued = tokio::time::timeout(Duration::from_secs(1), broker.connected()).await;
+    assert!(queued.is_err(), "no connection waits in the queue");
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_welcome_on_the_sixty_second_boundary_is_not_accepted() {
+    let dir = TempDir::new("slot-welcome-boundary");
+    let layout = layout(&dir);
+    let log = log_of(&dir);
+    let broker = Broker::listen(&layout).await;
+    let clock = PausedClock::new();
+    let side = async {
+        broker.drop_after_acquire().await;
+        loop {
+            let conn = broker.hello().await;
+            if clock.now() >= at(55) {
+                conn.welcome_at(&clock, 60).await;
+                return conn.dropped().await;
+            }
+            conn.t.close().await;
+        }
+    };
+    let (out, dropped) =
+        bounded(async { tokio::join!(acquire_with(&clock, &layout, "ci", None, &log), side) })
+            .await;
+    assert!(
+        dropped,
+        "the link welcomed at 60 s is closed without a request"
+    );
+    assert_eq!(clock.now(), at(60));
+    assert_gave_up(&out, &log);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_reconnect_welcomed_when_max_wait_ends_exits_one() {
+    let dir = TempDir::new("slot-welcome-max-wait");
+    let layout = layout(&dir);
+    let log = log_of(&dir);
+    let broker = Broker::listen(&layout).await;
+    let clock = PausedClock::new();
+    let side = async {
+        broker.drop_after_acquire().await;
+        let conn = broker.hello().await;
+        conn.welcome_at(&clock, 5).await;
+        conn.dropped().await
+    };
+    let wait = Some(Duration::from_secs(5));
+    let (out, dropped) =
+        bounded(async { tokio::join!(acquire_with(&clock, &layout, "ci", wait, &log), side) })
+            .await;
+    assert!(
+        dropped,
+        "the link welcomed at --max-wait is closed without a request"
+    );
+    assert_eq!(clock.now(), at(5));
+    assert_exhausted(&out, &log, "no slot within 5s: the pool stays busy");
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_first_connection_welcomed_when_max_wait_ends_exits_one() {
+    let dir = TempDir::new("slot-first-max-wait");
+    let layout = layout(&dir);
+    let log = log_of(&dir);
+    let broker = Broker::listen(&layout).await;
+    let clock = PausedClock::new();
+    let side = async {
+        let conn = broker.hello().await;
+        conn.welcome_at(&clock, 5).await;
+        conn.dropped().await
+    };
+    let wait = Some(Duration::from_secs(5));
+    let (out, dropped) =
+        bounded(async { tokio::join!(acquire_with(&clock, &layout, "ci", wait, &log), side) })
+            .await;
+    assert!(
+        dropped,
+        "the link welcomed at --max-wait is closed without a request"
+    );
+    assert_eq!(clock.now(), at(5));
+    assert_exhausted(&out, &log, "no slot within 5s: the pool stays busy");
 }
 
 #[tokio::test(start_paused = true)]

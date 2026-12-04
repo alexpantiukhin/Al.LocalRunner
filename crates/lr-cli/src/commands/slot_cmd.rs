@@ -176,6 +176,10 @@ pub async fn acquire_with(
         None => Some(broker_local::open(layout).await),
     };
     let mut link = match first {
+        Some(Ok(link)) if deadline.is_some_and(|at| clock.now() >= at) => {
+            link.close().await;
+            return exhausted(hook, max_wait);
+        }
         Some(Ok(link)) => link,
         Some(Err(e)) => {
             hook.note(&format!(
@@ -308,7 +312,15 @@ async fn reconnect(
             _ = clock.sleep(left) => None,
         };
         match attempt {
-            Some(Ok(link)) => return Ok(link),
+            Some(Ok(link)) => {
+                return match budget(clock.now(), deadline, contact, &why) {
+                    Ok(_) => Ok(link),
+                    Err(expired) => {
+                        link.close().await;
+                        Err(expired)
+                    }
+                }
+            }
             Some(Err(e)) => why = e,
             None => why = "the broker did not answer the hello".to_string(),
         }
