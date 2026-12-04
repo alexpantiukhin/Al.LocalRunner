@@ -564,7 +564,7 @@ async fn add_says_so_when_the_files_cannot_be_written_after_the_registration() {
     assert!(out.stdout.is_empty(), "{out:?}");
     assert!(
         out.stderr[0].contains("ci is registered, but its hook files could not be written")
-            && out.stderr[0].contains("unmanaged add ci --dir")
+            && out.stderr[0].contains("localrunner unmanaged add ci --dir '")
             && out.stderr[0].contains("unmanaged remove ci"),
         "{out:?}"
     );
@@ -776,6 +776,76 @@ async fn remove_reports_lines_it_left_in_env() {
     assert_eq!(out.code, 0, "{out:?}");
     assert!(
         out.stderr[0].contains(&foreign) && out.stderr[0].contains("was left"),
+        "{out:?}"
+    );
+}
+
+#[tokio::test]
+async fn a_failed_add_prints_a_retry_command_with_the_quoted_path_and_the_flags_given() {
+    let dir = TempDir::new("add-retry-command");
+    let layout = layout(&dir);
+    let runner = spaced_runner_dir(&dir);
+    std::fs::create_dir(runner.join(".env")).unwrap();
+    let state = dir.path().join("state dir");
+    let flags = HookFlags {
+        state_dir: Some(state.clone()),
+        config_dir: None,
+    };
+    let listener = broker(&layout).await;
+    let exe = exe();
+    let (out, _) = tokio::join!(
+        add_with_flags(
+            &layout,
+            &exe,
+            Os::current(),
+            "ci",
+            UnmanagedKindArg::Actions,
+            Some(&runner),
+            Duration::from_secs(7200),
+            &flags
+        ),
+        serve(&listener, done("ci", None))
+    );
+    assert_eq!(out.code, 1);
+    let retry = format!(
+        "localrunner --state-dir '{}' unmanaged add ci --dir '{}' --ttl 7200s",
+        state.display(),
+        runner.display()
+    );
+    assert!(out.stderr[0].contains(&retry), "{retry}: {out:?}");
+    let plain = TempDir::new("add-retry-plain");
+    let layout = layout(&plain);
+    let runner = spaced_runner_dir(&plain);
+    std::fs::create_dir(runner.join(".env")).unwrap();
+    let (out, _) = added(&layout, &runner, UnmanagedKindArg::Actions).await;
+    let retry = format!(
+        "run again: localrunner unmanaged add ci --dir '{}' (",
+        runner.display()
+    );
+    assert!(out.stderr[0].contains(&retry), "{retry}: {out:?}");
+}
+
+#[tokio::test]
+async fn remove_names_the_env_lines_it_left_when_the_hook_cleanup_fails() {
+    let dir = TempDir::new("remove-left-and-fails");
+    let layout = layout(&dir);
+    let runner = spaced_runner_dir(&dir);
+    let foreign = format!("{JOB_STARTED_VAR}=/other/started.sh");
+    std::fs::write(runner.join(".env"), format!("{foreign}\n")).unwrap();
+    let files = HookFiles::of(Os::current(), &runner);
+    std::fs::create_dir_all(&files.started).unwrap();
+    let listener = broker(&layout).await;
+    let (out, _) = tokio::join!(
+        remove_with(&layout, Os::current(), "ci"),
+        serve(&listener, done("ci", Some(&runner)))
+    );
+    assert_eq!(out.code, 1);
+    assert!(
+        out.stderr[0].contains("ci is removed, but its files under"),
+        "{out:?}"
+    );
+    assert!(
+        out.stderr[0].contains("were left") && out.stderr[0].contains(&foreign),
         "{out:?}"
     );
 }

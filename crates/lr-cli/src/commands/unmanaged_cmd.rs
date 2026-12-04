@@ -7,14 +7,16 @@ use crate::commands::slot_cmd::REPLY_WAIT;
 use crate::os_service::Os;
 use crate::paths::Layout;
 use crate::unmanaged_hooks::{
-    check_hooks, remove_env, remove_hooks, write_env, write_hooks_with, EnvChange, HookFiles,
-    HookFlags, JOB_COMPLETED_VAR, JOB_STARTED_VAR,
+    check_hooks, quote, remove_env, remove_hooks, write_env, write_hooks_with, EnvChange,
+    HookFiles, HookFlags, JOB_COMPLETED_VAR, JOB_STARTED_VAR,
 };
 use lr_proto::{
     BrokerToHub, HubToBroker, UnmanagedAdd, UnmanagedDone, UnmanagedKind, UnmanagedRemove,
 };
 use std::path::{Path, PathBuf};
 use std::time::Duration;
+
+const DEFAULT_TTL: Duration = Duration::from_secs(6 * 3600);
 
 const LIMITS: &str = "one Actions runner runs one job at a time; several Actions runners on this machine run one after another";
 
@@ -184,9 +186,18 @@ pub async fn add_with_flags(
         Err(e) => {
             out.code = 1;
             let files = HookFiles::of(os, &dir);
+            let ttl_flag = if ttl == DEFAULT_TTL {
+                String::new()
+            } else {
+                format!(" --ttl {}s", ttl.as_secs())
+            };
+            let retry = format!(
+                "localrunner{} unmanaged add {name} --dir {}{ttl_flag}",
+                flags.quoted(os),
+                quote(os, &dir.display().to_string())
+            );
             out.stderr.push(format!(
-                "error: {name} is registered, but its hook files could not be written under {}: {e}. To finish: fix the cause and run again: localrunner unmanaged add {name} --dir {} (the registration stays and a repeated add is safe); or undo the registration: localrunner unmanaged remove {name}. By hand: put {} and {} there and set {JOB_STARTED_VAR} and {JOB_COMPLETED_VAR} in {} to their paths",
-                dir.display(),
+                "error: {name} is registered, but its hook files could not be written under {}: {e}. To finish: fix the cause and run again: {retry} (the registration stays and a repeated add is safe); or undo the registration: localrunner unmanaged remove {name}. By hand: put {} and {} there and set {JOB_STARTED_VAR} and {JOB_COMPLETED_VAR} in {} to their paths",
                 dir.display(),
                 files.started.display(),
                 files.completed.display(),
@@ -217,37 +228,50 @@ pub async fn remove_with(layout: &Layout, os: Os, name: &str) -> Reported {
         return out;
     };
     let files = HookFiles::of(os, &dir);
-    let cleaned = remove_env(&dir, &files)
-        .and_then(|(env, left)| remove_hooks(os, &dir, name).map(|()| (env, left)));
-    match cleaned {
-        Ok((env, left)) => {
-            for line in left {
+    let (env, left, failure) = match remove_env(&dir, &files) {
+        Ok((env, left)) => match remove_hooks(os, &dir, name) {
+            Ok(()) => (Some(env), left, None),
+            Err(e) => (Some(env), left, Some(e)),
+        },
+        Err(e) => (None, Vec::new(), Some(e)),
+    };
+    let env_file = dir.join(".env");
+    match failure {
+        None => {
+            for line in &left {
                 out.stderr.push(format!(
-                    "warning: {} was left in {}: it does not point at the hook files of {name}",
-                    line,
-                    dir.join(".env").display()
+                    "warning: {line} was left in {}: it does not point at the hook files of {name}",
+                    env_file.display()
                 ));
             }
-            let hooks = HookFiles::of(os, &dir).started;
+            let hooks = files.started.parent().unwrap_or(&dir).display().to_string();
+            let note = match env {
+                Some(EnvChange::Changed) => "; .env lines removed, restart the Actions runner",
+                _ => "",
+            };
             out.stdout.push(format!(
-                "removed {name}; hook files removed from {}{}",
-                hooks.parent().unwrap_or(&dir).display(),
-                match env {
-                    EnvChange::Changed => "; .env lines removed, restart the Actions runner",
-                    EnvChange::Unchanged => "",
-                }
+                "removed {name}; hook files removed from {hooks}{note}"
             ));
         }
-        Err(e) => {
+        Some(e) => {
             out.code = 1;
+            let kept = if left.is_empty() {
+                String::new()
+            } else {
+                format!(
+                    "; these lines were left in {} because they do not point at the hook files of {name}: {}",
+                    env_file.display(),
+                    left.join(" | ")
+                )
+            };
             out.stderr.push(format!(
-                "error: {name} is removed, but its files under {} could not be cleaned: {e}. To finish by hand: delete {} and {} when their second line (first for .ps1) is '# localrunner unmanaged hook {name}', and delete the lines {JOB_STARTED_VAR}={} and {JOB_COMPLETED_VAR}={} from {}",
+                "error: {name} is removed, but its files under {} could not be cleaned: {e}{kept}. To finish by hand: delete {} and {} when their second line (first for .ps1) is '# localrunner unmanaged hook {name}', and delete the lines {JOB_STARTED_VAR}={} and {JOB_COMPLETED_VAR}={} from {}",
                 dir.display(),
                 files.started.display(),
                 files.completed.display(),
                 files.started.display(),
                 files.completed.display(),
-                dir.join(".env").display()
+                env_file.display()
             ));
         }
     }

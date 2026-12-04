@@ -45,6 +45,15 @@ impl HookFiles {
     }
 }
 
+/// `text` as one word of a command line of `os`: single-quoted for sh or PowerShell.
+pub fn quote(os: Os, text: &str) -> String {
+    if os == Os::Windows {
+        ps_quote(text)
+    } else {
+        sh_quote(text)
+    }
+}
+
 fn sh_quote(text: &str) -> String {
     format!("'{}'", text.replace('\'', "'\\''"))
 }
@@ -64,6 +73,16 @@ pub struct HookFlags {
 }
 
 impl HookFlags {
+    /// The flags as words of a command line of `os`, each with a leading space and its path
+    /// quoted the way the hook scripts quote it; empty when none is set.
+    pub fn quoted(&self, os: Os) -> String {
+        self.words(if os == Os::Windows {
+            ps_quote
+        } else {
+            sh_quote
+        })
+    }
+
     fn words(&self, quote: fn(&str) -> String) -> String {
         [
             ("--state-dir", &self.state_dir),

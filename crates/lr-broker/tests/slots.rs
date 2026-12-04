@@ -1035,17 +1035,25 @@ async fn a_failed_grant_denies_the_waiting_hook_and_announces_the_change() {
     let (r, _agent) = busy_runner(&h).await;
     let mut hook = h.local_hub("alex").await;
     added(&mut hook, "ci", 3600).await;
+    added(&mut hook, "ci2", 3600).await;
+    let mut second = h.local_hub("alex").await;
     hook.send(&acquire("ci")).await;
     assert!(hook.sync().await.is_empty());
+    second.send(&acquire("ci2")).await;
+    assert!(second.sync().await.is_empty());
     changed(&mut h);
     FaultyStore::set(&h.faults.fail_reserve);
     end_j1(&r).await;
     let got = hook.sync().await;
+    let got2 = second.sync().await;
     FaultyStore::clear(&h.faults.fail_reserve);
-    assert!(
-        got.iter().any(|m| matches!(m, BrokerToHub::SlotDenied(d) if d.name == "ci" && d.message.contains("could not record the grant"))),
-        "{got:?}"
-    );
+    for (name, replies) in [("ci", &got), ("ci2", &got2)] {
+        assert_eq!(replies.len(), 1, "{name}: {replies:?}");
+        assert!(
+            matches!(&replies[0], BrokerToHub::SlotDenied(d) if d.name == name && d.message.contains("could not record the grant")),
+            "{name}: {replies:?}"
+        );
+    }
     assert!(!changed(&mut h).is_empty());
     assert_eq!(state_of(&mut hook, "ci").await, UnmanagedState::Idle);
 }
