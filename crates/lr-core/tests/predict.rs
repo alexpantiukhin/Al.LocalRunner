@@ -379,7 +379,7 @@ fn a_slots_only_runner_takes_no_ordinary_order() {
 }
 
 #[test]
-fn a_slot_entry_runs_only_on_its_own_slots_only_runner() {
+fn a_slot_entry_runs_only_on_its_own_virtual_runner() {
     let queue = [slot_entry("ci", req(1024, 1, 600))];
     let out = plan(&policy(8192, 8), &queue, &[runner("r1")], &[], 0);
     assert!(out.assignments.is_empty());

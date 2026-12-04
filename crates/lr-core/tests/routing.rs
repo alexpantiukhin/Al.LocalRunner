@@ -322,7 +322,9 @@ fn the_fit_verdict_of_a_slots_only_runner_for_an_ordinary_order_is_not_suitable(
 fn a_slot_entry_fits_only_its_own_runner() {
     let e = slot_entry("ci", req(1024, 1, 600));
     assert!(suitable(&e, &slots_only_runner("ci"), &site()).is_ok());
-    let elsewhere = [MismatchReason::SlotOfAnotherRunner { runner: "ci".into() }];
+    let elsewhere = [MismatchReason::SlotOfAnotherRunner {
+        runner: "ci".into(),
+    }];
     assert_eq!(
         suitable(&e, &slots_only_runner("other"), &site())
             .unwrap_err()

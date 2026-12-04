@@ -132,7 +132,12 @@ pub fn slots_only_runner(name: &str) -> RunnerView {
 }
 
 pub fn slot_entry(name: &str, requirements: Requirements) -> QueueEntry {
-    entry_with(&format!("{}{name}", lr_core::SLOT_PREFIX), "ci", 0, requirements)
+    entry_with(
+        &format!("{}{name}", lr_core::SLOT_PREFIX),
+        "ci",
+        0,
+        requirements,
+    )
 }
 
 pub fn ipc_runner(name: &str, os_user: &str) -> RunnerView {
