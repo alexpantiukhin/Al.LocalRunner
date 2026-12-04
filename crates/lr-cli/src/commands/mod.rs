@@ -385,13 +385,6 @@ pub enum Command {
         #[command(subcommand)]
         action: RunnerAction,
     },
-    /// Reservations of the pool for load outside the broker (a GitHub Actions runner on this
-    /// machine): its jobs hold memory, cores and tags like the jobs of the queue.
-    Reserve {
-        /// What to do.
-        #[command(subcommand)]
-        action: ReserveAction,
-    },
     /// The job hooks of an unmanaged runner: take the slot (the whole pool) before a job and
     /// give it back after; run by the hook scripts `unmanaged add` writes.
     Slot {
@@ -1068,57 +1061,6 @@ pub async fn run(cli: Cli) -> i32 {
                 )
             }
         },
-        Command::Reserve { action } => {
-            let (req, label, tail): (lr_proto::AdminRequest, &str, Vec<String>) = match action {
-                ReserveAction::Take {
-                    name,
-                    mem,
-                    cpu,
-                    tags,
-                    exclusive,
-                    ttl,
-                } => {
-                    let mut tail: Vec<String> = vec![
-                        "reserve".into(),
-                        "take".into(),
-                        name.clone(),
-                        "--mem".into(),
-                        mem.to_string(),
-                        "--cpu".into(),
-                        cpu.to_string(),
-                        "--ttl".into(),
-                        format!("{}s", ttl.as_secs()),
-                    ];
-                    for t in &tags {
-                        tail.extend(["--tag".into(), t.clone()]);
-                    }
-                    for t in &exclusive {
-                        tail.extend(["--exclusive".into(), t.clone()]);
-                    }
-                    let req = lr_proto::AdminRequest::ReserveTake {
-                        name,
-                        mem_mb: mem,
-                        cpu,
-                        tags,
-                        exclusive,
-                        ttl_s: ttl.as_secs(),
-                    };
-                    (req, "reserve take", tail)
-                }
-                ReserveAction::Release { name } => (
-                    lr_proto::AdminRequest::ReserveRelease { name: name.clone() },
-                    "reserve release",
-                    vec!["reserve".into(), "release".into(), name],
-                ),
-                ReserveAction::List => (
-                    lr_proto::AdminRequest::ReserveList,
-                    "reserve list",
-                    vec!["reserve".into(), "list".into()],
-                ),
-            };
-            let result = admin_cmd::simple(&layout, req).await;
-            broker_admin_retry(result, label, &layout, &tail, no_elevate, elevated_child)
-        }
         Command::Slot { action } => Ok(match action {
             SlotAction::Acquire {
                 name,

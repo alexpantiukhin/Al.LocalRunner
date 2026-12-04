@@ -6,7 +6,7 @@ use crate::admin::AdminApi;
 use crate::net::MergedListener;
 use async_trait::async_trait;
 use lr_abstractions::metric::{POLICY_RELOAD_TOTAL, RESULT};
-use lr_abstractions::{Clock, Listener, MachineKind, MachineRow, Meter, Peer, ReserveRow};
+use lr_abstractions::{Clock, Listener, MachineKind, MachineRow, Meter, Peer};
 use lr_broker::policy::{check, explain_rules, load, HostResources, ListenValue, LocalUserEntry};
 use lr_broker::BrokerHandle;
 use lr_net::{
@@ -452,63 +452,6 @@ impl BrokerAdmin {
         }
     }
 
-    async fn reserve_take(
-        &self,
-        name: String,
-        mem_mb: u64,
-        cpu: u32,
-        tags: Vec<String>,
-        exclusive: Vec<String>,
-        ttl_s: u64,
-    ) -> AdminReply {
-        let epoch = lr_core::Timestamp(0);
-        let row = ReserveRow {
-            name,
-            mem_mb,
-            cpu,
-            tags,
-            exclusive,
-            taken_at: epoch,
-            expires_at: epoch,
-            slot: false,
-        };
-        match self.handle.reserve_take(row, ttl_s).await {
-            Ok(()) => AdminReply::Ok {
-                warnings: Vec::new(),
-            },
-            Err(e) => failed(e),
-        }
-    }
-
-    async fn reserve_release(&self, name: &str) -> AdminReply {
-        match self.handle.reserve_release(name).await {
-            Ok(_) => AdminReply::Ok {
-                warnings: Vec::new(),
-            },
-            Err(e) => failed(e),
-        }
-    }
-
-    async fn reserve_list(&self) -> AdminReply {
-        match self.handle.reserve_list().await {
-            Ok(rows) => AdminReply::Reserves {
-                reserves: rows
-                    .iter()
-                    .map(|r| lr_proto::ReserveView {
-                        name: r.name.clone(),
-                        mem_mb: r.mem_mb,
-                        cpu: r.cpu,
-                        tags: r.tags.clone(),
-                        exclusive: r.exclusive.clone(),
-                        taken_at: r.taken_at,
-                        expires_at: r.expires_at,
-                    })
-                    .collect(),
-            },
-            Err(e) => failed(e),
-        }
-    }
-
     async fn names(&self, kind: MachineKind) -> AdminReply {
         match self.registry.machines().await {
             Err(e) => failed(e.to_string()),
@@ -553,19 +496,6 @@ impl AdminApi for BrokerAdmin {
             AdminRequest::ClientRemove { name } => self.remove(&name, MachineKind::Hub).await,
             AdminRequest::RunnerList => self.names(MachineKind::Runner).await,
             AdminRequest::ClientList => self.names(MachineKind::Hub).await,
-            AdminRequest::ReserveTake {
-                name,
-                mem_mb,
-                cpu,
-                tags,
-                exclusive,
-                ttl_s,
-            } => {
-                self.reserve_take(name, mem_mb, cpu, tags, exclusive, ttl_s)
-                    .await
-            }
-            AdminRequest::ReserveRelease { name } => self.reserve_release(&name).await,
-            AdminRequest::ReserveList => self.reserve_list().await,
             AdminRequest::Shutdown => self.shutdown(),
         }
     }

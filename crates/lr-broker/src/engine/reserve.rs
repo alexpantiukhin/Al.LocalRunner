@@ -122,25 +122,6 @@ impl Engine {
         }
     }
 
-    pub(crate) async fn reserve_take(
-        &mut self,
-        mut row: ReserveRow,
-        ttl_s: u64,
-    ) -> Result<(), String> {
-        if row.name.is_empty() {
-            return Err("a reservation needs a name".into());
-        }
-        if ttl_s == 0 {
-            return Err("a reservation needs a time to live above zero".into());
-        }
-        let now = self.now();
-        row.taken_at = now;
-        row.expires_at = now.plus_secs(ttl_s);
-        self.reserve_put(row).await?;
-        self.plan().await;
-        Ok(())
-    }
-
     /// Stores the reservation `row` and holds the pool for it, replacing one of the same name.
     pub(crate) async fn reserve_put(&mut self, row: ReserveRow) -> Result<(), String> {
         self.store
@@ -158,20 +139,6 @@ impl Engine {
         );
         self.reserves.insert(row.name.clone(), row);
         Ok(())
-    }
-
-    pub(crate) async fn reserve_release(&mut self, name: &str) -> Result<bool, String> {
-        let stored = self
-            .store
-            .drop_reserve(name)
-            .await
-            .map_err(|e| format!("storage failed: {e}"))?;
-        let held = self.reserves.remove(name).is_some();
-        if held || stored {
-            self.diag(Level::Info, "reservation released", &[("holder", name)]);
-            self.plan().await;
-        }
-        Ok(held || stored)
     }
 
     /// Drops the reservations whose time is out: a holder that never released one (a crashed

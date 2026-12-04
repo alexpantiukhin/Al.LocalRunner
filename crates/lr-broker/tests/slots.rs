@@ -72,6 +72,13 @@ fn partial(name: &str) -> ReserveRow {
     }
 }
 
+async fn legacy(h: &Harness, mut row: ReserveRow, ttl_s: u64) -> Harness {
+    row.taken_at = Timestamp(START);
+    row.expires_at = Timestamp(START).plus_secs(ttl_s);
+    h.store.put_reserve(row).await.unwrap();
+    h.restart().await
+}
+
 async fn released(c: &mut Conn, name: &str) -> bool {
     c.send(&release(name)).await;
     match c.hub().await {
@@ -485,8 +492,7 @@ async fn a_release_of_a_waiting_name_answers_the_waiting_connection() {
 
 #[tokio::test]
 async fn add_takes_over_an_old_reservation_of_the_same_name() {
-    let h = Harness::start("");
-    h.handle.reserve_take(partial("ci"), 3600).await.unwrap();
+    let h = legacy(&Harness::start(""), partial("ci"), 3600).await;
     let mut alex = h.local_hub("alex").await;
     added(&mut alex, "ci", 3600).await;
     assert!(h.store.reserves().await.unwrap().is_empty());
@@ -498,17 +504,18 @@ async fn add_takes_over_an_old_reservation_of_the_same_name() {
 #[tokio::test]
 async fn acquire_leaves_a_plain_reservation_of_the_name_alone_and_waits_for_it() {
     let h = Harness::start("");
+    added(&mut h.local_hub("alex").await, "ci", 3600).await;
+    let h = legacy(&h, partial("ci"), 30).await;
     let mut hook = h.local_hub("alex").await;
-    added(&mut hook, "ci", 3600).await;
-    h.handle.reserve_take(partial("ci"), 60).await.unwrap();
     hook.send(&acquire("ci")).await;
     assert!(hook.sync().await.is_empty());
     let rows = h.store.reserves().await.unwrap();
     assert_eq!((rows[0].mem_mb, rows[0].slot), (1000, false));
-    assert!(h.handle.reserve_release("ci").await.unwrap());
+    h.clock.advance(Duration::from_secs(30));
+    h.poke().await;
     assert_eq!(
         granted(&mut hook).await.expires_at,
-        Timestamp(START).plus_secs(3600)
+        Timestamp(START).plus_secs(30 + 3600)
     );
     let rows = h.store.reserves().await.unwrap();
     assert_eq!(rows.len(), 1);
@@ -616,9 +623,9 @@ async fn on_one_connection_a_later_request_answers_the_wait_it_replaces() {
 #[tokio::test]
 async fn release_leaves_a_partial_reservation_of_the_name_alone() {
     let h = Harness::start("");
+    added(&mut h.local_hub("alex").await, "ci", 3600).await;
+    let h = legacy(&h, partial("ci"), 3600).await;
     let mut hook = h.local_hub("alex").await;
-    added(&mut hook, "ci", 3600).await;
-    h.handle.reserve_take(partial("ci"), 3600).await.unwrap();
     assert!(!released(&mut hook, "ci").await);
     let rows = h.store.reserves().await.unwrap();
     assert_eq!(rows.len(), 1);
@@ -628,8 +635,7 @@ async fn release_leaves_a_partial_reservation_of_the_name_alone() {
 
 #[tokio::test]
 async fn a_failed_add_says_what_was_done() {
-    let h = Harness::start("");
-    h.handle.reserve_take(partial("ci"), 3600).await.unwrap();
+    let h = legacy(&Harness::start(""), partial("ci"), 3600).await;
     let mut alex = h.local_hub("alex").await;
     FaultyStore::set(&h.faults.fail_unmanaged);
     let e = refused(&mut alex, &add("ci", 3600)).await;
@@ -791,4 +797,64 @@ async fn a_slot_only_hello_from_a_joined_hub_is_refused() {
         other => panic!("expected a refusal, got {other:?}"),
     }
     assert!(c.closed().await);
+}
+
+fn held(name: &str, mem_mb: u64, cpu: u32) -> ReserveRow {
+    ReserveRow {
+        mem_mb,
+        cpu,
+        ..partial(name)
+    }
+}
+
+#[tokio::test]
+async fn a_legacy_reservation_row_holds_its_memory_until_it_lapses() {
+    let h = legacy(&Harness::start(""), held("ci-runner-1", 12000, 4), 60).await;
+    let mut r = h
+        .member_runner("r1", "10.0.0.7", caps(&["linux"], 16384, 8))
+        .await;
+    let mut agent = h.member_hub("laptop", "agent", "10.0.0.20").await;
+    agent.send(&order("big", req(6000, 1, 600))).await;
+    assert!(
+        agent.accepted().await.waiting.is_some(),
+        "12000 of 16384 MB are held"
+    );
+    for _ in 0..3 {
+        h.clock.advance(Duration::from_secs(21));
+        h.heartbeat(&r, "r1").await;
+    }
+    h.poke().await;
+    assert_eq!(r.assign().await.job, JobId("big".into()));
+    assert!(h.store.reserves().await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn a_legacy_reservation_row_shows_in_the_pool_with_its_held_tags() {
+    let mut row = held("ci-runner-1", 4096, 2);
+    row.tags = vec!["android".into()];
+    let h = legacy(&Harness::start(""), row, 3600).await;
+    let _r = h
+        .member_runner("r1", "10.0.0.7", caps(&["linux"], 16384, 8))
+        .await;
+    let mut alex = h.local_hub("alex").await;
+    let (_, pools) = listing(&mut alex).await;
+    let pool = &pools[0];
+    assert_eq!(pool.mem_free_mb, 16384 - 4096);
+    assert_eq!(pool.cpu_free, 8 - 2);
+    assert_eq!(pool.reserves.len(), 1);
+    assert_eq!(pool.reserves[0].name, "ci-runner-1");
+    assert!(pool
+        .held_tags
+        .iter()
+        .any(|t| t.tag == "android" && t.job == JobId("reserve:ci-runner-1".into())));
+}
+
+#[tokio::test]
+async fn a_lapsed_legacy_reservation_row_is_dropped_at_start() {
+    let h = Harness::start("");
+    let h = legacy(&h, held("old", 1000, 1), 30).await;
+    h.clock.advance(Duration::from_secs(60));
+    let again = h.restart().await;
+    again.poke().await;
+    assert!(again.store.reserves().await.unwrap().is_empty());
 }
