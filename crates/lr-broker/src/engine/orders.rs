@@ -237,8 +237,6 @@ impl Engine {
         }
     }
 
-    /// A message of a slot-only connection (a job hook): slots, unmanaged runners, heartbeat
-    /// and bye are served; anything else is refused with `unauthorized`.
     pub(crate) async fn on_slot(
         &mut self,
         conn: ConnId,

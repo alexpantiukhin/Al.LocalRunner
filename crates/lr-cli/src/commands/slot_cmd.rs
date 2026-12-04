@@ -106,7 +106,6 @@ fn since(now: Timestamp, earlier: Timestamp) -> Duration {
     Duration::from_millis(now.millis_since(earlier))
 }
 
-/// `d` as `--max-wait` takes it: `2h`, `15m` or `90s`.
 fn duration_text(d: Duration) -> String {
     match d.as_secs() {
         s if s > 0 && s % 3600 == 0 => format!("{}h", s / 3600),
@@ -169,14 +168,22 @@ pub async fn acquire_with(
 ) -> Hooked {
     let mut hook = Hook::new(clock, log, "acquire", name);
     let deadline = max_wait.map(|w| later(clock.now(), w));
-    let mut link = match broker_local::open(layout).await {
-        Ok(link) => link,
-        Err(e) => {
+    let first = match deadline {
+        Some(at) => tokio::select! {
+            r = broker_local::open(layout) => Some(r),
+            _ = clock.sleep_until(at) => None,
+        },
+        None => Some(broker_local::open(layout).await),
+    };
+    let mut link = match first {
+        Some(Ok(link)) => link,
+        Some(Err(e)) => {
             hook.note(&format!(
                 "the broker cannot be reached: {e}; the job starts without a slot"
             ));
             return hook.end(0);
         }
+        None => return exhausted(hook, max_wait),
     };
     let mut contact = clock.now();
     loop {
@@ -293,28 +300,37 @@ async fn reconnect(
 ) -> Result<BrokerLink, Retry> {
     let mut backoff = BACKOFF_MIN;
     loop {
-        let now = clock.now();
-        if deadline.is_some_and(|at| now >= at) {
-            return Err(Retry::TimedOut);
-        }
-        let quiet = since(now, contact);
-        if quiet >= GIVE_UP {
-            return Err(Retry::GaveUp(why));
-        }
-        let mut pause = backoff.min(GIVE_UP - quiet);
-        if let Some(at) = deadline {
-            pause = pause.min(since(at, now));
-        }
-        clock.sleep(pause).await;
-        if deadline.is_some_and(|at| clock.now() >= at) {
-            return Err(Retry::TimedOut);
-        }
-        match broker_local::open(layout).await {
-            Ok(link) => return Ok(link),
-            Err(e) => why = e,
+        let left = budget(clock.now(), deadline, contact, &why)?;
+        clock.sleep(backoff.min(left)).await;
+        let left = budget(clock.now(), deadline, contact, &why)?;
+        let attempt = tokio::select! {
+            r = broker_local::open(layout) => Some(r),
+            _ = clock.sleep(left) => None,
+        };
+        match attempt {
+            Some(Ok(link)) => return Ok(link),
+            Some(Err(e)) => why = e,
+            None => why = "the broker did not answer the hello".to_string(),
         }
         backoff = backoff.saturating_mul(2).min(BACKOFF_MAX);
     }
+}
+
+fn budget(
+    now: Timestamp,
+    deadline: Option<Timestamp>,
+    contact: Timestamp,
+    why: &str,
+) -> Result<Duration, Retry> {
+    if deadline.is_some_and(|at| now >= at) {
+        return Err(Retry::TimedOut);
+    }
+    let quiet = since(now, contact);
+    if quiet >= GIVE_UP {
+        return Err(Retry::GaveUp(why.to_string()));
+    }
+    let left = GIVE_UP - quiet;
+    Ok(deadline.map_or(left, |at| left.min(since(at, now))))
 }
 
 async fn withdraw(clock: &dyn Clock, mut link: BrokerLink, name: &str) {
