@@ -235,38 +235,51 @@ impl Session<'_> {
     }
 
     async fn on_ack(&self, a: &Ack) {
-        if let Err(e) = self.shared.deps.store.ack_outbox(&a.job, a.seq).await {
-            self.shared.diag.event(
-                Level::Error,
-                "ack not stored",
-                &[("job", &a.job.0), ("error", &e.to_string())],
-            );
+        if !self.forget_if_refused(&a.job, a.seq).await {
+            if let Err(e) = self.shared.deps.store.ack_outbox(&a.job, a.seq).await {
+                self.shared.diag.event(
+                    Level::Error,
+                    "ack not stored",
+                    &[("job", &a.job.0), ("error", &e.to_string())],
+                );
+            }
         }
-        self.forget_if_refused(&a.job, a.seq).await;
         self.shared.wake.notify_one();
     }
 
-    async fn forget_if_refused(&self, job: &JobId, acked: u64) {
+    /// Closes the refusal and forgets the order in one transaction, so a crash between the
+    /// two cannot leave a received sequence behind that makes the next assignment a repeat.
+    /// Returns whether the order was forgotten.
+    async fn forget_if_refused(&self, job: &JobId, acked: u64) -> bool {
         if !self.shared.outbox.take_refused(job, acked) {
-            return;
+            return false;
         }
         match self.shared.deps.store.forget_job(job).await {
-            Ok(()) => self.shared.diag.event(
-                Level::Info,
-                "refused order forgotten, the broker may send it again",
-                &[("job", &job.0)],
-            ),
-            Err(e) => self.shared.diag.event(
-                Level::Error,
-                "refused order not forgotten",
-                &[("job", &job.0), ("error", &e.to_string())],
-            ),
+            Ok(()) => {
+                self.shared.diag.event(
+                    Level::Info,
+                    "refused order forgotten, the broker may send it again",
+                    &[("job", &job.0)],
+                );
+                true
+            }
+            Err(e) => {
+                self.shared.diag.event(
+                    Level::Error,
+                    "refused order not forgotten",
+                    &[("job", &job.0), ("error", &e.to_string())],
+                );
+                false
+            }
         }
     }
 
     async fn on_resume(&self, r: &Resume) {
         self.shared.outbox.mark_stored_refusals().await;
         for p in r.points.iter().filter(|p| p.last_seq > 0) {
+            if self.forget_if_refused(&p.job, p.last_seq).await {
+                continue;
+            }
             if let Err(e) = self.shared.deps.store.ack_outbox(&p.job, p.last_seq).await {
                 self.shared.diag.event(
                     Level::Error,
@@ -274,7 +287,6 @@ impl Session<'_> {
                     &[("job", &p.job.0), ("error", &e.to_string())],
                 );
             }
-            self.forget_if_refused(&p.job, p.last_seq).await;
         }
     }
 

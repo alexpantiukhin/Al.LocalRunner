@@ -906,19 +906,26 @@ impl Job<'_> {
     ) -> bool {
         let local = &self.running.runners;
         let deadline = tokio::time::Instant::now() + LISTED_AFTER_EXIT;
-        let left = loop {
+        let (left, readable) = loop {
             let listed = roles.running_job_list().await;
+            let readable = listed.is_some();
             let still: Vec<String> = listed
                 .map(|jobs| super::upgrade_jobs::own(jobs, local))
                 .unwrap_or_default()
                 .into_iter()
                 .map(|j| j.job)
                 .collect();
-            if still.is_empty() || tokio::time::Instant::now() >= deadline {
-                break still;
+            if (readable && still.is_empty()) || tokio::time::Instant::now() >= deadline {
+                break (still, readable);
             }
             tokio::time::sleep(RECONNECT_POLL).await;
         };
+        if !readable {
+            roles.say_err(
+                "the list of running jobs could not be read from the hub or the broker, so it is not known whether the awaited jobs ended: the hub and the broker keep running, nothing replaced; run `upgrade` again",
+            );
+            return false;
+        }
         for job in blocking
             .running_jobs
             .iter()

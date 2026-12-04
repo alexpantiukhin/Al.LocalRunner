@@ -275,12 +275,6 @@ pub(crate) async fn on_cancel(s: &mut Session<'_>, c: RunnerCancel) {
             .await;
         return;
     }
-    match accept(s, &c.job, c.seq).await {
-        Seq::New => {
-            s.ack(&c.job, c.seq).await;
-        }
-        Seq::Repeat | Seq::Dropped => return,
-    }
     let running = s
         .shared
         .state()
@@ -299,35 +293,38 @@ pub(crate) async fn on_cancel(s: &mut Session<'_>, c: RunnerCancel) {
                     .any(|e| e.job == c.job && e.kind == lr_abstractions::OutboxKind::JobResult)
             })
             .unwrap_or(true);
-        if has_result {
+        if !has_result {
             s.shared.diag.event(
-                Level::Info,
-                "cancel of a job not running",
+                Level::Warn,
+                "cancel of an order that was received and never ran: reported as cancelled so the broker frees it",
                 &[("job", &c.job.0)],
             );
-            return;
+            let f = Final {
+                state: JobState::Cancelled,
+                exit_code: None,
+                reason: Some(c.code),
+                detail: Some("the order was received and never ran".into()),
+                peak_mem_mb: None,
+                peak_disk_mb: None,
+            };
+            s.shared
+                .outbox
+                .push_until_stored(&c.job, &result_msg(&c.job, f))
+                .await;
         }
+    }
+    match accept(s, &c.job, c.seq).await {
+        Seq::New => {
+            s.ack(&c.job, c.seq).await;
+        }
+        Seq::Repeat | Seq::Dropped => return,
+    }
+    if !running {
         s.shared.diag.event(
-            Level::Warn,
-            "cancel of an order that was received and never ran: reported as cancelled so the broker frees it",
+            Level::Info,
+            "cancel of a job not running",
             &[("job", &c.job.0)],
         );
-        let f = Final {
-            state: JobState::Cancelled,
-            exit_code: None,
-            reason: Some(c.code),
-            detail: Some("the order was received and never ran".into()),
-            peak_mem_mb: None,
-            peak_disk_mb: None,
-        };
-        s.shared
-            .outbox
-            .push_once(
-                &c.job,
-                &result_msg(&c.job, f),
-                "job result not stored, dropped",
-            )
-            .await;
         return;
     }
     let text = match &c.detail {

@@ -268,7 +268,7 @@ fn case(old: &'static str, new: &'static str) -> Case {
         service_rights: true,
         dashboard: false,
         dashboard_fails: false,
-        listed: None,
+        listed: Some(Vec::new()),
         outcomes: Vec::new(),
     }
 }
@@ -608,6 +608,23 @@ async fn a_job_still_listed_as_running_after_its_runner_went_keeps_the_hub_and_t
         o.said_err
             .iter()
             .any(|l| l.contains("j1 still listed as running")),
+        "{:?}",
+        o.said_err
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_unreadable_job_list_after_the_wait_is_not_taken_for_an_empty_one() {
+    let mut c = busy_case();
+    c.running = running(true, true, &["r1"]);
+    c.answers = 3;
+    c.listed = None;
+    let o = run(c).await;
+    assert_eq!(o.result, Ok(1));
+    assert_eq!((o.hub_stops, o.broker_stops), (0, 0));
+    assert!(o.copies.is_empty(), "nothing is replaced: {:?}", o.copies);
+    assert!(
+        o.said_err.iter().any(|l| l.contains("could not be read")),
         "{:?}",
         o.said_err
     );
