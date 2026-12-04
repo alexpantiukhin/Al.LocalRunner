@@ -75,6 +75,7 @@ async fn client_remove_revokes_the_key_and_drops_the_live_connection() {
         version: PROTOCOL_VERSION,
         name: "ci-hub".into(),
         capabilities: None,
+        slot_only: false,
     });
     live.send(Frame::json(&hello).unwrap()).await.unwrap();
     assert!(

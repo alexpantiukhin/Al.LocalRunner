@@ -296,6 +296,7 @@ pub fn hello() -> Hello {
         version: PROTOCOL_VERSION,
         name: "r-1".into(),
         capabilities: Some(caps()),
+        slot_only: false,
     }
 }
 

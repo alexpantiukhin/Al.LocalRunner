@@ -738,3 +738,18 @@ fn runner_info_without_unmanaged_parses() {
     let info: RunnerInfo = serde_json::from_value(value).unwrap();
     assert_eq!(info.unmanaged.unwrap().state, UnmanagedState::Idle);
 }
+
+#[test]
+fn hello_without_the_field_parses() {
+    let text = json!({
+        "type": "hello",
+        "version": serde_json::to_value(PROTOCOL_VERSION).unwrap(),
+        "name": "hub",
+        "capabilities": null,
+    })
+    .to_string();
+    match decode::<HubToBroker>(text.as_bytes()).unwrap() {
+        HubToBroker::Hello(h) => assert!(!h.slot_only),
+        other => panic!("expected hello, got {other:?}"),
+    }
+}

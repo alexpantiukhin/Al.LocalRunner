@@ -119,6 +119,20 @@ impl Engine {
                 "the key is registered for another role".into(),
             );
         }
+        if hello.slot_only && wants_runner {
+            return self.refuse(
+                conn,
+                ProtocolErrorCode::Malformed,
+                "a slot-only connection carries no capabilities".into(),
+            );
+        }
+        if hello.slot_only && matches!(who, Who::Member(_)) {
+            return self.refuse(
+                conn,
+                ProtocolErrorCode::Unauthorized,
+                "slots are served only to a local client on the broker's machine".into(),
+            );
+        }
         if let Some(caps) = hello.capabilities.clone() {
             let (name, owner, persisted, machine) = match &who {
                 Who::Local(c) => (
@@ -178,6 +192,14 @@ impl Engine {
                 endpoint: peer.endpoint.clone(),
             },
         };
+        if hello.slot_only {
+            if let Some(c) = self.conns.get_mut(&conn) {
+                c.role = Role::Slot(client);
+            }
+            self.welcome(conn, &peer.endpoint, &hello);
+            self.note_connected(conn);
+            return;
+        }
         if let Some(name) = &client.machine {
             let _ = self.store.touch_machine(name, self.now()).await;
         }

@@ -277,6 +277,13 @@ impl Harness {
         c
     }
 
+    pub async fn local_slot(&self, os_user: &str) -> Conn {
+        let mut c = self.connect_local(os_user).await;
+        c.send(&slot_hello(os_user)).await;
+        c.welcome().await;
+        c
+    }
+
     pub async fn member_hub(&self, name: &str, label: &str, addr: &str) -> Conn {
         let key = self.seed(name, MachineKind::Hub, label).await;
         let mut c = self.dial(member_peer(&key, addr)).await;

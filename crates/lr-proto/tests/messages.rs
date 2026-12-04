@@ -536,3 +536,17 @@ fn slot_and_unmanaged_messages_round_trip() {
         assert_eq!(back, m);
     }
 }
+
+#[test]
+fn a_slot_only_hello_round_trips_and_a_plain_one_leaves_the_field_out() {
+    let mut h = hello();
+    h.capabilities = None;
+    let plain = serde_json::to_value(HubToBroker::Hello(h.clone())).unwrap();
+    assert!(plain.get("slot_only").is_none(), "{plain}");
+    h.slot_only = true;
+    let msg = HubToBroker::Hello(h);
+    let v = serde_json::to_value(&msg).unwrap();
+    assert_eq!(v["slot_only"], json!(true));
+    let back: HubToBroker = decode(v.to_string().as_bytes()).unwrap();
+    assert_eq!(back, msg);
+}

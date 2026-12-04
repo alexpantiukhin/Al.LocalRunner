@@ -1,6 +1,7 @@
 //! The broker's local endpoint as a job hook uses it: dialed the way the hub dials it and opened
-//! with a `hello` without capabilities, so a hook needs no running hub. The OS user must be
-//! listed in `[[local_user]]` of the broker's policy, otherwise the broker refuses the `hello`.
+//! with a slot-only `hello` without capabilities, so a hook needs no running hub and never takes
+//! over the routing of the user's hub. The OS user must be listed in `[[local_user]]` of the
+//! broker's policy, otherwise the broker refuses the `hello`.
 
 use crate::paths::Layout;
 use lr_abstractions::{Dialer, Frame, Transport};
@@ -14,8 +15,8 @@ pub struct BrokerLink {
     t: Box<dyn Transport>,
 }
 
-/// Dials the broker's local endpoint of `layout` and says `hello` without capabilities; the
-/// error names the address, the broker's refusal or a missing answer.
+/// Dials the broker's local endpoint of `layout` and says a slot-only `hello`; the error names
+/// the address, the broker's refusal or a missing answer.
 pub async fn open(layout: &Layout) -> Result<BrokerLink, String> {
     let server = crate::os_service::broker_servers()?;
     let address = layout.broker_ipc();
@@ -28,6 +29,7 @@ pub async fn open(layout: &Layout) -> Result<BrokerLink, String> {
         version: PROTOCOL_VERSION,
         name: HOOK_NAME.into(),
         capabilities: None,
+        slot_only: true,
     });
     let answer = match link.send(&hello).await {
         Ok(()) => tokio::time::timeout(crate::ipc_client::OPEN_TIMEOUT, link.recv())

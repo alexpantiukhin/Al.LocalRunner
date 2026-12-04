@@ -33,6 +33,16 @@ pub fn hello(name: &str, caps: Option<WireCapabilities>) -> HubToBroker {
         version: PROTOCOL_VERSION,
         name: name.into(),
         capabilities: caps,
+        slot_only: false,
+    })
+}
+
+pub fn slot_hello(name: &str) -> HubToBroker {
+    HubToBroker::Hello(Hello {
+        version: PROTOCOL_VERSION,
+        name: name.into(),
+        capabilities: None,
+        slot_only: true,
     })
 }
 

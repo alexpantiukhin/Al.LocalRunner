@@ -165,6 +165,7 @@ async fn incompatible_major_version_is_refused() {
         version: Version { major: 3, minor: 0 },
         name: "hub".into(),
         capabilities: None,
+        slot_only: false,
     }))
     .await;
     let e = error(c.hub().await);

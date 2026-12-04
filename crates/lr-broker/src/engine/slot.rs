@@ -439,7 +439,7 @@ impl Engine {
 
     fn slot_client(&self, conn: ConnId) -> Option<Client> {
         match &self.conns.get(&conn)?.role {
-            Role::Hub(client) => Some(client.clone()),
+            Role::Hub(client) | Role::Slot(client) => Some(client.clone()),
             _ => None,
         }
     }

@@ -223,7 +223,7 @@ async fn acquire_on_an_idle_pool_is_granted_at_once_and_holds_the_whole_pool() {
 async fn acquire_waits_for_a_running_order_and_is_granted_when_it_ends() {
     let h = Harness::start("");
     let (r, _agent) = busy_runner(&h).await;
-    let mut hook = h.local_hub("alex").await;
+    let mut hook = h.local_slot("alex").await;
     added(&mut hook, "ci", 3600).await;
     hook.send(&acquire("ci")).await;
     let mut alex = h.local_hub("alex").await;
@@ -275,7 +275,7 @@ async fn closing_the_connection_of_a_waiting_slot_removes_it() {
 async fn release_frees_the_pool_and_an_unheld_release_answers_held_false() {
     let h = Harness::start("");
     let mut r = h.member_runner("r1", "10.0.0.7", linux()).await;
-    let mut hook = h.local_hub("alex").await;
+    let mut hook = h.local_slot("alex").await;
     added(&mut hook, "ci", 3600).await;
     hook.send(&acquire("ci")).await;
     granted(&mut hook).await;
@@ -293,7 +293,7 @@ async fn release_frees_the_pool_and_an_unheld_release_answers_held_false() {
 async fn a_held_slot_lapses_after_its_ttl_on_the_manual_clock() {
     let h = Harness::start("");
     let mut r = h.member_runner("r1", "10.0.0.7", linux()).await;
-    let mut hook = h.local_hub("alex").await;
+    let mut hook = h.local_slot("alex").await;
     added(&mut hook, "ci", 60).await;
     hook.send(&acquire("ci")).await;
     granted(&mut hook).await;
@@ -312,7 +312,7 @@ async fn a_held_slot_lapses_after_its_ttl_on_the_manual_clock() {
 #[tokio::test]
 async fn a_held_slot_survives_a_broker_restart_until_its_ttl() {
     let h = Harness::start("");
-    let mut hook = h.local_hub("alex").await;
+    let mut hook = h.local_slot("alex").await;
     added(&mut hook, "ci", 3600).await;
     hook.send(&acquire("ci")).await;
     granted(&mut hook).await;
@@ -333,7 +333,7 @@ async fn a_held_slot_survives_a_broker_restart_until_its_ttl() {
 #[tokio::test]
 async fn acquire_again_for_a_held_name_restarts_the_ttl() {
     let h = Harness::start("");
-    let mut hook = h.local_hub("alex").await;
+    let mut hook = h.local_slot("alex").await;
     added(&mut hook, "ci", 60).await;
     hook.send(&acquire("ci")).await;
     assert_eq!(
@@ -372,7 +372,7 @@ async fn remove_drops_waiting_and_held_slots() {
     let mut r = h.member_runner("r1", "10.0.0.7", linux()).await;
     let mut alex = h.local_hub("alex").await;
     added(&mut alex, "ci", 3600).await;
-    let mut hook = h.local_hub("alex").await;
+    let mut hook = h.local_slot("alex").await;
     hook.send(&acquire("ci")).await;
     granted(&mut hook).await;
     let mut agent = h.member_hub("laptop", "agent", "10.0.0.20").await;
@@ -710,4 +710,70 @@ async fn a_failed_remove_without_a_held_slot_says_only_that_the_registration_rem
     );
     assert!(!e.message.contains("released"), "{}", e.message);
     assert!(unmanaged_of(&mut alex, "ci").await.is_some());
+}
+
+#[tokio::test]
+async fn a_slot_only_connection_does_not_take_over_the_hub_routing() {
+    let h = Harness::start("");
+    let mut r = h.member_runner("r1", "10.0.0.7", linux()).await;
+    let mut alex = h.local_hub("alex").await;
+    added(&mut alex, "ci", 3600).await;
+    alex.send(&order("j1", req(512, 1, 600))).await;
+    assert_eq!(alex.accepted().await.waiting, None);
+    assert_eq!(r.assign().await.job, JobId("j1".into()));
+    let mut hook = h.local_slot("alex").await;
+    hook.send(&acquire("ci")).await;
+    assert_eq!(state_of(&mut alex, "ci").await, UnmanagedState::Waiting);
+    r.send(&started("j1", 1)).await;
+    assert_eq!(alex.started_notice().await.job, JobId("j1".into()));
+    hook.quiet().await;
+    hook.close().await;
+    until_log(&h.log, "the waiting slot is dropped", || {
+        h.log.records().iter().any(|r| r.message == DROPPED)
+    })
+    .await;
+    assert_eq!(state_of(&mut alex, "ci").await, UnmanagedState::Idle);
+    r.send(&result("j1", 2, JobState::Passed, 0)).await;
+    let res = loop {
+        if let BrokerToHub::JobResult(x) = alex.hub().await {
+            break x;
+        }
+    };
+    assert_eq!(res.job, JobId("j1".into()));
+    assert_eq!(res.state, JobState::Passed);
+}
+
+#[tokio::test]
+async fn a_slot_only_connection_cannot_place_orders() {
+    let h = Harness::start("");
+    let _r = h.member_runner("r1", "10.0.0.7", linux()).await;
+    let mut hook = h.local_slot("alex").await;
+    let e = refused(&mut hook, &order("j1", req(512, 1, 600))).await;
+    assert_eq!(e.code, ProtocolErrorCode::Unauthorized);
+    let read = HubToBroker::Read(ReadCall {
+        req: 1,
+        request: ReadRequest::Runners,
+    });
+    assert_eq!(
+        refused(&mut hook, &read).await.code,
+        ProtocolErrorCode::Unauthorized
+    );
+    assert!(h.job_row("local:alex", "j1").await.is_none());
+    added(&mut hook, "ci", 3600).await;
+    hook.send(&acquire("ci")).await;
+    assert_eq!(granted(&mut hook).await.name, "ci");
+    assert!(released(&mut hook, "ci").await);
+}
+
+#[tokio::test]
+async fn a_slot_only_hello_from_a_joined_hub_is_refused() {
+    let h = Harness::start("");
+    let key = h.seed("laptop", MachineKind::Hub, "agent").await;
+    let mut c = h.dial(member_peer(&key, "10.0.0.20")).await;
+    c.send(&slot_hello("laptop")).await;
+    match c.hub().await {
+        BrokerToHub::Error(e) => assert_eq!(e.code, ProtocolErrorCode::Unauthorized),
+        other => panic!("expected a refusal, got {other:?}"),
+    }
+    assert!(c.closed().await);
 }

@@ -34,6 +34,11 @@ impl Engine {
                 "client connected",
                 &[("conn", &conn.to_string()), ("client", &client.label)],
             ),
+            Role::Slot(client) => self.diag(
+                Level::Info,
+                "slot hook connected",
+                &[("conn", &conn.to_string()), ("client", &client.label)],
+            ),
             Role::Runner(name) => self.diag(
                 Level::Info,
                 "runner connected",
@@ -48,6 +53,11 @@ impl Engine {
             Role::Hub(client) => self.diag(
                 Level::Info,
                 "client disconnected",
+                &[("conn", &conn.to_string()), ("client", &client.label)],
+            ),
+            Role::Slot(client) => self.diag(
+                Level::Info,
+                "slot hook disconnected",
                 &[("conn", &conn.to_string()), ("client", &client.label)],
             ),
             Role::Runner(name) => self.diag(

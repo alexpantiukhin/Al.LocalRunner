@@ -229,6 +229,49 @@ impl Engine {
                     "slots and unmanaged runners are served only to a local client on the broker's machine".into(),
                 )
             }
+            m @ (HubToBroker::SlotAcquire(_)
+            | HubToBroker::SlotRelease(_)
+            | HubToBroker::UnmanagedAdd(_)
+            | HubToBroker::UnmanagedRemove(_)) => self.slot_message(conn, m).await,
+            HubToBroker::Error(_) => {}
+        }
+    }
+
+    /// A message of a slot-only connection (a job hook): slots, unmanaged runners, heartbeat
+    /// and bye are served; anything else is refused with `unauthorized`.
+    pub(crate) async fn on_slot(
+        &mut self,
+        conn: ConnId,
+        client: Client,
+        frame: lr_abstractions::Frame,
+    ) {
+        let msg = match receive::<HubToBroker>(frame.as_bytes(), peer_kind(&client.endpoint)) {
+            Ok(Received::Message(m)) => m,
+            Ok(Received::Ignored(_)) => return,
+            Err(e) => {
+                if let Some(r) = e.refusal() {
+                    self.send(conn, &BrokerToHub::Error(r));
+                }
+                return;
+            }
+        };
+        match msg {
+            HubToBroker::Heartbeat | HubToBroker::Error(_) => {}
+            HubToBroker::Bye(_) => self.close(conn),
+            m @ (HubToBroker::SlotAcquire(_)
+            | HubToBroker::SlotRelease(_)
+            | HubToBroker::UnmanagedAdd(_)
+            | HubToBroker::UnmanagedRemove(_)) => self.slot_message(conn, m).await,
+            _ => self.error(
+                conn,
+                ProtocolErrorCode::Unauthorized,
+                "a slot-only connection serves only slots and unmanaged runners".into(),
+            ),
+        }
+    }
+
+    async fn slot_message(&mut self, conn: ConnId, msg: HubToBroker) {
+        match msg {
             HubToBroker::SlotAcquire(s) => self.slot_acquire(conn, &s.name).await,
             HubToBroker::SlotRelease(s) => self.slot_release(conn, &s.name).await,
             HubToBroker::UnmanagedAdd(a) => {
@@ -249,7 +292,7 @@ impl Engine {
                 };
                 self.send(conn, &reply);
             }
-            HubToBroker::Error(_) => {}
+            _ => {}
         }
     }
 
