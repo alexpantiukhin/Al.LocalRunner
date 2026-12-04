@@ -228,12 +228,9 @@ pub async fn remove_with(layout: &Layout, os: Os, name: &str) -> Reported {
         return out;
     };
     let files = HookFiles::of(os, &dir);
-    let (env, left, failure) = match remove_env(&dir, &files) {
-        Ok((env, left)) => match remove_hooks(os, &dir, name) {
-            Ok(()) => (Some(env), left, None),
-            Err(e) => (Some(env), left, Some(e)),
-        },
-        Err(e) => (None, Vec::new(), Some(e)),
+    let (env, left, outcome) = match remove_env(&dir, &files) {
+        Ok((env, left)) => (Some(env), left, remove_hooks(os, &dir, name)),
+        Err(e) => (None, Vec::new(), Err(e)),
     };
     let env_file = dir.join(".env");
     match outcome {
