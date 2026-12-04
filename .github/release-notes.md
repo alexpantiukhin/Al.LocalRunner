@@ -8,4 +8,4 @@
 
 **Fixed:** a broker that refused an order at intake stayed excluded for that order forever; it is now offered the order again after 300 s (#296).
 
-**Changed:** the plugin is at 0.24.0.
+**Changed:** the plugin is at 0.26.0.
