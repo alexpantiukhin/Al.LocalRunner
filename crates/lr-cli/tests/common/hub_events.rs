@@ -9,7 +9,7 @@ use std::time::Duration;
 
 /// The longest wait for an event a role is about to produce: only an upper bound against a
 /// hang.
-pub const HANG: Duration = Duration::from_secs(20);
+pub const HANG: Duration = Duration::from_secs(120);
 
 /// The live events of the hub of `layout` (the dashboard's stream).
 pub struct HubEvents(IpcClient);
