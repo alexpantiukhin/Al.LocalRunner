@@ -12,7 +12,7 @@ use std::process::Command;
 use std::time::Duration;
 use tokio::sync::broadcast::{error::RecvError, Receiver};
 
-const HANG: Duration = Duration::from_secs(30);
+const HANG: Duration = Duration::from_secs(20);
 
 fn layout(dir: &TempDir) -> Layout {
     let root = dir.path().join("state");
