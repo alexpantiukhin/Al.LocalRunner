@@ -228,14 +228,18 @@ impl Engine {
     /// Removes the registration `name` with its waiting or held slot: the reservation of the
     /// name first, then the registration, each in the store before memory. A failure of the
     /// first step changes nothing; a failure of the second leaves the registration in place and
-    /// the error says whether a reservation was released before it.
-    pub(crate) async fn unmanaged_remove(&mut self, name: &str) -> Result<(), ProtocolError> {
-        if !self.unmanaged.contains_key(name) {
+    /// the error says whether a reservation was released before it. The answer is the
+    /// directory the removed registration was stored with.
+    pub(crate) async fn unmanaged_remove(
+        &mut self,
+        name: &str,
+    ) -> Result<Option<String>, ProtocolError> {
+        let Some(dir) = self.unmanaged.get(name).map(|row| row.dir.clone()) else {
             return Err(refusal(
                 ProtocolErrorCode::Malformed,
                 format!("no unmanaged runner {name} is registered"),
             ));
-        }
+        };
         let released = self.reserves.contains_key(name);
         if released {
             self.store.drop_reserve(name).await.map_err(storage_error)?;
@@ -257,7 +261,7 @@ impl Engine {
         self.end_wait(name, None, &format!("unmanaged runner {name} was removed"));
         self.diag(Level::Info, "unmanaged runner removed", &[("runner", name)]);
         self.plan().await;
-        Ok(())
+        Ok(dir)
     }
 
     /// Drops the waiting request for `name` and tells its connection why, unless that

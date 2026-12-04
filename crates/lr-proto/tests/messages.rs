@@ -550,3 +550,17 @@ fn a_slot_only_hello_round_trips_and_a_plain_one_leaves_the_field_out() {
     let back: HubToBroker = decode(v.to_string().as_bytes()).unwrap();
     assert_eq!(back, msg);
 }
+
+#[test]
+fn an_unmanaged_done_without_a_directory_leaves_the_field_out_and_reads_an_old_one() {
+    let done = UnmanagedDone {
+        name: "ci".into(),
+        warnings: Vec::new(),
+        dir: None,
+    };
+    let v = serde_json::to_value(BrokerToHub::UnmanagedDone(done.clone())).unwrap();
+    assert!(v.get("dir").is_none(), "{v}");
+    let old = json!({"type": "unmanaged_done", "name": "ci", "warnings": []});
+    let back: BrokerToHub = decode(old.to_string().as_bytes()).unwrap();
+    assert_eq!(back, BrokerToHub::UnmanagedDone(done));
+}

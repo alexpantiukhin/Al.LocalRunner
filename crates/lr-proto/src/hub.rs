@@ -181,6 +181,9 @@ pub struct UnmanagedDone {
     pub name: String,
     /// Things the user should know about, such as a hook that could not be set.
     pub warnings: Vec<String>,
+    /// For a removal: the directory the removed registration was stored with.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dir: Option<String>,
 }
 
 /// Messages a hub sends to a broker.

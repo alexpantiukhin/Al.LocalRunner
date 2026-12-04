@@ -29,6 +29,7 @@ pub mod setup;
 pub mod slot_cmd;
 pub mod snapshot_cmd;
 pub mod timefmt;
+pub mod unmanaged_cmd;
 pub mod up_cmd;
 pub mod upgrade_cmd;
 pub mod upgrade_compose;
@@ -397,6 +398,13 @@ pub enum Command {
         /// What to do.
         #[command(subcommand)]
         action: SlotAction,
+    },
+    /// Unmanaged runners: a GitHub Actions runner on this machine that the broker does not
+    /// start, wired to the broker with job hooks so its jobs take the slot of the whole pool.
+    Unmanaged {
+        /// What to do.
+        #[command(subcommand)]
+        action: UnmanagedAction,
     },
     /// Clients (hubs) of the broker.
     Client {
@@ -1118,6 +1126,15 @@ pub async fn run(cli: Cli) -> i32 {
                 log,
             } => slot_cmd::acquire(&layout, &name, max_wait, &log).await,
             SlotAction::Release { name, log } => slot_cmd::release(&layout, &name, &log).await,
+        }),
+        Command::Unmanaged { action } => Ok(match action {
+            UnmanagedAction::Add {
+                name,
+                kind,
+                dir,
+                ttl,
+            } => unmanaged_cmd::add(&layout, &name, kind, dir.as_deref(), ttl).await,
+            UnmanagedAction::Remove { name } => unmanaged_cmd::remove(&layout, &name).await,
         }),
         Command::Client { action } => match action {
             ClientAction::List => {

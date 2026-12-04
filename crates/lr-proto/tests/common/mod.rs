@@ -549,6 +549,7 @@ pub fn broker_to_hub() -> Vec<BrokerToHub> {
         BrokerToHub::UnmanagedDone(UnmanagedDone {
             name: "ci".into(),
             warnings: vec!["hook not set".into()],
+            dir: Some("/opt/actions-runner".into()),
         }),
         BrokerToHub::Error(protocol_error()),
     ]

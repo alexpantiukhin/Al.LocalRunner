@@ -609,6 +609,39 @@ pub enum SlotAction {
     },
 }
 
+/// The kind of an unmanaged runner.
+#[derive(ValueEnum, Debug, Clone, Copy, PartialEq, Eq)]
+pub enum UnmanagedKindArg {
+    /// A GitHub Actions self-hosted runner.
+    Actions,
+}
+
+/// `unmanaged ...`: runners the broker does not start.
+#[derive(Subcommand, Debug)]
+pub enum UnmanagedAction {
+    /// Register a GitHub Actions runner NAME and write its job hooks and the two `.env` lines
+    /// under `--dir`. The runner is not restarted: restart it so it reads `.env`.
+    Add {
+        /// Name of the runner; the hooks call `slot acquire` and `slot release` with it.
+        name: String,
+        /// Kind of the runner.
+        #[arg(long, value_enum, default_value = "actions")]
+        kind: UnmanagedKindArg,
+        /// The directory of the Actions runner (where its `.env` lives); required for `actions`.
+        #[arg(long, value_name = "DIR")]
+        dir: Option<PathBuf>,
+        /// How long a held slot lives without `slot release`: `90s`, `15m` or `2h`.
+        #[arg(long, value_name = "TIME", default_value = "6h", value_parser = super::upgrade_cmd::parse_duration)]
+        ttl: std::time::Duration,
+    },
+    /// Unregister runner NAME, give its slot back and delete the hook files and `.env` lines
+    /// `unmanaged add` wrote.
+    Remove {
+        /// Name the runner was registered with.
+        name: String,
+    },
+}
+
 /// A role for `init`, `install` and `autostart`.
 #[derive(ValueEnum, Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RoleArg {

@@ -367,6 +367,21 @@ async fn a_second_acquire_of_a_waiting_name_replaces_the_first() {
 }
 
 #[tokio::test]
+async fn remove_answers_with_the_stored_directory() {
+    let h = Harness::start("");
+    let mut alex = h.local_hub("alex").await;
+    added(&mut alex, "ci", 3600).await;
+    alex.send(&remove("ci")).await;
+    match alex.hub().await {
+        BrokerToHub::UnmanagedDone(d) => {
+            assert_eq!(d.name, "ci");
+            assert_eq!(d.dir.as_deref(), Some("/opt/actions-runner"));
+        }
+        other => panic!("expected unmanaged_done, got {other:?}"),
+    }
+}
+
+#[tokio::test]
 async fn remove_drops_waiting_and_held_slots() {
     let h = Harness::start("");
     let mut r = h.member_runner("r1", "10.0.0.7", linux()).await;

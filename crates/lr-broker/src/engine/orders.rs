@@ -275,16 +275,21 @@ impl Engine {
             HubToBroker::UnmanagedAdd(a) => {
                 let name = a.name.clone();
                 let reply = match self.unmanaged_add(a).await {
-                    Ok(warnings) => BrokerToHub::UnmanagedDone(UnmanagedDone { name, warnings }),
+                    Ok(warnings) => BrokerToHub::UnmanagedDone(UnmanagedDone {
+                        name,
+                        warnings,
+                        dir: None,
+                    }),
                     Err(e) => BrokerToHub::Error(e),
                 };
                 self.send(conn, &reply);
             }
             HubToBroker::UnmanagedRemove(r) => {
                 let reply = match self.unmanaged_remove(&r.name).await {
-                    Ok(()) => BrokerToHub::UnmanagedDone(UnmanagedDone {
+                    Ok(dir) => BrokerToHub::UnmanagedDone(UnmanagedDone {
                         name: r.name,
                         warnings: Vec::new(),
+                        dir,
                     }),
                     Err(e) => BrokerToHub::Error(e),
                 };
