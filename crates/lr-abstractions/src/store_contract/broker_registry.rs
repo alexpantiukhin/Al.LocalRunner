@@ -3,6 +3,7 @@
 use super::fixtures::{at, code, join, machine, runner};
 use crate::store::{
     BrokerStore, MachineKind, OutboxBacklog, OutboxKind, ReserveRow, RunnerState, StoreError,
+    UnmanagedRow,
 };
 use lr_core::JobId;
 
@@ -187,6 +188,44 @@ pub async fn reserves_are_stored_replaced_and_dropped(store: &dyn BrokerStore) {
     assert!(store.drop_reserve("a").await.unwrap());
     assert!(!store.drop_reserve("a").await.unwrap());
     assert_eq!(store.reserves().await.unwrap(), vec![reserve("b", 1024)]);
+}
+
+fn unmanaged_row(name: &str, ttl_s: u64) -> UnmanagedRow {
+    UnmanagedRow {
+        name: name.into(),
+        kind: "github-actions".into(),
+        dir: Some("/work/a".into()),
+        ttl_s,
+        registered_at: at(1),
+        last_hook_at: None,
+        last_hook: None,
+    }
+}
+
+/// A registration of an unmanaged runner is stored whole, listed by name, replaced by the same
+/// name, touched by a hook and dropped; touching or dropping an unknown name says so.
+pub async fn unmanaged_rows_are_stored_replaced_touched_and_dropped(store: &dyn BrokerStore) {
+    assert!(store.unmanaged().await.unwrap().is_empty());
+    store.put_unmanaged(unmanaged_row("b", 60)).await.unwrap();
+    store.put_unmanaged(unmanaged_row("a", 60)).await.unwrap();
+    assert_eq!(
+        store.unmanaged().await.unwrap(),
+        vec![unmanaged_row("a", 60), unmanaged_row("b", 60)]
+    );
+    store.put_unmanaged(unmanaged_row("a", 120)).await.unwrap();
+    assert_eq!(store.unmanaged().await.unwrap()[0], unmanaged_row("a", 120));
+    assert!(store.touch_unmanaged("a", at(5), "acquire").await.unwrap());
+    let touched = store.unmanaged().await.unwrap().remove(0);
+    assert_eq!(touched.last_hook_at, Some(at(5)));
+    assert_eq!(touched.last_hook.as_deref(), Some("acquire"));
+    assert_eq!(touched.ttl_s, 120);
+    assert!(!store.touch_unmanaged("zzz", at(6), "acquire").await.unwrap());
+    assert!(store.drop_unmanaged("a").await.unwrap());
+    assert!(!store.drop_unmanaged("a").await.unwrap());
+    assert_eq!(
+        store.unmanaged().await.unwrap(),
+        vec![unmanaged_row("b", 60)]
+    );
 }
 
 /// A code is found by its hash, with its current uses; an unknown hash finds nothing.

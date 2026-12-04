@@ -104,6 +104,7 @@ macro_rules! broker_store_contract {
             broker_registry::a_hub_label_is_taken_by_one_hub_at_a_time,
             broker_registry::join_code_found_by_hash,
             broker_registry::reserves_are_stored_replaced_and_dropped,
+            broker_registry::unmanaged_rows_are_stored_replaced_touched_and_dropped,
             broker_registry::invalid_codes_refused_without_spending_a_use,
             broker_registry::taken_name_refused_until_revoked,
             broker_registry::machine_found_by_key_and_last_seen_updated,

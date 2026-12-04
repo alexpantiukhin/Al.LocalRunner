@@ -378,6 +378,25 @@ pub struct ReserveRow {
     pub expires_at: Timestamp,
 }
 
+/// Row of `unmanaged`: a runner started outside the broker that registered for lifecycle hooks.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UnmanagedRow {
+    /// Name of the runner; the key of the row.
+    pub name: String,
+    /// Kind of the runner.
+    pub kind: String,
+    /// Working directory it runs in, when known.
+    pub dir: Option<String>,
+    /// Seconds a registration lives without a hook.
+    pub ttl_s: u64,
+    /// When it registered.
+    pub registered_at: Timestamp,
+    /// When the last hook arrived.
+    pub last_hook_at: Option<Timestamp>,
+    /// Event of the last hook.
+    pub last_hook: Option<String>,
+}
+
 /// A join with a code, recorded atomically with spending one use.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Join {

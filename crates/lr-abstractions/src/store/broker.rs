@@ -1,7 +1,7 @@
 use super::broker_rows::{
     Admission, Applied, Inbound, Intake, JobKey, JobRecord, JobSpecRow, Join, JoinCodeRow,
     LogAppend, MachineRow, OrderRow, Placement, PruneLimits, PruneReport, ReserveRow, Revoked,
-    RunnerRow, RunnerState, StepUpdate, Transition,
+    RunnerRow, RunnerState, StepUpdate, Transition, UnmanagedRow,
 };
 use super::query::{JobFilter, Stats, StatsQuery};
 use super::{OutboxBacklog, OutboxEntry, OutboxKind, StoreError};
@@ -150,6 +150,23 @@ pub trait BrokerStore: Send + Sync {
 
     /// All reservations, by name.
     async fn reserves(&self) -> Result<Vec<ReserveRow>, StoreError>;
+
+    /// Stores the registration of an unmanaged runner, replacing the one of the same name.
+    async fn put_unmanaged(&self, row: UnmanagedRow) -> Result<(), StoreError>;
+
+    /// Drops the registration `name`; `false` when there is none.
+    async fn drop_unmanaged(&self, name: &str) -> Result<bool, StoreError>;
+
+    /// All registrations of unmanaged runners, by name.
+    async fn unmanaged(&self) -> Result<Vec<UnmanagedRow>, StoreError>;
+
+    /// Records a hook of `event` at `at` on the registration `name`; `false` when there is none.
+    async fn touch_unmanaged(
+        &self,
+        name: &str,
+        at: Timestamp,
+        event: &str,
+    ) -> Result<bool, StoreError>;
 
     /// Records a join and spends one use of the code in one write, so an interrupted join
     /// costs no use (spec 3.8). Fails without any change when the code is unknown, expired,
