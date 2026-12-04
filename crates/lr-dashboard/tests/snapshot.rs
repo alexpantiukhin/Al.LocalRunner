@@ -230,7 +230,10 @@ fn the_nodes_tab_lists_an_unmanaged_runner_with_a_state_and_the_pool_share() {
     }))
     .unwrap()];
     let html = render_snapshot(&snap, &[]);
-    assert!(html.contains("\"name\":\"gh-held\""), "the runner is in the page data");
+    assert!(
+        html.contains("\"name\":\"gh-held\""),
+        "the runner is in the page data"
+    );
     assert!(html.contains("\"kind\":\"unmanaged\"") && html.contains("\"state\":\"held\""));
     let graph = &html[html.find("function graphRunner(").unwrap()..];
     let graph = &graph[..graph.find("function graphMachine(").unwrap()];
