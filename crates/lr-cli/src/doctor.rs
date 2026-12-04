@@ -784,8 +784,9 @@ pub trait HookFacts {
     fn exists(&self, path: &Path) -> bool;
     /// Whether `<dir>/.env` sets both hook variables.
     fn env_sets_both_hooks(&self, dir: &Path) -> bool;
-    /// The last non-empty lines of the file `path`, oldest first; empty when the file is missing.
-    fn log_lines(&self, path: &Path) -> Vec<String>;
+    /// The non-empty lines of the file `path`, oldest first; none when the file is missing, an
+    /// error when it cannot be read.
+    fn log_lines(&self, path: &Path) -> std::io::Result<Vec<String>>;
 }
 
 /// The facts of this machine.
@@ -804,17 +805,30 @@ impl HookFacts for HostHookFacts {
     fn env_sets_both_hooks(&self, dir: &Path) -> bool {
         crate::unmanaged_hooks::env_sets_both_hooks(dir)
     }
-    fn log_lines(&self, path: &Path) -> Vec<String> {
-        let Ok(text) = std::fs::read_to_string(path) else {
-            return Vec::new();
+    fn log_lines(&self, path: &Path) -> std::io::Result<Vec<String>> {
+        use std::io::{Read, Seek, SeekFrom};
+        let mut file = match std::fs::File::open(path) {
+            Ok(file) => file,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+            Err(e) => return Err(e),
         };
-        let lines: Vec<&str> = text.lines().filter(|l| !l.trim().is_empty()).collect();
-        let from = lines.len().saturating_sub(HOOK_LOG_LINES);
-        lines[from..].iter().map(|l| l.to_string()).collect()
+        let cut = file.metadata()?.len().saturating_sub(HOOK_LOG_BYTES);
+        file.seek(SeekFrom::Start(cut))?;
+        let mut bytes = Vec::new();
+        file.read_to_end(&mut bytes)?;
+        let text = String::from_utf8_lossy(&bytes);
+        let mut lines = text.lines();
+        if cut > 0 {
+            lines.next();
+        }
+        Ok(lines
+            .filter(|l| !l.trim().is_empty())
+            .map(str::to_string)
+            .collect())
     }
 }
 
-const HOOK_LOG_LINES: usize = 200;
+const HOOK_LOG_BYTES: u64 = 1024 * 1024;
 
 const HOOK_LOG_WINDOW_MS: u64 = 24 * 3600 * 1000;
 
@@ -862,16 +876,25 @@ pub fn unmanaged_checks(infos: &[lr_proto::RunnerInfo], facts: &dyn HookFacts) -
                 found.push(format!("{}: missing {}; {fix}", r.name, missing.join(", ")));
             }
             let now = facts.now();
-            let cause = facts.log_lines(&files.log).into_iter().find(|line| {
-                crate::commands::timefmt::parse_time(line)
-                    .is_some_and(|at| now.millis_since(at) < HOOK_LOG_WINDOW_MS)
-            });
-            if let Some(line) = cause {
-                found.push(format!(
-                    "{}: the hook log {} says: {line}",
+            match facts.log_lines(&files.log) {
+                Err(e) => found.push(format!(
+                    "{}: cannot read the hook log {}: {e}; check that the file can be read, or remove it",
                     r.name,
                     files.log.display()
-                ));
+                )),
+                Ok(lines) => {
+                    let cause = lines.into_iter().find(|line| {
+                        crate::commands::timefmt::parse_time(line)
+                            .is_some_and(|at| now.millis_since(at) < HOOK_LOG_WINDOW_MS)
+                    });
+                    if let Some(line) = cause {
+                        found.push(format!(
+                            "{}: the hook log {} says: {line}",
+                            r.name,
+                            files.log.display()
+                        ));
+                    }
+                }
             }
         }
         if found.is_empty() {
@@ -895,8 +918,7 @@ pub fn unmanaged_checks(infos: &[lr_proto::RunnerInfo], facts: &dyn HookFacts) -
 }
 
 /// One warning per broker problem of the runners listing (a broker that cannot be reached): the
-/// unmanaged runners of that broker, if it has any, cannot be checked, and their hooks start jobs
-/// without a slot until it answers.
+/// state of the unmanaged runners registered in that broker, if any, is unknown from here.
 pub fn unmanaged_unreachable_checks(problems: &[String]) -> Vec<Check> {
     problems
         .iter()
@@ -906,7 +928,7 @@ pub fn unmanaged_unreachable_checks(problems: &[String]) -> Vec<Check> {
                 "unmanaged runners",
                 Status::Warn,
                 format!(
-                    "{p}; its unmanaged runners, if any, cannot be checked, and their hooks start jobs without a slot until it answers"
+                    "{p}; this machine cannot reach that broker, so the state of the unmanaged runners registered in it, if any, is unknown; check the broker, or run `localrunner doctor` on its machine"
                 ),
             )
         })

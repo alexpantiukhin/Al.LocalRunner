@@ -728,6 +728,7 @@ mod unmanaged_doctor {
         files: BTreeSet<PathBuf>,
         env: bool,
         log: Vec<String>,
+        log_error: Option<std::io::ErrorKind>,
     }
 
     impl Facts {
@@ -742,6 +743,7 @@ mod unmanaged_doctor {
                 .collect(),
                 env: true,
                 log: Vec::new(),
+                log_error: None,
             }
         }
     }
@@ -759,8 +761,11 @@ mod unmanaged_doctor {
         fn env_sets_both_hooks(&self, _: &Path) -> bool {
             self.env
         }
-        fn log_lines(&self, _: &Path) -> Vec<String> {
-            self.log.clone()
+        fn log_lines(&self, _: &Path) -> std::io::Result<Vec<String>> {
+            match &self.log_error {
+                Some(kind) => Err(std::io::Error::new(*kind, "denied")),
+                None => Ok(self.log.clone()),
+            }
         }
     }
 
@@ -877,6 +882,34 @@ mod unmanaged_doctor {
         assert!(d.contains("the broker cannot be reached"), "{d}");
         assert!(!d.contains("the release was not sent"), "{d}");
         assert!(!d.contains("too old"), "{d}");
+    }
+
+    #[test]
+    fn doctor_warns_when_the_hook_log_cannot_be_read() {
+        let mut facts = Facts::complete();
+        facts.log_error = Some(std::io::ErrorKind::PermissionDenied);
+        let found = unmanaged_checks(&[runner(Some(NOW))], &facts);
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert_eq!(found[0].status, Status::Warn);
+        let d = &found[0].detail;
+        assert!(d.contains("cannot read the hook log") && d.contains("denied"), "{d}");
+        assert!(d.contains("check that the file can be read"), "{d}");
+    }
+
+    #[test]
+    fn the_host_reads_a_log_of_any_length_and_tells_a_missing_file_from_an_unreadable_one() {
+        use lr_cli::doctor::HostHookFacts;
+        let dir = crate::common::TempDir::new("hook-log");
+        let log = dir.path().join("localrunner-hook.log");
+        assert!(HostHookFacts.log_lines(&log).unwrap().is_empty());
+        let body: String = (0..450).map(|i| format!("line {i}\n")).collect();
+        std::fs::write(&log, body).unwrap();
+        let lines = HostHookFacts.log_lines(&log).unwrap();
+        assert_eq!(lines.len(), 450);
+        assert_eq!(lines[0], "line 0");
+        let folder = dir.path().join("a-folder");
+        std::fs::create_dir(&folder).unwrap();
+        assert!(HostHookFacts.log_lines(&folder).is_err());
     }
 
     #[test]
