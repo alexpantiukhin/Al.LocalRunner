@@ -14,9 +14,9 @@ mod moved_broker;
 mod queue;
 mod selection;
 mod senders;
-mod slots;
 mod services;
 mod single_machine;
+mod slots;
 mod support;
 mod two_machines;
 

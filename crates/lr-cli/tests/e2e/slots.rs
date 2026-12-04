@@ -69,7 +69,10 @@ async fn a_workflow_slot_waits_for_a_running_order_and_the_order_after_it_waits_
         })
     };
     slot_reaches(&main, UnmanagedState::Waiting).await;
-    assert!(!acquiring.is_finished(), "the slot waits for the running order");
+    assert!(
+        !acquiring.is_finished(),
+        "the slot waits for the running order"
+    );
 
     gate.open();
     let first = until_exit(running_client, &running, HANG).await;
@@ -80,7 +83,10 @@ async fn a_workflow_slot_waits_for_a_running_order_and_the_order_after_it_waits_
         .unwrap();
     assert_eq!(hooked.code, 0, "{hooked:?}");
     assert!(
-        hooked.stdout.iter().any(|l| l.starts_with("slot granted until")),
+        hooked
+            .stdout
+            .iter()
+            .any(|l| l.starts_with("slot granted until")),
         "{hooked:?}"
     );
     slot_reaches(&main, UnmanagedState::Held).await;
@@ -109,7 +115,10 @@ async fn a_workflow_slot_waits_for_a_running_order_and_the_order_after_it_waits_
 fn reserve_is_no_longer_a_command() {
     let out = std::process::Command::new(env!("CARGO_BIN_EXE_localrunner"))
         .args(["reserve", "list"])
-        .env("LOCALRUNNER_STATE_DIR", std::env::temp_dir().join("lr-e2e-no-state"))
+        .env(
+            "LOCALRUNNER_STATE_DIR",
+            std::env::temp_dir().join("lr-e2e-no-state"),
+        )
         .output()
         .expect("the binary runs");
     assert!(!out.status.success());
