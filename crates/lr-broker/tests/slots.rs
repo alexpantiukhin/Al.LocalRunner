@@ -1082,3 +1082,54 @@ async fn a_lapsed_slot_announces_its_change_also_when_the_store_drop_fails() {
     assert_eq!(changed(&mut h), ["ci"]);
     assert_eq!(state_of(&mut hook, "ci").await, UnmanagedState::Idle);
 }
+
+#[tokio::test]
+async fn a_grant_that_cannot_be_recorded_denies_the_waiting_hook() {
+    let h = Harness::start("");
+    let mut hook = h.local_hub("alex").await;
+    added(&mut hook, "ci", 3600).await;
+    FaultyStore::set(&h.faults.fail_reserve);
+    hook.send(&acquire("ci")).await;
+    let d = denied(&mut hook).await;
+    assert!(
+        d.message.contains("could not record the grant"),
+        "{}",
+        d.message
+    );
+    FaultyStore::clear(&h.faults.fail_reserve);
+    assert_eq!(state_of(&mut hook, "ci").await, UnmanagedState::Idle);
+    assert!(h.store.reserves().await.unwrap().is_empty());
+    hook.send(&acquire("ci")).await;
+    assert_eq!(granted(&mut hook).await.name, "ci");
+}
+
+#[tokio::test]
+async fn re_adding_with_another_directory_is_refused_and_the_same_one_keeps_the_hook_record() {
+    let h = Harness::start("");
+    let mut hook = h.local_hub("alex").await;
+    added(&mut hook, "ci", 3600).await;
+    h.clock.advance(Duration::from_secs(5));
+    hook.send(&acquire("ci")).await;
+    granted(&mut hook).await;
+    let other = HubToBroker::UnmanagedAdd(UnmanagedAdd {
+        name: "ci".into(),
+        kind: UnmanagedKind::Actions,
+        dir: Some("/opt/other-runner".into()),
+        ttl_s: 3600,
+    });
+    let e = refused(&mut hook, &other).await;
+    assert_eq!(e.code, ProtocolErrorCode::NameTaken);
+    assert!(
+        e.message.contains("/opt/actions-runner") && e.message.contains("unmanaged remove ci"),
+        "{}",
+        e.message
+    );
+    assert_eq!(
+        h.store.unmanaged().await.unwrap()[0].dir.as_deref(),
+        Some("/opt/actions-runner")
+    );
+    added(&mut hook, "ci", 7200).await;
+    let (_, u) = unmanaged_of(&mut hook, "ci").await.expect("registered");
+    assert_eq!(u.hooks_seen_at, Some(Timestamp(START).plus_secs(5)));
+    assert_eq!(u.last_hook.as_deref(), Some("acquire"));
+}

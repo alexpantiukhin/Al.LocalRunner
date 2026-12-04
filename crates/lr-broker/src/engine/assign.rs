@@ -72,17 +72,26 @@ impl Engine {
         self.note_waits(&plan.waiting);
         self.note_offline(&plan.waiting, now);
         self.note_rules(&plan.waiting);
+        let mut again = false;
         for a in plan.assignments {
-            self.assign(a, now).await;
+            again |= self.assign(a, now).await;
         }
         self.report();
+        if again {
+            Box::pin(self.plan()).await;
+        }
     }
 
-    async fn assign(&mut self, a: Assignment, now: Timestamp) {
+    async fn assign(&mut self, a: Assignment, now: Timestamp) -> bool {
         if let Some(name) = slot_name(&a.job) {
             let name = name.to_string();
             return self.grant_slot(&name, now).await;
         }
+        self.assign_order(a, now).await;
+        false
+    }
+
+    async fn assign_order(&mut self, a: Assignment, now: Timestamp) {
         let Some(i) = self.queue.iter().position(|j| j.internal == a.job) else {
             return;
         };

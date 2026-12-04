@@ -135,7 +135,7 @@ pub fn write_hooks_with(
     name: &str,
     flags: &HookFlags,
 ) -> io::Result<HookFiles> {
-    check_hooks(os, dir)?;
+    check_hooks(os, dir, name)?;
     let files = HookFiles::of(os, dir);
     if let Some(parent) = files.started.parent() {
         std::fs::create_dir_all(parent)?;
@@ -251,24 +251,42 @@ pub fn env_sets_both_hooks(dir: &Path) -> bool {
     seen == [true, true]
 }
 
-/// Removes the lines of the two hook variables from `<dir>/.env` and keeps every other byte;
-/// the file stays even when it ends up empty.
-pub fn remove_env(dir: &Path) -> io::Result<EnvChange> {
+/// Removes from `<dir>/.env` the lines of the two hook variables whose value is the path of the
+/// matching file of `files` (what `unmanaged add` wrote) and keeps every other byte, the file
+/// even when it ends up empty. The answer lists the lines of those variables that point
+/// elsewhere and were left (`NAME=value`).
+pub fn remove_env(dir: &Path, files: &HookFiles) -> io::Result<(EnvChange, Vec<String>)> {
     let path = dir.join(".env");
     let Some(text) = read_env(&path)? else {
-        return Ok(EnvChange::Unchanged);
+        return Ok((EnvChange::Unchanged, Vec::new()));
     };
+    let ours = [
+        files.started.display().to_string(),
+        files.completed.display().to_string(),
+    ];
     let mut out: Vec<u8> = Vec::with_capacity(text.len());
+    let mut left = Vec::new();
     for segment in text.split_inclusive(|b| *b == b'\n') {
-        if our_var(body(segment).0).is_none() {
+        let line = body(segment).0;
+        let Some(at) = our_var(line) else {
+            out.extend_from_slice(segment);
+            continue;
+        };
+        let value = line
+            .split(|b| *b == b'=')
+            .skip(1)
+            .collect::<Vec<_>>()
+            .join(&b'=');
+        if value.trim_ascii() != ours[at].as_bytes() {
+            left.push(String::from_utf8_lossy(line).trim().to_string());
             out.extend_from_slice(segment);
         }
     }
     if out == text {
-        return Ok(EnvChange::Unchanged);
+        return Ok((EnvChange::Unchanged, left));
     }
     std::fs::write(&path, out)?;
-    Ok(EnvChange::Changed)
+    Ok((EnvChange::Changed, left))
 }
 
 enum Owner {
@@ -296,18 +314,30 @@ fn owner_of(path: &Path) -> io::Result<Owner> {
 }
 
 /// Fails, writing nothing, when a hook file of `dir` exists and was not written by
-/// `unmanaged add` (it has no marker line).
-pub fn check_hooks(os: Os, dir: &Path) -> io::Result<()> {
+/// `unmanaged add` (it has no marker line), or was written for another runner than `name`.
+pub fn check_hooks(os: Os, dir: &Path, name: &str) -> io::Result<()> {
     let files = HookFiles::of(os, dir);
     for path in [&files.started, &files.completed] {
-        if let Owner::Foreign = owner_of(path)? {
-            return Err(io::Error::new(
-                io::ErrorKind::AlreadyExists,
-                format!(
-                    "{} exists and is not written by localrunner; nothing is written",
-                    path.display()
-                ),
-            ));
+        match owner_of(path)? {
+            Owner::Foreign => {
+                return Err(io::Error::new(
+                    io::ErrorKind::AlreadyExists,
+                    format!(
+                        "{} exists and is not written by localrunner; nothing is written",
+                        path.display()
+                    ),
+                ))
+            }
+            Owner::Runner(other) if other != name => {
+                return Err(io::Error::new(
+                    io::ErrorKind::AlreadyExists,
+                    format!(
+                        "{} belongs to unmanaged runner {other}, which uses this directory; one Actions runner directory serves one registration: remove {other} first (localrunner unmanaged remove {other}); nothing is written",
+                        path.display()
+                    ),
+                ))
+            }
+            _ => {}
         }
     }
     Ok(())

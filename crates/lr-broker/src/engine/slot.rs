@@ -197,14 +197,28 @@ impl Engine {
                 ));
             }
         }
+        let old = self.unmanaged.get(&name);
+        if let (Some(old_dir), Some(dir)) = (old.and_then(|o| o.dir.as_deref()), req.dir.as_deref())
+        {
+            if old_dir != dir {
+                return Err(refusal(
+                    ProtocolErrorCode::NameTaken,
+                    format!(
+                        "unmanaged runner {name} is registered for {old_dir}, not {dir}; its hooks there stay active: remove it first: localrunner unmanaged remove {name}"
+                    ),
+                ));
+            }
+        }
+        let (last_hook_at, last_hook) =
+            old.map_or((None, None), |o| (o.last_hook_at, o.last_hook.clone()));
         let row = UnmanagedRow {
             name: name.clone(),
             kind,
             dir: req.dir,
             ttl_s: req.ttl_s,
             registered_at: self.now(),
-            last_hook_at: None,
-            last_hook: None,
+            last_hook_at,
+            last_hook,
         };
         let keep_slot = self.held_slot(&name).is_some();
         self.store
@@ -423,12 +437,14 @@ impl Engine {
 
     /// Grants the slot `name` the planner started: it becomes a reservation of the whole pool
     /// and the waiting hook is told when it lapses.
-    pub(crate) async fn grant_slot(&mut self, name: &str, now: Timestamp) {
+    /// A grant that cannot be recorded answers the waiting hook with a denial, so it fails open
+    /// and starts its job, and the result tells the planner to run again.
+    pub(crate) async fn grant_slot(&mut self, name: &str, now: Timestamp) -> bool {
         let Some(conn) = self.slot_waits.get(name).map(|w| w.conn) else {
-            return;
+            return false;
         };
         let Some(ttl_s) = self.unmanaged.get(name).map(|r| r.ttl_s) else {
-            return;
+            return false;
         };
         let group = self.slot_client(conn).map(|c| {
             let view = client_view(&c);
@@ -436,11 +452,21 @@ impl Engine {
         });
         let row = self.slot_row(name, ttl_s, now);
         if let Err(e) = self.reserve_put(row.clone()).await {
-            return self.diag(
+            self.diag(
                 Level::Error,
-                "storage failed: a slot was not granted; it waits on",
+                "storage failed: a slot was not granted; the waiting hook is denied",
                 &[("runner", name), ("error", &e)],
             );
+            self.slot_waits.remove(name);
+            self.deny(
+                conn,
+                name,
+                format!(
+                    "the broker could not record the grant: {e}; the job starts without a slot"
+                ),
+            );
+            self.unmanaged_changed(name);
+            return true;
         }
         self.slot_waits.remove(name);
         if let Some(group) = group {
@@ -455,6 +481,7 @@ impl Engine {
                 expires_at: row.expires_at,
             }),
         );
+        false
     }
 
     fn slot_client(&self, conn: ConnId) -> Option<Client> {

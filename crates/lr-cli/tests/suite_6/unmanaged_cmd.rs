@@ -280,9 +280,15 @@ fn write_env_and_remove_env_leave_comments_and_longer_names_alone() {
     let (s, c) = lines_of(&files);
     write_env(dir.path(), &files).unwrap();
     assert_eq!(env_bytes(&dir), format!("{other}{s}\n{c}\n").into_bytes());
-    assert_eq!(remove_env(dir.path()).unwrap(), EnvChange::Changed);
+    assert_eq!(
+        remove_env(dir.path(), &files).unwrap().0,
+        EnvChange::Changed
+    );
     assert_eq!(env_bytes(&dir), other.into_bytes());
-    assert_eq!(remove_env(dir.path()).unwrap(), EnvChange::Unchanged);
+    assert_eq!(
+        remove_env(dir.path(), &files).unwrap().0,
+        EnvChange::Unchanged
+    );
 }
 
 #[test]
@@ -290,17 +296,20 @@ fn remove_env_keeps_every_other_byte_and_never_deletes_the_file() {
     let dir = TempDir::new("env-remove-bytes");
     let files = env_of(&dir, b"A=1\r\n\n  \n");
     write_env(dir.path(), &files).unwrap();
-    assert_eq!(remove_env(dir.path()).unwrap(), EnvChange::Changed);
+    assert_eq!(
+        remove_env(dir.path(), &files).unwrap().0,
+        EnvChange::Changed
+    );
     assert_eq!(env_bytes(&dir), b"A=1\r\n\n  \n");
     let blank = TempDir::new("env-blank-only");
     let files = env_of(&blank, b"\n\n");
     write_env(blank.path(), &files).unwrap();
-    remove_env(blank.path()).unwrap();
+    remove_env(blank.path(), &files).unwrap();
     assert_eq!(env_bytes(&blank), b"\n\n");
     let own = TempDir::new("env-only-ours");
     let files = write_hooks(Os::Linux, own.path(), &exe(), "ci").unwrap();
     write_env(own.path(), &files).unwrap();
-    remove_env(own.path()).unwrap();
+    remove_env(own.path(), &files).unwrap();
     assert_eq!(env_bytes(&own), b"");
 }
 
@@ -554,7 +563,9 @@ async fn add_says_so_when_the_files_cannot_be_written_after_the_registration() {
     assert_eq!(out.code, 1);
     assert!(out.stdout.is_empty(), "{out:?}");
     assert!(
-        out.stderr[0].contains("ci is registered, but its hook files could not be written"),
+        out.stderr[0].contains("ci is registered, but its hook files could not be written")
+            && out.stderr[0].contains("unmanaged add ci --dir")
+            && out.stderr[0].contains("unmanaged remove ci"),
         "{out:?}"
     );
 }
@@ -660,4 +671,111 @@ async fn add_with_flags_writes_absolute_flags_into_the_scripts_and_a_rerun_repla
     assert_eq!(again.code, 0, "{again:?}");
     let text = std::fs::read_to_string(&files.started).unwrap();
     assert!(!text.contains("--state-dir"), "{text}");
+}
+
+#[test]
+fn remove_env_deletes_only_lines_that_point_at_our_hook_files() {
+    let dir = TempDir::new("env-foreign-values");
+    let files = HookFiles::of(Os::Linux, dir.path());
+    let foreign = format!("{JOB_STARTED_VAR}=/other/started.sh");
+    let swapped = format!("{JOB_COMPLETED_VAR}={}", files.started.display());
+    let (s, c) = lines_of(&files);
+    std::fs::write(
+        dir.path().join(".env"),
+        format!("A=1\n{foreign}\n{swapped}\n{s}\n{c}\n"),
+    )
+    .unwrap();
+    let (change, left) = remove_env(dir.path(), &files).unwrap();
+    assert_eq!(change, EnvChange::Changed);
+    assert_eq!(left, vec![foreign.clone(), swapped.clone()]);
+    assert_eq!(
+        env_bytes(&dir),
+        format!("A=1\n{foreign}\n{swapped}\n").into_bytes()
+    );
+    let (change, left) = remove_env(dir.path(), &files).unwrap();
+    assert_eq!(change, EnvChange::Unchanged);
+    assert_eq!(left.len(), 2);
+}
+
+#[test]
+fn write_hooks_refuses_a_directory_that_another_runner_uses() {
+    let dir = TempDir::new("hooks-other-runner-dir");
+    let files = write_hooks(Os::Linux, dir.path(), &exe(), "ci").unwrap();
+    let before = std::fs::read_to_string(&files.started).unwrap();
+    let err = write_hooks(Os::Linux, dir.path(), &exe(), "other").unwrap_err();
+    let text = err.to_string();
+    assert!(
+        text.contains("unmanaged runner ci") && text.contains("unmanaged remove ci"),
+        "{text}"
+    );
+    assert_eq!(std::fs::read_to_string(&files.started).unwrap(), before);
+    write_hooks(Os::Linux, dir.path(), &exe(), "ci").unwrap();
+}
+
+#[tokio::test]
+async fn add_refuses_a_directory_of_another_runner_before_registering() {
+    let dir = TempDir::new("add-other-runner");
+    let layout = layout(&dir);
+    let runner = spaced_runner_dir(&dir);
+    write_hooks(Os::current(), &runner, &exe(), "ci").unwrap();
+    let exe = exe();
+    let out = add_with(
+        &layout,
+        &exe,
+        Os::current(),
+        "other",
+        UnmanagedKindArg::Actions,
+        Some(&runner),
+        TTL,
+    )
+    .await;
+    assert_eq!(out.code, 1);
+    assert!(out.stderr[0].contains("unmanaged runner ci"), "{out:?}");
+}
+
+#[tokio::test]
+async fn remove_says_how_to_finish_by_hand_when_the_cleanup_fails() {
+    let dir = TempDir::new("remove-cleanup-fails");
+    let layout = layout(&dir);
+    let runner = spaced_runner_dir(&dir);
+    std::fs::create_dir(runner.join(".env")).unwrap();
+    let listener = broker(&layout).await;
+    let (out, _) = tokio::join!(
+        remove_with(&layout, Os::current(), "ci"),
+        serve(&listener, done("ci", Some(&runner)))
+    );
+    assert_eq!(out.code, 1);
+    let text = &out.stderr[0];
+    let files = HookFiles::of(Os::current(), &runner);
+    for part in [
+        "ci is removed, but its files under",
+        runner.to_str().unwrap(),
+        "To finish by hand",
+        files.started.to_str().unwrap(),
+        files.completed.to_str().unwrap(),
+        JOB_STARTED_VAR,
+        JOB_COMPLETED_VAR,
+        "# localrunner unmanaged hook ci",
+    ] {
+        assert!(text.contains(part), "{part}: {text}");
+    }
+}
+
+#[tokio::test]
+async fn remove_reports_lines_it_left_in_env() {
+    let dir = TempDir::new("remove-left-lines");
+    let layout = layout(&dir);
+    let runner = spaced_runner_dir(&dir);
+    let foreign = format!("{JOB_STARTED_VAR}=/other/started.sh");
+    std::fs::write(runner.join(".env"), format!("{foreign}\n")).unwrap();
+    let listener = broker(&layout).await;
+    let (out, _) = tokio::join!(
+        remove_with(&layout, Os::current(), "ci"),
+        serve(&listener, done("ci", Some(&runner)))
+    );
+    assert_eq!(out.code, 0, "{out:?}");
+    assert!(
+        out.stderr[0].contains(&foreign) && out.stderr[0].contains("was left"),
+        "{out:?}"
+    );
 }

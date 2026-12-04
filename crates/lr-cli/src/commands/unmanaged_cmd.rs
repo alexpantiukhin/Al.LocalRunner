@@ -8,7 +8,7 @@ use crate::os_service::Os;
 use crate::paths::Layout;
 use crate::unmanaged_hooks::{
     check_hooks, remove_env, remove_hooks, write_env, write_hooks_with, EnvChange, HookFiles,
-    HookFlags,
+    HookFlags, JOB_COMPLETED_VAR, JOB_STARTED_VAR,
 };
 use lr_proto::{
     BrokerToHub, HubToBroker, UnmanagedAdd, UnmanagedDone, UnmanagedKind, UnmanagedRemove,
@@ -159,7 +159,7 @@ pub async fn add_with_flags(
         Ok(dir) => dir,
         Err(e) => return Reported::fail(e),
     };
-    if let Err(e) = check_hooks(os, &dir) {
+    if let Err(e) = check_hooks(os, &dir, name) {
         return Reported::fail(e);
     }
     let request = HubToBroker::UnmanagedAdd(UnmanagedAdd {
@@ -183,9 +183,14 @@ pub async fn add_with_flags(
         Ok(files) => files,
         Err(e) => {
             out.code = 1;
+            let files = HookFiles::of(os, &dir);
             out.stderr.push(format!(
-                "error: {name} is registered, but its hook files could not be written under {}: {e}",
-                dir.display()
+                "error: {name} is registered, but its hook files could not be written under {}: {e}. To finish: fix the cause and run again: localrunner unmanaged add {name} --dir {} (the registration stays and a repeated add is safe); or undo the registration: localrunner unmanaged remove {name}. By hand: put {} and {} there and set {JOB_STARTED_VAR} and {JOB_COMPLETED_VAR} in {} to their paths",
+                dir.display(),
+                dir.display(),
+                files.started.display(),
+                files.completed.display(),
+                dir.join(".env").display()
             ));
             return out;
         }
@@ -211,9 +216,18 @@ pub async fn remove_with(layout: &Layout, os: Os, name: &str) -> Reported {
         out.stdout.push(format!("removed {name}"));
         return out;
     };
-    let cleaned = remove_env(&dir).and_then(|env| remove_hooks(os, &dir, name).map(|()| env));
+    let files = HookFiles::of(os, &dir);
+    let cleaned = remove_env(&dir, &files)
+        .and_then(|(env, left)| remove_hooks(os, &dir, name).map(|()| (env, left)));
     match cleaned {
-        Ok(env) => {
+        Ok((env, left)) => {
+            for line in left {
+                out.stderr.push(format!(
+                    "warning: {} was left in {}: it does not point at the hook files of {name}",
+                    line,
+                    dir.join(".env").display()
+                ));
+            }
             let hooks = HookFiles::of(os, &dir).started;
             out.stdout.push(format!(
                 "removed {name}; hook files removed from {}{}",
@@ -227,8 +241,13 @@ pub async fn remove_with(layout: &Layout, os: Os, name: &str) -> Reported {
         Err(e) => {
             out.code = 1;
             out.stderr.push(format!(
-                "error: {name} is removed, but its files under {} could not be cleaned: {e}",
-                dir.display()
+                "error: {name} is removed, but its files under {} could not be cleaned: {e}. To finish by hand: delete {} and {} when their second line (first for .ps1) is '# localrunner unmanaged hook {name}', and delete the lines {JOB_STARTED_VAR}={} and {JOB_COMPLETED_VAR}={} from {}",
+                dir.display(),
+                files.started.display(),
+                files.completed.display(),
+                files.started.display(),
+                files.completed.display(),
+                dir.join(".env").display()
             ));
         }
     }

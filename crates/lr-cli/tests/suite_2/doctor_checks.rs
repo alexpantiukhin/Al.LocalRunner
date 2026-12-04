@@ -968,4 +968,23 @@ mod unmanaged_doctor {
         managed.unmanaged = None;
         assert!(unmanaged_checks(&[managed], &Facts::complete()).is_empty());
     }
+
+    #[test]
+    fn doctor_does_not_claim_files_in_place_for_a_runner_in_another_zone() {
+        let mut remote = runner(Some(NOW));
+        remote.zone = Some(Zone::Remote);
+        let mut facts = Facts::complete();
+        facts.files.clear();
+        let found = unmanaged_checks(&[remote], &facts);
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert_eq!(found[0].status, Status::Ok);
+        assert!(
+            found[0]
+                .detail
+                .contains("local files not checked (runner is remote)")
+                && !found[0].detail.contains("in place"),
+            "{:?}",
+            found[0]
+        );
+    }
 }

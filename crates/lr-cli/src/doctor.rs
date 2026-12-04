@@ -901,11 +901,12 @@ pub fn unmanaged_checks(infos: &[lr_proto::RunnerInfo], facts: &dyn HookFacts) -
             let seen = u.hooks_seen_at.map_or(String::new(), |t| {
                 format!("hooks seen {}, ", crate::commands::timefmt::format_time(t))
             });
-            out.push(check(
-                label,
-                Status::Ok,
-                format!("{seen}hook files in place"),
-            ));
+            let files = if here {
+                "hook files in place"
+            } else {
+                "local files not checked (runner is remote)"
+            };
+            out.push(check(label, Status::Ok, format!("{seen}{files}")));
         } else {
             out.extend(
                 found
