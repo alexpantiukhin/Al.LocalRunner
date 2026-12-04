@@ -7,7 +7,7 @@ use crate::commands::slot_cmd::REPLY_WAIT;
 use crate::os_service::Os;
 use crate::paths::Layout;
 use crate::unmanaged_hooks::{
-    remove_env, remove_hooks, write_env, write_hooks, EnvChange, HookFiles,
+    check_hooks, remove_env, remove_hooks, write_env, write_hooks, EnvChange, HookFiles,
 };
 use lr_proto::{
     BrokerToHub, HubToBroker, UnmanagedAdd, UnmanagedDone, UnmanagedKind, UnmanagedRemove,
@@ -130,6 +130,9 @@ pub async fn add_with(
         Ok(dir) => dir,
         Err(e) => return Reported::fail(e),
     };
+    if let Err(e) = check_hooks(os, &dir) {
+        return Reported::fail(e);
+    }
     let request = HubToBroker::UnmanagedAdd(UnmanagedAdd {
         name: name.into(),
         kind: UnmanagedKind::Actions,
@@ -179,7 +182,7 @@ pub async fn remove_with(layout: &Layout, os: Os, name: &str) -> Reported {
         out.stdout.push(format!("removed {name}"));
         return out;
     };
-    let cleaned = remove_env(&dir).and_then(|env| remove_hooks(os, &dir).map(|()| env));
+    let cleaned = remove_env(&dir).and_then(|env| remove_hooks(os, &dir, name).map(|()| env));
     match cleaned {
         Ok(env) => {
             let hooks = HookFiles::of(os, &dir).started;

@@ -10,6 +10,8 @@ pub const JOB_STARTED_VAR: &str = "ACTIONS_RUNNER_HOOK_JOB_STARTED";
 /// The `.env` variable of the script the runner runs after a job.
 pub const JOB_COMPLETED_VAR: &str = "ACTIONS_RUNNER_HOOK_JOB_COMPLETED";
 
+const MARKER: &str = "# localrunner unmanaged hook ";
+
 /// The files of one registration under the runner directory.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HookFiles {
@@ -55,14 +57,14 @@ fn script(os: Os, exe: &Path, verb: &str, name: &str, log: &Path) -> String {
     let (exe, log, name) = (exe.display().to_string(), log.display().to_string(), name);
     if os == Os::Windows {
         format!(
-            "& {} slot {verb} {} --log {}\r\nexit $LASTEXITCODE\r\n",
+            "{MARKER}{name}\r\n& {} slot {verb} {} --log {}\r\nexit $LASTEXITCODE\r\n",
             ps_quote(&exe),
             ps_quote(name),
             ps_quote(&log)
         )
     } else {
         format!(
-            "#!/bin/sh\n{} slot {verb} {} --log {}\nexit $?\n",
+            "#!/bin/sh\n{MARKER}{name}\n{} slot {verb} {} --log {}\nexit $?\n",
             sh_quote(&exe),
             sh_quote(name),
             sh_quote(&log)
@@ -91,8 +93,10 @@ fn make_executable(_: &Path) -> io::Result<()> {
 
 /// Writes `<dir>/hooks/job-started` and `job-completed` (`.sh` or `.ps1`): each runs `exe slot
 /// acquire|release <name> --log <dir>/localrunner-hook.log` and ends with the exit code of that
-/// command. Writing twice leaves the same files.
+/// command; the first lines are a marker naming runner `name`. A file that exists without the
+/// marker is not overwritten (see [`check_hooks`]). Writing twice leaves the same files.
 pub fn write_hooks(os: Os, dir: &Path, exe: &Path, name: &str) -> io::Result<HookFiles> {
+    check_hooks(os, dir)?;
     let files = HookFiles::of(os, dir);
     if let Some(parent) = files.started.parent() {
         std::fs::create_dir_all(parent)?;
@@ -111,89 +115,161 @@ pub fn write_hooks(os: Os, dir: &Path, exe: &Path, name: &str) -> io::Result<Hoo
     Ok(files)
 }
 
-fn key_of(line: &str) -> &str {
-    line.split_once('=').map_or("", |(key, _)| key.trim())
+fn key_of(line: &[u8]) -> &[u8] {
+    let key = line.split(|b| *b == b'=').next().unwrap_or_default();
+    if key.len() == line.len() {
+        return &[];
+    }
+    key.trim_ascii()
 }
 
-fn is_ours(line: &str) -> bool {
-    matches!(key_of(line), JOB_STARTED_VAR | JOB_COMPLETED_VAR)
+fn our_var(line: &[u8]) -> Option<usize> {
+    let key = key_of(line);
+    [JOB_STARTED_VAR, JOB_COMPLETED_VAR]
+        .iter()
+        .position(|var| var.as_bytes() == key)
 }
 
-fn read_env(path: &Path) -> io::Result<Option<String>> {
-    match std::fs::read_to_string(path) {
-        Ok(text) => Ok(Some(text)),
+fn body(segment: &[u8]) -> (&[u8], &[u8]) {
+    let end = segment.len();
+    let cut = if segment.ends_with(b"\r\n") {
+        end - 2
+    } else if segment.ends_with(b"\n") {
+        end - 1
+    } else {
+        end
+    };
+    segment.split_at(cut)
+}
+
+fn read_env(path: &Path) -> io::Result<Option<Vec<u8>>> {
+    match std::fs::read(path) {
+        Ok(bytes) => Ok(Some(bytes)),
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
         Err(e) => Err(e),
     }
 }
 
-/// Sets the two hook variables in `<dir>/.env`: a line of either name is replaced where it
-/// stands (a repeated one is dropped), a missing one is appended, every other line stays.
+/// Sets the two hook variables in `<dir>/.env` and keeps every other byte: a line of either
+/// name is replaced where it stands (all copies of a repeated one become the first), a missing
+/// one is appended with the line ending the file uses (CRLF when it has one, else LF) after the
+/// last line is terminated.
 pub fn write_env(dir: &Path, files: &HookFiles) -> io::Result<EnvChange> {
     let path = dir.join(".env");
     let old = read_env(&path)?;
     let text = old.clone().unwrap_or_default();
-    let eol = if text.contains("\r\n") { "\r\n" } else { "\n" };
+    let eol: &[u8] = if text.windows(2).any(|w| w == b"\r\n") {
+        b"\r\n"
+    } else {
+        b"\n"
+    };
     let wanted = [
-        (JOB_STARTED_VAR, files.started.display().to_string()),
-        (JOB_COMPLETED_VAR, files.completed.display().to_string()),
+        format!("{JOB_STARTED_VAR}={}", files.started.display()),
+        format!("{JOB_COMPLETED_VAR}={}", files.completed.display()),
     ];
-    let mut lines: Vec<String> = Vec::new();
+    let mut out: Vec<u8> = Vec::with_capacity(text.len());
     let mut placed = [false; 2];
-    for line in text.lines() {
-        if !is_ours(line) {
-            lines.push(line.to_string());
+    for segment in text.split_inclusive(|b| *b == b'\n') {
+        let (line, ending) = body(segment);
+        match our_var(line) {
+            None => out.extend_from_slice(segment),
+            Some(at) if !placed[at] => {
+                placed[at] = true;
+                out.extend_from_slice(wanted[at].as_bytes());
+                out.extend_from_slice(ending);
+            }
+            Some(_) => {}
+        }
+    }
+    for (at, line) in wanted.iter().enumerate() {
+        if placed[at] {
             continue;
         }
-        let key = key_of(line);
-        let at = wanted.iter().position(|(k, _)| *k == key).unwrap_or(0);
-        if !placed[at] {
-            placed[at] = true;
-            lines.push(format!("{}={}", wanted[at].0, wanted[at].1));
+        if !out.is_empty() && !out.ends_with(b"\n") {
+            out.extend_from_slice(eol);
         }
+        out.extend_from_slice(line.as_bytes());
+        out.extend_from_slice(eol);
     }
-    for (at, (key, value)) in wanted.iter().enumerate() {
-        if !placed[at] {
-            lines.push(format!("{key}={value}"));
-        }
-    }
-    let new = lines.join(eol) + eol;
-    if old.as_deref() == Some(new.as_str()) {
+    if old.as_deref() == Some(out.as_slice()) {
         return Ok(EnvChange::Unchanged);
     }
-    std::fs::write(&path, new)?;
+    std::fs::write(&path, out)?;
     Ok(EnvChange::Changed)
 }
 
-/// Removes the two hook variables from `<dir>/.env`, keeps every other line and deletes the
-/// file when nothing else is left in it.
+/// Removes the lines of the two hook variables from `<dir>/.env` and keeps every other byte;
+/// the file stays even when it ends up empty.
 pub fn remove_env(dir: &Path) -> io::Result<EnvChange> {
     let path = dir.join(".env");
     let Some(text) = read_env(&path)? else {
         return Ok(EnvChange::Unchanged);
     };
-    if !text.lines().any(is_ours) {
+    let mut out: Vec<u8> = Vec::with_capacity(text.len());
+    for segment in text.split_inclusive(|b| *b == b'\n') {
+        if our_var(body(segment).0).is_none() {
+            out.extend_from_slice(segment);
+        }
+    }
+    if out == text {
         return Ok(EnvChange::Unchanged);
     }
-    let eol = if text.contains("\r\n") { "\r\n" } else { "\n" };
-    let kept: Vec<&str> = text.lines().filter(|l| !is_ours(l)).collect();
-    if kept.iter().all(|l| l.trim().is_empty()) {
-        std::fs::remove_file(&path)?;
-    } else {
-        std::fs::write(&path, kept.join(eol) + eol)?;
-    }
+    std::fs::write(&path, out)?;
     Ok(EnvChange::Changed)
 }
 
-/// Deletes the two hook scripts of `dir` and then `hooks` itself when it is empty; a file that
-/// is not there is not an error.
-pub fn remove_hooks(os: Os, dir: &Path) -> io::Result<()> {
+enum Owner {
+    Absent,
+    Runner(String),
+    Foreign,
+}
+
+fn owner_of(path: &Path) -> io::Result<Owner> {
+    let bytes = match std::fs::read(path) {
+        Ok(bytes) => bytes,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Owner::Absent),
+        Err(e) => return Err(e),
+    };
+    let text = String::from_utf8_lossy(&bytes);
+    let mut lines = text.lines();
+    let mut first = lines.next().unwrap_or_default();
+    if first.starts_with("#!") {
+        first = lines.next().unwrap_or_default();
+    }
+    Ok(match first.strip_prefix(MARKER) {
+        Some(name) => Owner::Runner(name.to_string()),
+        None => Owner::Foreign,
+    })
+}
+
+/// Fails, writing nothing, when a hook file of `dir` exists and was not written by
+/// `unmanaged add` (it has no marker line).
+pub fn check_hooks(os: Os, dir: &Path) -> io::Result<()> {
     let files = HookFiles::of(os, dir);
     for path in [&files.started, &files.completed] {
-        match std::fs::remove_file(path) {
-            Ok(()) => {}
-            Err(e) if e.kind() == io::ErrorKind::NotFound => {}
-            Err(e) => return Err(e),
+        if let Owner::Foreign = owner_of(path)? {
+            return Err(io::Error::new(
+                io::ErrorKind::AlreadyExists,
+                format!(
+                    "{} exists and is not written by localrunner; nothing is written",
+                    path.display()
+                ),
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// Deletes the hook scripts of `dir` that carry the marker of runner `name`, leaves any other
+/// file alone, and then `hooks` itself when it is empty; a file that is not there is not an
+/// error.
+pub fn remove_hooks(os: Os, dir: &Path, name: &str) -> io::Result<()> {
+    let files = HookFiles::of(os, dir);
+    for path in [&files.started, &files.completed] {
+        if let Owner::Runner(owner) = owner_of(path)? {
+            if owner == name {
+                std::fs::remove_file(path)?;
+            }
         }
     }
     if let Some(parent) = files.started.parent() {

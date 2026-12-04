@@ -6,7 +6,8 @@ use lr_cli::commands::unmanaged_cmd::{add_with, remove_with, Reported};
 use lr_cli::os_service::Os;
 use lr_cli::paths::Layout;
 use lr_cli::unmanaged_hooks::{
-    remove_env, write_env, write_hooks, EnvChange, HookFiles, JOB_COMPLETED_VAR, JOB_STARTED_VAR,
+    remove_env, remove_hooks, write_env, write_hooks, EnvChange, HookFiles, JOB_COMPLETED_VAR,
+    JOB_STARTED_VAR,
 };
 use lr_net::{IpcAccess, IpcListener};
 use lr_proto::{
@@ -103,10 +104,16 @@ fn write_hooks_quotes_a_directory_with_spaces() {
         );
     }
     if cfg!(windows) {
-        assert!(started.starts_with("& '"), "{started}");
+        assert!(
+            started.starts_with("# localrunner unmanaged hook ci\r\n& '"),
+            "{started}"
+        );
         assert!(started.contains("exit $LASTEXITCODE"));
     } else {
-        assert!(started.starts_with("#!/bin/sh\n'"), "{started}");
+        assert!(
+            started.starts_with("#!/bin/sh\n# localrunner unmanaged hook ci\n'"),
+            "{started}"
+        );
         assert!(started.contains("exit $?"));
     }
     assert_eq!(files, HookFiles::of(os, &runner));
@@ -121,14 +128,18 @@ fn write_hooks_quotes_single_quotes_of_either_shell() {
     let unix = write_hooks(Os::Linux, &runner, Path::new("/opt/o'brien/lr"), "ci").unwrap();
     let text = std::fs::read_to_string(&unix.started).unwrap();
     assert!(
-        text.starts_with("#!/bin/sh\n'/opt/o'\\''brien/lr' slot acquire"),
+        text.starts_with(
+            "#!/bin/sh\n# localrunner unmanaged hook ci\n'/opt/o'\\''brien/lr' slot acquire"
+        ),
         "{text}"
     );
     let ps = write_hooks(Os::Windows, &runner, Path::new("C:\\o'brien\\lr.exe"), "ci").unwrap();
     assert!(ps.started.to_string_lossy().ends_with("job-started.ps1"));
     let text = std::fs::read_to_string(&ps.started).unwrap();
     assert!(
-        text.starts_with("& 'C:\\o''brien\\lr.exe' slot acquire"),
+        text.starts_with(
+            "# localrunner unmanaged hook ci\r\n& 'C:\\o''brien\\lr.exe' slot acquire"
+        ),
         "{text}"
     );
 }
@@ -199,14 +210,133 @@ fn write_env_twice_changes_nothing() {
     );
 }
 
+fn env_of(dir: &TempDir, bytes: &[u8]) -> HookFiles {
+    std::fs::write(dir.path().join(".env"), bytes).unwrap();
+    HookFiles::of(Os::Linux, dir.path())
+}
+
+fn env_bytes(dir: &TempDir) -> Vec<u8> {
+    std::fs::read(dir.path().join(".env")).unwrap()
+}
+
+fn lines_of(files: &HookFiles) -> (String, String) {
+    (
+        format!("{JOB_STARTED_VAR}={}", files.started.display()),
+        format!("{JOB_COMPLETED_VAR}={}", files.completed.display()),
+    )
+}
+
 #[test]
-fn remove_env_deletes_a_file_that_only_held_our_lines() {
-    let dir = TempDir::new("env-only-ours");
-    let files = write_hooks(Os::Linux, dir.path(), &exe(), "ci").unwrap();
+fn write_env_appends_with_crlf_when_the_file_uses_crlf() {
+    let dir = TempDir::new("env-crlf");
+    let files = env_of(&dir, b"A=1\r\nB=2\r\n");
+    let (s, c) = lines_of(&files);
+    write_env(dir.path(), &files).unwrap();
+    assert_eq!(
+        env_bytes(&dir),
+        format!("A=1\r\nB=2\r\n{s}\r\n{c}\r\n").into_bytes()
+    );
+}
+
+#[test]
+fn write_env_keeps_mixed_endings_and_terminates_an_unterminated_last_line() {
+    let dir = TempDir::new("env-mixed");
+    let files = env_of(&dir, b"A=1\nB=2\r\nC=3");
+    let (s, c) = lines_of(&files);
+    write_env(dir.path(), &files).unwrap();
+    assert_eq!(
+        env_bytes(&dir),
+        format!("A=1\nB=2\r\nC=3\r\n{s}\r\n{c}\r\n").into_bytes()
+    );
+    let lf = TempDir::new("env-no-newline");
+    let files = env_of(&lf, b"A=1");
+    let (s, c) = lines_of(&files);
+    write_env(lf.path(), &files).unwrap();
+    assert_eq!(env_bytes(&lf), format!("A=1\n{s}\n{c}\n").into_bytes());
+}
+
+#[test]
+fn write_env_replaces_a_repeated_variable_by_one_at_the_first_position() {
+    let dir = TempDir::new("env-twice-present");
+    let files = env_of(
+        &dir,
+        format!("A=1\r\n{JOB_STARTED_VAR}=/x\r\nB=2\n{JOB_STARTED_VAR}=/y\n{JOB_COMPLETED_VAR}=/z")
+            .as_bytes(),
+    );
+    let (s, c) = lines_of(&files);
+    write_env(dir.path(), &files).unwrap();
+    assert_eq!(
+        env_bytes(&dir),
+        format!("A=1\r\n{s}\r\nB=2\n{c}").into_bytes()
+    );
+}
+
+#[test]
+fn write_env_and_remove_env_leave_comments_and_longer_names_alone() {
+    let dir = TempDir::new("env-lookalikes");
+    let other =
+        format!("# {JOB_STARTED_VAR}=/c\n{JOB_STARTED_VAR}_EXTRA=/e\nX_{JOB_COMPLETED_VAR}=/f\n");
+    let files = env_of(&dir, other.as_bytes());
+    let (s, c) = lines_of(&files);
+    write_env(dir.path(), &files).unwrap();
+    assert_eq!(env_bytes(&dir), format!("{other}{s}\n{c}\n").into_bytes());
+    assert_eq!(remove_env(dir.path()).unwrap(), EnvChange::Changed);
+    assert_eq!(env_bytes(&dir), other.into_bytes());
+    assert_eq!(remove_env(dir.path()).unwrap(), EnvChange::Unchanged);
+}
+
+#[test]
+fn remove_env_keeps_every_other_byte_and_never_deletes_the_file() {
+    let dir = TempDir::new("env-remove-bytes");
+    let files = env_of(&dir, b"A=1\r\n\n  \n");
     write_env(dir.path(), &files).unwrap();
     assert_eq!(remove_env(dir.path()).unwrap(), EnvChange::Changed);
-    assert!(!dir.path().join(".env").exists());
-    assert_eq!(remove_env(dir.path()).unwrap(), EnvChange::Unchanged);
+    assert_eq!(env_bytes(&dir), b"A=1\r\n\n  \n");
+    let blank = TempDir::new("env-blank-only");
+    let files = env_of(&blank, b"\n\n");
+    write_env(blank.path(), &files).unwrap();
+    remove_env(blank.path()).unwrap();
+    assert_eq!(env_bytes(&blank), b"\n\n");
+    let own = TempDir::new("env-only-ours");
+    let files = write_hooks(Os::Linux, own.path(), &exe(), "ci").unwrap();
+    write_env(own.path(), &files).unwrap();
+    remove_env(own.path()).unwrap();
+    assert_eq!(env_bytes(&own), b"");
+}
+
+#[test]
+fn remove_hooks_leaves_foreign_and_other_runners_files_alone() {
+    let dir = TempDir::new("hooks-foreign");
+    let files = write_hooks(Os::Linux, dir.path(), &exe(), "ci").unwrap();
+    std::fs::write(&files.started, "#!/bin/sh\necho mine\n").unwrap();
+    remove_hooks(Os::Linux, dir.path(), "ci").unwrap();
+    assert!(files.started.exists());
+    assert!(!files.completed.exists());
+    let other = TempDir::new("hooks-other-runner");
+    let files = write_hooks(Os::Linux, other.path(), &exe(), "other").unwrap();
+    remove_hooks(Os::Linux, other.path(), "ci").unwrap();
+    assert!(files.started.exists() && files.completed.exists());
+    remove_hooks(Os::Linux, other.path(), "other").unwrap();
+    assert!(!files.started.exists() && !other.path().join("hooks").exists());
+}
+
+#[test]
+fn write_hooks_refuses_a_foreign_file_and_overwrites_its_own() {
+    let dir = TempDir::new("hooks-refuse");
+    let files = HookFiles::of(Os::Linux, dir.path());
+    std::fs::create_dir_all(files.started.parent().unwrap()).unwrap();
+    std::fs::write(&files.completed, "echo mine\n").unwrap();
+    let err = write_hooks(Os::Linux, dir.path(), &exe(), "ci").unwrap_err();
+    assert!(
+        err.to_string().contains("not written by localrunner"),
+        "{err}"
+    );
+    assert!(!files.started.exists());
+    std::fs::write(&files.completed, "# localrunner unmanaged hook old\nx\n").unwrap();
+    write_hooks(Os::Linux, dir.path(), &exe(), "ci").unwrap();
+    assert!(std::fs::read_to_string(&files.completed)
+        .unwrap()
+        .contains("slot release"));
 }
 
 #[tokio::test]
@@ -361,5 +491,70 @@ async fn remove_without_a_stored_directory_touches_no_files() {
             stdout: vec!["removed ci".into()],
             stderr: vec![]
         }
+    );
+}
+
+#[tokio::test]
+async fn add_refuses_a_foreign_hook_file_before_registering() {
+    let dir = TempDir::new("add-foreign");
+    let layout = layout(&dir);
+    let runner = spaced_runner_dir(&dir);
+    let files = HookFiles::of(Os::current(), &runner);
+    std::fs::create_dir_all(files.started.parent().unwrap()).unwrap();
+    std::fs::write(&files.started, "mine").unwrap();
+    let exe = exe();
+    let out = add_with(
+        &layout,
+        &exe,
+        Os::current(),
+        "ci",
+        UnmanagedKindArg::Actions,
+        Some(&runner),
+        TTL,
+    )
+    .await;
+    assert_eq!(out.code, 1);
+    assert!(
+        out.stderr[0].contains("not written by localrunner"),
+        "{out:?}"
+    );
+    assert_eq!(std::fs::read_to_string(&files.started).unwrap(), "mine");
+    assert!(!files.completed.exists() && !runner.join(".env").exists());
+}
+
+#[tokio::test]
+async fn add_with_an_unreachable_broker_writes_nothing() {
+    let dir = TempDir::new("add-unreachable");
+    let layout = layout(&dir);
+    let runner = spaced_runner_dir(&dir);
+    let exe = exe();
+    let out = add_with(
+        &layout,
+        &exe,
+        Os::current(),
+        "ci",
+        UnmanagedKindArg::Actions,
+        Some(&runner),
+        TTL,
+    )
+    .await;
+    assert_eq!(out.code, 1);
+    assert!(out.stdout.is_empty() && out.stderr.len() == 1, "{out:?}");
+    assert!(!runner.join("hooks").exists() && !runner.join(".env").exists());
+}
+
+#[tokio::test]
+async fn add_says_so_when_the_files_cannot_be_written_after_the_registration() {
+    let dir = TempDir::new("add-write-fails");
+    let layout = layout(&dir);
+    let runner = spaced_runner_dir(&dir);
+    std::fs::create_dir(runner.join(".env")).unwrap();
+    let (out, msg) = added(&layout, &runner, UnmanagedKindArg::Actions).await;
+    assert!(matches!(msg, HubToBroker::UnmanagedAdd(_)));
+    assert_eq!(out.code, 1);
+    assert!(out.stdout.is_empty(), "{out:?}");
+    assert!(
+        out.stderr[0].contains("ci is registered, but its hook files could not be written"),
+        "{out:?}"
     );
 }
