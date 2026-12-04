@@ -496,7 +496,7 @@ async fn add_takes_over_an_old_reservation_of_the_same_name() {
     let mut alex = h.local_hub("alex").await;
     added(&mut alex, "ci", 3600).await;
     assert!(h.store.reserves().await.unwrap().is_empty());
-    assert_eq!(state_of(&mut alex, "ci").await, UnmanagedState::Idle);
+    assert_eq!(state_of(&mut alex, "ci").await, UnmanagedState::Unknown);
     let (_, pools) = listing(&mut alex).await;
     assert_eq!(pools[0].mem_free_mb, 16384);
 }
@@ -654,7 +654,7 @@ async fn a_failed_add_says_what_was_done() {
         e.message
     );
     FaultyStore::clear(&h.faults.fail_reserve);
-    assert_eq!(state_of(&mut alex, "ci").await, UnmanagedState::Idle);
+    assert_eq!(state_of(&mut alex, "ci").await, UnmanagedState::Unknown);
     assert_eq!(h.store.unmanaged().await.unwrap().len(), 1);
     assert_eq!(h.store.reserves().await.unwrap().len(), 1);
     let (_, pools) = listing(&mut alex).await;

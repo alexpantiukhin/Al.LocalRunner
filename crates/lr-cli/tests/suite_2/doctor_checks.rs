@@ -915,7 +915,7 @@ mod unmanaged_doctor {
     #[test]
     fn doctor_does_not_warn_when_the_hook_log_has_not_been_written() {
         let facts = Facts::complete();
-        assert!(facts.log.is_none());
+        assert!(facts.log.is_empty());
         let found = unmanaged_checks(&[runner(Some(NOW))], &facts);
         assert_eq!(found.len(), 1, "{found:?}");
         assert_eq!(found[0].status, Status::Ok);

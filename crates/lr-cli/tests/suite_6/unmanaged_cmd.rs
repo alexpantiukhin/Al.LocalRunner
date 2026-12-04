@@ -621,11 +621,13 @@ async fn add_with_flags_writes_absolute_flags_into_the_scripts_and_a_rerun_repla
         state_dir: Some(state.clone()),
         config_dir: None,
     };
+    let exe = exe();
+    let none = HookFlags::default();
     let listener = broker(&layout).await;
     let (out, _) = tokio::join!(
         add_with_flags(
             &layout,
-            &exe(),
+            &exe,
             Os::current(),
             "ci",
             UnmanagedKindArg::Actions,
@@ -645,13 +647,13 @@ async fn add_with_flags_writes_absolute_flags_into_the_scripts_and_a_rerun_repla
     let (again, _) = tokio::join!(
         add_with_flags(
             &layout,
-            &exe(),
+            &exe,
             Os::current(),
             "ci",
             UnmanagedKindArg::Actions,
             Some(&runner),
             TTL,
-            &HookFlags::default()
+            &none
         ),
         serve(&listener, done("ci", None))
     );

@@ -57,7 +57,7 @@ async fn a_workflow_slot_waits_for_a_running_order_and_the_order_after_it_waits_
     )
     .await;
     assert_eq!(added.code, 0, "{added:?}");
-    assert_eq!(slot_state(&main).await, Some(UnmanagedState::Idle));
+    assert_eq!(slot_state(&main).await, Some(UnmanagedState::Unknown));
 
     let (running_client, running) = submit(&main, &repo, "running", None).await;
     gate.started("running", "child").await;
