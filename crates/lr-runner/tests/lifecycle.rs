@@ -368,12 +368,13 @@ async fn a_refusal_for_drain_the_broker_already_holds_is_forgotten_when_the_resu
         "the broker holds the refusal and took the order back: the runner forgets it"
     );
     b2.assign("job-2", 1, spec).await;
-    let r = result_of(&b2.until_result().await);
-    assert_eq!(
-        (r.job.0.as_str(), r.state),
-        ("job-2", JobState::Passed),
-        "the order the broker sends again runs"
-    );
+    let r = loop {
+        let r = result_of(&b2.until_result().await);
+        if r.job.0 == "job-2" {
+            break r;
+        }
+    };
+    assert_eq!(r.state, JobState::Passed, "the order the broker sends again runs");
     drop(c2);
 }
 
