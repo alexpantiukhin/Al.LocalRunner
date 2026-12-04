@@ -1,6 +1,9 @@
 mod common;
 
-use common::{entry, entry_with, ipc_runner, policy, req, runner, runner_at, running, set, site};
+use common::{
+    entry, entry_with, ipc_runner, policy, req, runner, runner_at, running, set, site, slot_entry,
+    slots_only_runner,
+};
 use lr_core::{
     check_runners, pick_next, suitable, suitable_for, Endpoint, MachineRef, MismatchReason, Plan,
     QueueEntry, QueueState, Reject, RulePolicy, RunnerView, RunningJob, ServeLog, Timestamp, Wait,
@@ -288,4 +291,48 @@ fn suitable_for_equals_suitable_for_the_same_client_and_requirements() {
         }
     }
     assert!(fits > 0 && fits < entries.len() * runners.len());
+}
+
+#[test]
+fn an_ordinary_order_only_a_slots_only_runner_suits_is_refused_at_intake() {
+    let e = entry("x", "agent", 0);
+    let err = check_runners(&e, &[slots_only_runner("ci")], &site()).unwrap_err();
+    let Reject::NoMatchingRunner { runners } = &err else {
+        panic!("{err:?}");
+    };
+    assert_eq!(runners.len(), 1);
+    assert_eq!(runners[0].0, "ci");
+    assert_eq!(runners[0].1.reasons, [MismatchReason::SlotsOnly]);
+    assert!(err
+        .to_string()
+        .contains("ci: the runner takes only the slot of its unmanaged registration"));
+}
+
+#[test]
+fn the_fit_verdict_of_a_slots_only_runner_for_an_ordinary_order_is_not_suitable() {
+    let e = entry("x", "agent", 0);
+    let ci = slots_only_runner("ci");
+    let err = suitable_for(&e.client, &e.order.requirements, &ci, &site()).unwrap_err();
+    assert_eq!(err.reasons, [MismatchReason::SlotsOnly]);
+    assert_eq!(suitable(&e, &ci, &site()), Err(err));
+    assert!(suitable_for(&e.client, &e.order.requirements, &runner("r1"), &site()).is_ok());
+}
+
+#[test]
+fn a_slot_entry_fits_only_its_own_runner() {
+    let e = slot_entry("ci", req(1024, 1, 600));
+    assert!(suitable(&e, &slots_only_runner("ci"), &site()).is_ok());
+    let elsewhere = [MismatchReason::SlotOfAnotherRunner { runner: "ci".into() }];
+    assert_eq!(
+        suitable(&e, &slots_only_runner("other"), &site())
+            .unwrap_err()
+            .reasons,
+        elsewhere
+    );
+    assert_eq!(
+        suitable(&e, &runner("r1"), &site()).unwrap_err().reasons,
+        elsewhere
+    );
+    assert!(check_runners(&e, &[runner("r1")], &site()).is_err());
+    assert!(check_runners(&e, &[runner("r1"), slots_only_runner("ci")], &site()).is_ok());
 }
