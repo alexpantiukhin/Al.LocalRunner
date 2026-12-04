@@ -892,7 +892,10 @@ mod unmanaged_doctor {
         assert_eq!(found.len(), 1, "{found:?}");
         assert_eq!(found[0].status, Status::Warn);
         let d = &found[0].detail;
-        assert!(d.contains("cannot read the hook log") && d.contains("denied"), "{d}");
+        assert!(
+            d.contains("cannot read the hook log") && d.contains("denied"),
+            "{d}"
+        );
         assert!(d.contains("check that the file can be read"), "{d}");
     }
 
