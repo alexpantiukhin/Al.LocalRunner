@@ -1,7 +1,7 @@
 use super::conn::Command;
 use super::{site_of, Engine};
 use crate::policy::{Applied, PolicyError};
-use lr_abstractions::{Level, ReserveRow};
+use lr_abstractions::Level;
 use lr_proto::BrokerToRunner;
 use tokio::sync::{mpsc, oneshot};
 
@@ -13,18 +13,6 @@ pub(crate) enum AdminCommand {
     Revoked {
         name: String,
         reply: oneshot::Sender<()>,
-    },
-    ReserveTake {
-        row: ReserveRow,
-        ttl_s: u64,
-        reply: oneshot::Sender<Result<(), String>>,
-    },
-    ReserveRelease {
-        name: String,
-        reply: oneshot::Sender<Result<bool, String>>,
-    },
-    ReserveList {
-        reply: oneshot::Sender<Vec<ReserveRow>>,
     },
 }
 
@@ -65,40 +53,6 @@ impl BrokerHandle {
     }
 }
 
-impl BrokerHandle {
-    /// Holds memory, cores and tags of the pool for load outside the broker; the same name
-    /// replaces its earlier reservation. It starts now, on the broker clock (the times of `row`
-    /// are overwritten), and lapses after `ttl_s` seconds unless released.
-    pub async fn reserve_take(&self, row: ReserveRow, ttl_s: u64) -> Result<(), String> {
-        let (reply, rx) = oneshot::channel();
-        let cmd = Command::Admin(AdminCommand::ReserveTake { row, ttl_s, reply });
-        let stopped = || "the broker is not running".to_string();
-        self.0.send(cmd).await.map_err(|_| stopped())?;
-        rx.await.map_err(|_| stopped())?
-    }
-
-    /// Releases the reservation `name`; `false` when there was none.
-    pub async fn reserve_release(&self, name: &str) -> Result<bool, String> {
-        let (reply, rx) = oneshot::channel();
-        let cmd = Command::Admin(AdminCommand::ReserveRelease {
-            name: name.to_string(),
-            reply,
-        });
-        let stopped = || "the broker is not running".to_string();
-        self.0.send(cmd).await.map_err(|_| stopped())?;
-        rx.await.map_err(|_| stopped())?
-    }
-
-    /// The reservations held now, by name.
-    pub async fn reserve_list(&self) -> Result<Vec<ReserveRow>, String> {
-        let (reply, rx) = oneshot::channel();
-        let cmd = Command::Admin(AdminCommand::ReserveList { reply });
-        let stopped = || "the broker is not running".to_string();
-        self.0.send(cmd).await.map_err(|_| stopped())?;
-        rx.await.map_err(|_| stopped())
-    }
-}
-
 impl Engine {
     pub(crate) async fn admin(&mut self, cmd: AdminCommand) {
         match cmd {
@@ -122,15 +76,6 @@ impl Engine {
                 self.revoke(&name).await;
                 let _ = reply.send(());
                 self.plan().await;
-            }
-            AdminCommand::ReserveTake { row, ttl_s, reply } => {
-                let _ = reply.send(self.reserve_take(row, ttl_s).await);
-            }
-            AdminCommand::ReserveRelease { name, reply } => {
-                let _ = reply.send(self.reserve_release(&name).await);
-            }
-            AdminCommand::ReserveList { reply } => {
-                let _ = reply.send(self.reserves.values().cloned().collect());
             }
         }
     }

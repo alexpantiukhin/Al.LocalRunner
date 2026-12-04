@@ -1,0 +1,296 @@
+//! `unmanaged add` and `unmanaged remove`: register a GitHub Actions runner the broker does not
+//! start, and write or take back the hook files and `.env` lines that tie it to the broker.
+
+use crate::broker_local::{self, BrokerLink};
+use crate::commands::args::UnmanagedKindArg;
+use crate::commands::slot_cmd::REPLY_WAIT;
+use crate::os_service::Os;
+use crate::paths::Layout;
+use crate::unmanaged_hooks::{
+    check_hooks, quote, remove_env, remove_hooks, write_env, write_hooks_with, EnvChange,
+    HookFiles, HookFlags, HooksRemoval, JOB_COMPLETED_VAR, JOB_STARTED_VAR,
+};
+use lr_proto::{
+    BrokerToHub, HubToBroker, UnmanagedAdd, UnmanagedDone, UnmanagedKind, UnmanagedRemove,
+};
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+const DEFAULT_TTL: Duration = Duration::from_secs(6 * 3600);
+
+const LIMITS: &str = "one Actions runner runs one job at a time; several Actions runners on this machine run one after another";
+
+/// What an `unmanaged` command prints and its exit code.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Reported {
+    /// The exit code.
+    pub code: i32,
+    /// Lines for standard output.
+    pub stdout: Vec<String>,
+    /// Lines for standard error.
+    pub stderr: Vec<String>,
+}
+
+impl Reported {
+    fn fail(message: impl std::fmt::Display) -> Reported {
+        Reported {
+            code: 1,
+            stdout: Vec::new(),
+            stderr: vec![format!("error: {message}")],
+        }
+    }
+
+    fn print(self) -> i32 {
+        for line in &self.stdout {
+            println!("{line}");
+        }
+        for line in &self.stderr {
+            eprintln!("{line}");
+        }
+        self.code
+    }
+}
+
+async fn ask(layout: &Layout, msg: HubToBroker) -> Result<UnmanagedDone, String> {
+    let mut link = broker_local::open(layout).await?;
+    let done = answer(&mut link, msg).await;
+    link.close().await;
+    done
+}
+
+async fn answer(link: &mut BrokerLink, msg: HubToBroker) -> Result<UnmanagedDone, String> {
+    link.send(&msg).await?;
+    let wait = async {
+        loop {
+            match link.recv().await? {
+                BrokerToHub::UnmanagedDone(done) => return Ok(done),
+                BrokerToHub::Error(e) => return Err(e.message),
+                _ => continue,
+            }
+        }
+    };
+    tokio::time::timeout(REPLY_WAIT, wait)
+        .await
+        .unwrap_or_else(|_| Err("the broker did not answer in time".into()))
+}
+
+fn absolute(dir: &Path) -> std::io::Result<PathBuf> {
+    if dir.is_absolute() {
+        Ok(dir.to_path_buf())
+    } else {
+        Ok(std::env::current_dir()?.join(dir))
+    }
+}
+
+/// `unmanaged add` for this installation: the binary the hooks call is the running one.
+pub async fn add(
+    layout: &Layout,
+    name: &str,
+    kind: UnmanagedKindArg,
+    dir: Option<&Path>,
+    ttl: Duration,
+    flags: &HookFlags,
+) -> i32 {
+    match std::env::current_exe() {
+        Ok(exe) => add_with_flags(layout, &exe, Os::current(), name, kind, dir, ttl, flags)
+            .await
+            .print(),
+        Err(e) => Reported::fail(format!("the path of this binary is unknown: {e}")).print(),
+    }
+}
+
+/// `unmanaged remove` on this machine.
+pub async fn remove(layout: &Layout, name: &str) -> i32 {
+    remove_with(layout, Os::current(), name).await.print()
+}
+
+/// `unmanaged add` with the binary `exe` and the OS `os` named: refuses a missing directory,
+/// registers the runner and then writes the hook files and the `.env` lines. The runner is
+/// never restarted.
+pub async fn add_with(
+    layout: &Layout,
+    exe: &Path,
+    os: Os,
+    name: &str,
+    kind: UnmanagedKindArg,
+    dir: Option<&Path>,
+    ttl: Duration,
+) -> Reported {
+    add_with_flags(layout, exe, os, name, kind, dir, ttl, &HookFlags::default()).await
+}
+
+/// [`add_with`] whose hook scripts carry `flags` (the `--state-dir` and `--config-dir` of the
+/// registration); a relative path is made absolute, since the Actions runner has another working
+/// directory.
+#[allow(clippy::too_many_arguments)]
+pub async fn add_with_flags(
+    layout: &Layout,
+    exe: &Path,
+    os: Os,
+    name: &str,
+    kind: UnmanagedKindArg,
+    dir: Option<&Path>,
+    ttl: Duration,
+    flags: &HookFlags,
+) -> Reported {
+    let UnmanagedKindArg::Actions = kind;
+    let flags = match (
+        flags.state_dir.as_deref().map(absolute).transpose(),
+        flags.config_dir.as_deref().map(absolute).transpose(),
+    ) {
+        (Ok(state_dir), Ok(config_dir)) => HookFlags {
+            state_dir,
+            config_dir,
+        },
+        (Err(e), _) | (_, Err(e)) => return Reported::fail(e),
+    };
+    let Some(dir) = dir else {
+        return Reported {
+            code: 2,
+            stdout: Vec::new(),
+            stderr: vec!["error: --dir is required for --kind actions".into()],
+        };
+    };
+    if !dir.is_dir() {
+        return Reported::fail(format!(
+            "{} is not a directory: --dir names the directory of the Actions runner",
+            dir.display()
+        ));
+    }
+    let dir = match absolute(dir) {
+        Ok(dir) => dir,
+        Err(e) => return Reported::fail(e),
+    };
+    if let Err(e) = check_hooks(os, &dir, name) {
+        return Reported::fail(e);
+    }
+    let request = HubToBroker::UnmanagedAdd(UnmanagedAdd {
+        name: name.into(),
+        kind: UnmanagedKind::Actions,
+        dir: Some(dir.display().to_string()),
+        ttl_s: ttl.as_secs(),
+    });
+    let done = match ask(layout, request).await {
+        Ok(done) => done,
+        Err(e) => return Reported::fail(e),
+    };
+    let mut out = Reported::default();
+    for warning in &done.warnings {
+        out.stderr.push(format!("warning: {warning}"));
+    }
+    let files = match write_hooks_with(os, &dir, exe, name, &flags).and_then(|files| {
+        write_env(&dir, &files)?;
+        Ok(files)
+    }) {
+        Ok(files) => files,
+        Err(e) => {
+            out.code = 1;
+            let files = HookFiles::of(os, &dir);
+            let ttl_flag = if ttl == DEFAULT_TTL {
+                String::new()
+            } else {
+                format!(" --ttl {}s", ttl.as_secs())
+            };
+            let retry = format!(
+                "localrunner{} unmanaged add {name} --dir {}{ttl_flag}",
+                flags.quoted(os),
+                quote(os, &dir.display().to_string())
+            );
+            out.stderr.push(format!(
+                "error: {name} is registered, but its hook files could not be written under {}: {e}. To finish: fix the cause and run again: {retry} (the registration stays and a repeated add is safe); or undo the registration: localrunner unmanaged remove {name}. By hand: put {} and {} there and set {JOB_STARTED_VAR} and {JOB_COMPLETED_VAR} in {} to their paths",
+                dir.display(),
+                files.started.display(),
+                files.completed.display(),
+                dir.join(".env").display()
+            ));
+            return out;
+        }
+    };
+    let hooks = files.started.parent().unwrap_or(&dir).display().to_string();
+    out.stdout.push(format!(
+        "registered {name}; hooks written to {hooks}; restart the Actions runner so it reads .env"
+    ));
+    out.stdout.push(LIMITS.into());
+    out
+}
+
+/// `unmanaged remove` on `os`: unregisters the runner and deletes only what `add` wrote under
+/// the directory the broker stored for it.
+pub async fn remove_with(layout: &Layout, os: Os, name: &str) -> Reported {
+    let request = HubToBroker::UnmanagedRemove(UnmanagedRemove { name: name.into() });
+    let done = match ask(layout, request).await {
+        Ok(done) => done,
+        Err(e) => return Reported::fail(e),
+    };
+    let mut out = Reported::default();
+    let Some(dir) = done.dir.map(PathBuf::from) else {
+        out.stdout.push(format!("removed {name}"));
+        return out;
+    };
+    let files = HookFiles::of(os, &dir);
+    let (env, left, outcome) = match remove_env(&dir, &files) {
+        Ok((env, left)) => (Some(env), left, remove_hooks(os, &dir, name)),
+        Err(e) => (None, Vec::new(), Err((HooksRemoval::default(), e))),
+    };
+    let env_file = dir.join(".env");
+    let removed_text = |hooks: &HooksRemoval| {
+        if hooks.removed.is_empty() {
+            "no hook file removed".to_string()
+        } else {
+            let paths: Vec<String> = hooks
+                .removed
+                .iter()
+                .map(|p| p.display().to_string())
+                .collect();
+            format!("hook files removed: {}", paths.join(", "))
+        }
+    };
+    match outcome {
+        Ok(hooks) => {
+            for line in &left {
+                out.stderr.push(format!(
+                    "warning: {line} was left in {}: it does not point at the hook files of {name}",
+                    env_file.display()
+                ));
+            }
+            for (path, why) in &hooks.left {
+                out.stderr
+                    .push(format!("warning: {} was left: {why}", path.display()));
+            }
+            let note = match env {
+                Some(EnvChange::Changed) => "; .env lines removed, restart the Actions runner",
+                _ => "",
+            };
+            out.stdout
+                .push(format!("removed {name}; {}{note}", removed_text(&hooks)));
+        }
+        Err((hooks, e)) => {
+            out.code = 1;
+            let kept = if left.is_empty() {
+                String::new()
+            } else {
+                format!(
+                    "; these lines were left in {} because they do not point at the hook files of {name}: {}",
+                    env_file.display(),
+                    left.join(" | ")
+                )
+            };
+            let left_files: String = hooks
+                .left
+                .iter()
+                .map(|(path, why)| format!("; {} was left: {why}", path.display()))
+                .collect();
+            out.stderr.push(format!(
+                "error: {name} is removed, but its files under {} could not be cleaned: {e}; {}{left_files}{kept}. To finish by hand: delete {} and {} when their second line (first for .ps1) is '# localrunner unmanaged hook {name}', and delete the lines {JOB_STARTED_VAR}={} and {JOB_COMPLETED_VAR}={} from {}",
+                dir.display(),
+                removed_text(&hooks),
+                files.started.display(),
+                files.completed.display(),
+                files.started.display(),
+                files.completed.display(),
+                env_file.display()
+            ));
+        }
+    }
+    out
+}

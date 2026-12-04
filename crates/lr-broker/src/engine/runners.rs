@@ -1,4 +1,5 @@
 use super::conn::ConnId;
+use super::local::LOCAL_RUNNER_PREFIX;
 use super::recovery::unknown_address;
 use super::{Engine, Job, Role};
 use lr_abstractions::{Level, RunnerRow, RunnerState, StoreError};
@@ -153,6 +154,16 @@ impl Engine {
         persisted: bool,
         machine: Option<String>,
     ) -> Result<(), ProtocolError> {
+        let bare = name.strip_prefix(LOCAL_RUNNER_PREFIX).unwrap_or(name);
+        if self.unmanaged.contains_key(bare) {
+            return Err(ProtocolError {
+                code: ProtocolErrorCode::NameTaken,
+                message: format!(
+                    "runner name {bare} belongs to an unmanaged runner of the broker; remove it first: localrunner unmanaged remove {bare}"
+                ),
+                supported: None,
+            });
+        }
         if self.runners.get(name).is_some_and(|s| s.owner != owner) {
             return Err(name_taken(name));
         }
@@ -302,7 +313,9 @@ impl Engine {
                 online: s.serves(now) || s.holds_orders(now),
                 draining: s.draining && s.conn.is_some(),
                 load: s.load.map(Into::into),
+                slots_only: false,
             })
+            .chain(self.slot_views())
             .collect()
     }
 

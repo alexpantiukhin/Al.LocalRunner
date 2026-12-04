@@ -53,7 +53,7 @@ pub use store::{
     MemoryStats, OrderRow, OutboxBacklog, OutboxEntry, OutboxKind, Placement, ProfileStats,
     PruneLimits, PruneReport, ReserveRow, Revoked, RunnerRow, RunnerState, RunnerStore, ServiceRow,
     ServiceState, SourceKind, Spread, Stats, StatsQuery, StepRow, StepStats, StepUpdate,
-    StoreError, Transition, LOG_TRUNCATED_MARK,
+    StoreError, Transition, UnmanagedRow, LOG_TRUNCATED_MARK,
 };
 pub use transport::{
     Dialer, Frame, Listener, Peer, PeerAccess, Transport, TransportError, MAX_FRAME_BYTES,

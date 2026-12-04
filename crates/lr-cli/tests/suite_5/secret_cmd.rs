@@ -249,6 +249,7 @@ fn reporting_runner(name: &str, set: bool) -> lr_proto::RunnerInfo {
         pool: None,
         can_start_now: None,
         busy: None,
+        unmanaged: None,
     }
 }
 

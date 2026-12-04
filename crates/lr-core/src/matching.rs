@@ -148,6 +148,13 @@ pub enum MismatchReason {
         /// Required minimum.
         min: u64,
     },
+    /// The runner is the virtual runner of an unmanaged registration and takes only its slot.
+    SlotsOnly,
+    /// The order is the slot of another virtual runner and runs only there.
+    SlotOfAnotherRunner {
+        /// Name of the virtual runner the slot belongs to.
+        runner: String,
+    },
 }
 
 impl fmt::Display for MismatchReason {
@@ -200,6 +207,13 @@ impl fmt::Display for MismatchReason {
                     f,
                     "an order of {needed} MB is below the runner minimum of {min} MB"
                 )
+            }
+            Self::SlotsOnly => write!(
+                f,
+                "the runner takes only the slot of its unmanaged registration"
+            ),
+            Self::SlotOfAnotherRunner { runner } => {
+                write!(f, "the slot runs only on its own runner {runner}")
             }
         }
     }

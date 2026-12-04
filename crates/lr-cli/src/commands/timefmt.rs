@@ -94,6 +94,23 @@ fn date(text: &str) -> Option<Timestamp> {
     Some(Timestamp(days as u64 * DAY_MS))
 }
 
+/// The time at the start of `text` written as [`format_time`] writes it, `YYYY-MM-DD HH:MM:SSZ`.
+pub fn parse_time(text: &str) -> Option<Timestamp> {
+    let head = text.get(..20)?;
+    let day = date(head.get(..10)?)?;
+    let clock = head.get(10..)?.strip_suffix('Z')?.strip_prefix(' ')?;
+    let mut parts = clock.splitn(3, ':');
+    let mut num = |max: u64| -> Option<u64> {
+        let p = parts.next()?;
+        (p.len() == 2 && p.bytes().all(|b| b.is_ascii_digit()))
+            .then(|| p.parse().ok())
+            .flatten()
+            .filter(|n| *n < max)
+    };
+    let (h, m, s) = (num(24)?, num(60)?, num(60)?);
+    Some(Timestamp(day.0 + (h * 3600 + m * 60 + s) * 1000))
+}
+
 /// Parses `--since`: `90s`, `30m`, `2h`, `7d` or `YYYY-MM-DD` (UTC).
 pub fn parse_since(text: &str) -> Result<Since, String> {
     let bad =

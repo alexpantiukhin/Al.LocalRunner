@@ -86,6 +86,11 @@ pub struct Hello {
     pub name: String,
     /// Capabilities of a runner; `None` for a hub.
     pub capabilities: Option<WireCapabilities>,
+    /// A job hook of an unmanaged runner: the connection only takes and gives back slots and
+    /// registers unmanaged runners, and the broker routes nothing of the client's orders to it.
+    /// Absent (`false`) from older senders.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub slot_only: bool,
 }
 
 /// Joining a pool with a one-time code (spec 3.8).

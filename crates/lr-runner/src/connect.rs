@@ -478,6 +478,7 @@ async fn hello(s: &Shared, t: &dyn Transport) -> Result<Duration, End> {
         version: PROTOCOL_VERSION,
         name: s.fixed.name.clone(),
         capabilities: Some(capabilities),
+        slot_only: false,
     });
     let frame = Frame::json(&msg).map_err(|_| End::Lost { welcomed: false })?;
     let wait = Duration::from_secs(HEARTBEAT_INTERVAL_S * u64::from(MISSED_HEARTBEATS_OFFLINE));

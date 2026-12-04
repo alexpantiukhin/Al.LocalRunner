@@ -118,6 +118,7 @@ async fn connect(member: &Member, address: &str) -> Box<dyn Transport> {
         version: PROTOCOL_VERSION,
         name: member.name.clone(),
         capabilities: None,
+        slot_only: false,
     });
     live.send(Frame::json(&hello).unwrap()).await.unwrap();
     let welcome = next_message(&*live).await;

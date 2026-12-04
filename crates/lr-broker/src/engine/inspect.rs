@@ -50,7 +50,7 @@ fn least_order() -> Requirements {
 }
 
 impl Engine {
-    fn pool_free(&self) -> (u64, u32) {
+    pub(crate) fn pool_free(&self) -> (u64, u32) {
         let running = self.running_jobs();
         let pool = self.policy.policy().pool();
         let mem = pool.mem_mb.saturating_sub(
@@ -166,8 +166,10 @@ impl Engine {
                         &slot.endpoint,
                         name,
                     )),
+                    unmanaged: None,
                 }
             })
+            .chain(self.unmanaged_infos(client))
             .collect()
     }
 
@@ -181,7 +183,12 @@ impl Engine {
             cpu_total: pool.cpu,
             cpu_free,
             held_tags: self.held_tags(viewer, None),
-            runners: self.runners.keys().cloned().collect(),
+            runners: self
+                .runners
+                .keys()
+                .chain(self.unmanaged.keys())
+                .cloned()
+                .collect(),
             reserves: self.reserve_views(),
         }]
     }

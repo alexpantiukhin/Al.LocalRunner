@@ -26,8 +26,10 @@ pub mod runner_outbox_cmd;
 pub mod secret_cmd;
 pub mod service_cmd;
 pub mod setup;
+pub mod slot_cmd;
 pub mod snapshot_cmd;
 pub mod timefmt;
+pub mod unmanaged_cmd;
 pub mod up_cmd;
 pub mod upgrade_cmd;
 pub mod upgrade_compose;
@@ -383,12 +385,19 @@ pub enum Command {
         #[command(subcommand)]
         action: RunnerAction,
     },
-    /// Reservations of the pool for load outside the broker (a GitHub Actions runner on this
-    /// machine): its jobs hold memory, cores and tags like the jobs of the queue.
-    Reserve {
+    /// The job hooks of an unmanaged runner: take the slot (the whole pool) before a job and
+    /// give it back after; run by the hook scripts `unmanaged add` writes.
+    Slot {
         /// What to do.
         #[command(subcommand)]
-        action: ReserveAction,
+        action: SlotAction,
+    },
+    /// Unmanaged runners: a GitHub Actions runner on this machine that the broker does not
+    /// start, wired to the broker with job hooks so its jobs take the slot of the whole pool.
+    Unmanaged {
+        /// What to do.
+        #[command(subcommand)]
+        action: UnmanagedAction,
     },
     /// Clients (hubs) of the broker.
     Client {
@@ -715,9 +724,13 @@ pub async fn run(cli: Cli) -> i32 {
         }
     }
     let state_flag = cli.state_dir.clone();
+    let config_flag = cli.config_dir.clone();
     let layout = match Layout::resolve(cli.state_dir, cli.config_dir) {
         Ok(l) => l,
         Err(e) => {
+            if let Command::Slot { action } = &cli.command {
+                return slot_cmd::without_layout(action, &e.to_string());
+            }
             eprintln!("error: {e}");
             return 2;
         }
@@ -1049,57 +1062,33 @@ pub async fn run(cli: Cli) -> i32 {
                 )
             }
         },
-        Command::Reserve { action } => {
-            let (req, label, tail): (lr_proto::AdminRequest, &str, Vec<String>) = match action {
-                ReserveAction::Take {
-                    name,
-                    mem,
-                    cpu,
-                    tags,
-                    exclusive,
-                    ttl,
-                } => {
-                    let mut tail: Vec<String> = vec![
-                        "reserve".into(),
-                        "take".into(),
-                        name.clone(),
-                        "--mem".into(),
-                        mem.to_string(),
-                        "--cpu".into(),
-                        cpu.to_string(),
-                        "--ttl".into(),
-                        format!("{}s", ttl.as_secs()),
-                    ];
-                    for t in &tags {
-                        tail.extend(["--tag".into(), t.clone()]);
-                    }
-                    for t in &exclusive {
-                        tail.extend(["--exclusive".into(), t.clone()]);
-                    }
-                    let req = lr_proto::AdminRequest::ReserveTake {
-                        name,
-                        mem_mb: mem,
-                        cpu,
-                        tags,
-                        exclusive,
-                        ttl_s: ttl.as_secs(),
-                    };
-                    (req, "reserve take", tail)
-                }
-                ReserveAction::Release { name } => (
-                    lr_proto::AdminRequest::ReserveRelease { name: name.clone() },
-                    "reserve release",
-                    vec!["reserve".into(), "release".into(), name],
-                ),
-                ReserveAction::List => (
-                    lr_proto::AdminRequest::ReserveList,
-                    "reserve list",
-                    vec!["reserve".into(), "list".into()],
-                ),
-            };
-            let result = admin_cmd::simple(&layout, req).await;
-            broker_admin_retry(result, label, &layout, &tail, no_elevate, elevated_child)
-        }
+        Command::Slot { action } => Ok(match action {
+            SlotAction::Acquire {
+                name,
+                max_wait,
+                log,
+            } => slot_cmd::acquire(&layout, &name, max_wait, &log).await,
+            SlotAction::Release { name, log } => slot_cmd::release(&layout, &name, &log).await,
+        }),
+        Command::Unmanaged { action } => Ok(match action {
+            UnmanagedAction::Add {
+                name,
+                kind,
+                dir,
+                ttl,
+            } => {
+                let env_state = std::env::var_os(crate::paths::STATE_DIR_ENV);
+                let flags = crate::unmanaged_hooks::HookFlags::resolved(
+                    &layout,
+                    state_flag.clone(),
+                    config_flag.clone(),
+                    env_state.as_deref(),
+                    crate::paths::default_root().as_deref(),
+                );
+                unmanaged_cmd::add(&layout, &name, kind, dir.as_deref(), ttl, &flags).await
+            }
+            UnmanagedAction::Remove { name } => unmanaged_cmd::remove(&layout, &name).await,
+        }),
         Command::Client { action } => match action {
             ClientAction::List => {
                 let result = admin_cmd::simple(&layout, lr_proto::AdminRequest::ClientList).await;

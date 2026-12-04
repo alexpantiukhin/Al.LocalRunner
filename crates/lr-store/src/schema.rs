@@ -32,10 +32,11 @@ pub struct Schema {
 pub static BROKER: Schema = Schema {
     name: "broker.db",
     application_id: 0x4c52_4231,
-    version: 9,
+    version: 10,
     create: include_str!("sql/broker.sql"),
     migrations: &[
         broker_v2, broker_v3, broker_v4, broker_v5, broker_v6, broker_v7, broker_v8, broker_v9,
+        broker_v10,
     ],
 };
 
@@ -127,6 +128,24 @@ fn broker_v9(tx: &Transaction<'_>) -> rusqlite::Result<()> {
         if !has_column(tx, "runner", column)? {
             tx.execute_batch(&format!("ALTER TABLE runner ADD COLUMN {column} TEXT;"))?;
         }
+    }
+    Ok(())
+}
+
+fn broker_v10(tx: &Transaction<'_>) -> rusqlite::Result<()> {
+    tx.execute_batch(
+        "CREATE TABLE IF NOT EXISTS unmanaged (
+            name          TEXT PRIMARY KEY,
+            kind          TEXT NOT NULL,
+            dir           TEXT,
+            ttl_s         INTEGER NOT NULL,
+            registered_at INTEGER NOT NULL,
+            last_hook_at  INTEGER,
+            last_hook     TEXT
+        );",
+    )?;
+    if !has_column(tx, "reserve", "slot")? {
+        tx.execute_batch("ALTER TABLE reserve ADD COLUMN slot INTEGER NOT NULL DEFAULT 0;")?;
     }
     Ok(())
 }

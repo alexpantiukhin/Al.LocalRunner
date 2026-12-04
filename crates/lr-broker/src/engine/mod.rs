@@ -34,6 +34,7 @@ mod same_machine;
 mod service_budget;
 mod service_intake;
 mod services;
+mod slot;
 mod start;
 mod wire;
 mod withdraw;
@@ -148,6 +149,8 @@ impl Broker {
                 queue: Vec::new(),
                 active: Vec::new(),
                 reserves: BTreeMap::new(),
+                unmanaged: BTreeMap::new(),
+                slot_waits: BTreeMap::new(),
                 served: ServeLog::default(),
                 waits: HashMap::new(),
                 wait_codes: HashMap::new(),
@@ -303,6 +306,7 @@ pub(crate) struct Client {
 pub(crate) enum Role {
     Pending,
     Hub(Client),
+    Slot(Client),
     Runner(String),
 }
 
@@ -368,6 +372,8 @@ pub(crate) struct Engine {
     pub(crate) queue: Vec<Job>,
     pub(crate) active: Vec<Job>,
     pub(crate) reserves: BTreeMap<String, lr_abstractions::ReserveRow>,
+    pub(crate) unmanaged: BTreeMap<String, lr_abstractions::UnmanagedRow>,
+    pub(crate) slot_waits: BTreeMap<String, slot::SlotWait>,
     pub(crate) served: ServeLog,
     pub(crate) waits: HashMap<JobKey, String>,
     pub(crate) wait_codes: HashMap<JobKey, &'static str>,
@@ -424,6 +430,7 @@ impl Engine {
                 match role {
                     Role::Pending => self.hello(conn, frame).await,
                     Role::Hub(client) => self.on_hub(conn, client, frame).await,
+                    Role::Slot(client) => self.on_slot(conn, client, frame).await,
                     Role::Runner(name) => self.on_runner(conn, name, frame).await,
                 }
             }
@@ -444,7 +451,9 @@ impl Engine {
                 if self.hubs.get(&client.key) == Some(&conn) {
                     self.hubs.remove(&client.key);
                 }
+                self.drop_slot_waits(conn).await;
             }
+            Role::Slot(_) => self.drop_slot_waits(conn).await,
             Role::Runner(name) => {
                 if self.runners.get(&name).and_then(|r| r.conn) == Some(conn) {
                     self.runner_gone(&name).await;
@@ -506,6 +515,9 @@ impl Engine {
     }
 
     pub(crate) fn public_id(&self, internal: &JobId) -> JobId {
+        if let Some(name) = slot::slot_name(internal) {
+            return slot::shown_slot(name);
+        }
         self.queue
             .iter()
             .chain(self.active.iter())

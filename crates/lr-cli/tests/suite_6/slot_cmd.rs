@@ -1,0 +1,568 @@
+use crate::common::loopback::layout;
+use crate::common::TempDir;
+use lr_abstractions::{Clock, Frame, Listener, Sleep, Transport};
+use lr_cli::commands::slot_cmd::{acquire_with, release_with, Hooked};
+use lr_cli::commands::timefmt::format_time;
+use lr_cli::paths::Layout;
+use lr_core::Timestamp;
+use lr_net::{IpcAccess, IpcListener};
+use lr_proto::{
+    BrokerToHub, HubToBroker, SlotAcquire, SlotDenied, SlotGranted, SlotRelease, SlotReleased,
+    Welcome, HEARTBEAT_INTERVAL_S, PROTOCOL_VERSION,
+};
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+const START: Timestamp = Timestamp(1_795_459_151_000);
+const HANG: Duration = Duration::from_secs(600);
+
+struct PausedClock {
+    base: tokio::time::Instant,
+    lag: Duration,
+}
+
+impl PausedClock {
+    fn new() -> PausedClock {
+        PausedClock {
+            base: tokio::time::Instant::now(),
+            lag: Duration::ZERO,
+        }
+    }
+
+    fn late() -> PausedClock {
+        PausedClock {
+            lag: Duration::from_millis(1),
+            ..PausedClock::new()
+        }
+    }
+}
+
+impl Clock for PausedClock {
+    fn now(&self) -> Timestamp {
+        Timestamp(START.0 + self.base.elapsed().as_millis() as u64)
+    }
+
+    fn sleep(&self, duration: Duration) -> Sleep {
+        Box::pin(tokio::time::sleep_until(
+            tokio::time::Instant::now() + duration + self.lag,
+        ))
+    }
+}
+
+async fn bounded<T>(f: impl std::future::Future<Output = T>) -> T {
+    tokio::time::timeout(HANG, f)
+        .await
+        .expect("the hook and the fake broker finish")
+}
+
+fn at(secs: u64) -> Timestamp {
+    START.plus_secs(secs)
+}
+
+fn log_of(dir: &TempDir) -> PathBuf {
+    dir.path().join("localrunner-hook.log")
+}
+
+fn log_lines(log: &Path) -> Vec<String> {
+    std::fs::read_to_string(log)
+        .unwrap_or_default()
+        .lines()
+        .map(str::to_string)
+        .collect()
+}
+
+struct Broker {
+    listener: IpcListener,
+}
+
+struct Conn {
+    t: Box<dyn Transport>,
+}
+
+impl Broker {
+    async fn listen(layout: &Layout) -> Broker {
+        layout.prepare_ipc().unwrap();
+        let listener = IpcListener::bind(&layout.broker_ipc(), IpcAccess::OwnerOnly)
+            .await
+            .expect("broker IPC");
+        Broker { listener }
+    }
+
+    async fn connected(&self) -> Conn {
+        Conn {
+            t: self.listener.accept().await.expect("a connection"),
+        }
+    }
+
+    async fn hello(&self) -> Conn {
+        let conn = self.connected().await;
+        match conn.recv().await {
+            HubToBroker::Hello(h) => assert!(h.capabilities.is_none() && h.slot_only, "{h:?}"),
+            other => panic!("the first message is {other:?}"),
+        }
+        conn
+    }
+
+    async fn accept(&self) -> Conn {
+        let conn = self.hello().await;
+        conn.welcome().await;
+        conn
+    }
+
+    async fn drop_after_acquire(&self) {
+        let conn = self.accept().await;
+        conn.expect_acquire("ci").await;
+        conn.t.close().await;
+    }
+}
+
+impl Conn {
+    async fn welcome(&self) {
+        self.send(BrokerToHub::Welcome(Welcome {
+            version: PROTOCOL_VERSION,
+            zone: None,
+            heartbeat_s: HEARTBEAT_INTERVAL_S,
+            broker_lost_kill_s: None,
+            broker_version: None,
+        }))
+        .await;
+    }
+
+    async fn welcome_at(&self, clock: &PausedClock, secs: u64) {
+        tokio::time::sleep_until(clock.base + Duration::from_secs(secs)).await;
+        self.welcome().await;
+    }
+
+    async fn dropped(&self) -> bool {
+        self.t.recv().await.is_err()
+    }
+
+    async fn recv(&self) -> HubToBroker {
+        loop {
+            let frame = self.t.recv().await.expect("a frame of the hook");
+            let msg: HubToBroker = lr_proto::decode(frame.as_bytes()).expect("a hub message");
+            if msg != HubToBroker::Heartbeat {
+                return msg;
+            }
+        }
+    }
+
+    async fn send(&self, msg: BrokerToHub) {
+        self.t.send(Frame::json(&msg).unwrap()).await.unwrap();
+    }
+
+    async fn expect_acquire(&self, name: &str) {
+        assert_eq!(
+            self.recv().await,
+            HubToBroker::SlotAcquire(SlotAcquire { name: name.into() })
+        );
+    }
+}
+
+fn assert_gave_up(out: &Hooked, log: &Path) {
+    assert_eq!(out.code, 0);
+    assert!(out.stdout.is_empty() && out.stderr.is_empty(), "{out:?}");
+    let lines = log_lines(log);
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    assert!(
+        lines[0].contains("slot acquire ci")
+            && lines[0].contains("60 s")
+            && lines[0].contains("without a slot"),
+        "{lines:?}"
+    );
+}
+
+fn assert_exhausted(out: &Hooked, log: &Path, text: &str) {
+    assert_eq!(
+        out,
+        &Hooked {
+            code: 1,
+            stdout: vec![],
+            stderr: vec![text.into()],
+        }
+    );
+    let lines = log_lines(log);
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    assert!(lines[0].ends_with(text), "{lines:?}");
+}
+
+#[tokio::test(start_paused = true)]
+async fn acquire_prints_granted_and_exits_zero_and_leaves_the_refusal_log_empty() {
+    let dir = TempDir::new("slot-granted");
+    let layout = layout(&dir);
+    let log = log_of(&dir);
+    let broker = Broker::listen(&layout).await;
+    let clock = PausedClock::new();
+    let until = at(6 * 3600);
+    let side = async {
+        let conn = broker.accept().await;
+        conn.expect_acquire("ci").await;
+        conn.send(BrokerToHub::SlotGranted(SlotGranted {
+            name: "ci".into(),
+            expires_at: until,
+        }))
+        .await;
+        conn
+    };
+    let (out, _conn) =
+        bounded(async { tokio::join!(acquire_with(&clock, &layout, "ci", None, &log), side) })
+            .await;
+    assert_eq!(
+        out,
+        Hooked {
+            code: 0,
+            stdout: vec![format!("slot granted until {}", format_time(until))],
+            stderr: vec![],
+        }
+    );
+    assert!(log_lines(&log).is_empty(), "{:?}", log_lines(&log));
+}
+
+#[tokio::test(start_paused = true)]
+async fn acquire_with_an_unreachable_broker_exits_zero_and_logs() {
+    let dir = TempDir::new("slot-unreachable");
+    let layout = layout(&dir);
+    let log = log_of(&dir);
+    let clock = PausedClock::new();
+    let out = bounded(acquire_with(&clock, &layout, "ci", None, &log)).await;
+    assert_eq!(out.code, 0);
+    assert!(out.stdout.is_empty() && out.stderr.is_empty(), "{out:?}");
+    let lines = log_lines(&log);
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    assert!(
+        lines[0].contains("slot acquire ci")
+            && lines[0].contains("cannot be reached")
+            && lines[0].contains("without a slot"),
+        "{lines:?}"
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn acquire_with_an_unknown_name_exits_zero_and_logs_the_denial() {
+    let dir = TempDir::new("slot-denied");
+    let layout = layout(&dir);
+    let log = log_of(&dir);
+    let broker = Broker::listen(&layout).await;
+    let clock = PausedClock::new();
+    let denial = "no unmanaged runner ci is registered at the broker; register it: localrunner unmanaged add ci";
+    let side = async {
+        let conn = broker.accept().await;
+        conn.expect_acquire("ci").await;
+        conn.send(BrokerToHub::SlotDenied(SlotDenied {
+            name: "ci".into(),
+            message: denial.into(),
+        }))
+        .await;
+        conn
+    };
+    let (out, _conn) =
+        bounded(async { tokio::join!(acquire_with(&clock, &layout, "ci", None, &log), side) })
+            .await;
+    assert_eq!(out.code, 0);
+    assert!(out.stdout.is_empty() && out.stderr.is_empty(), "{out:?}");
+    let lines = log_lines(&log);
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    assert!(lines[0].contains(denial), "{lines:?}");
+}
+
+#[tokio::test(start_paused = true)]
+async fn acquire_exits_one_after_max_wait_and_sends_a_release() {
+    let dir = TempDir::new("slot-max-wait");
+    let layout = layout(&dir);
+    let log = log_of(&dir);
+    let broker = Broker::listen(&layout).await;
+    let clock = PausedClock::new();
+    let side = async {
+        let conn = broker.accept().await;
+        conn.expect_acquire("ci").await;
+        assert_eq!(
+            conn.recv().await,
+            HubToBroker::SlotRelease(SlotRelease { name: "ci".into() })
+        );
+        assert_eq!(
+            clock.now(),
+            at(30),
+            "the release comes when --max-wait ends"
+        );
+        conn.send(BrokerToHub::SlotReleased(SlotReleased {
+            name: "ci".into(),
+            held: false,
+        }))
+        .await;
+        conn
+    };
+    let wait = Some(Duration::from_secs(30));
+    let (out, _conn) =
+        bounded(async { tokio::join!(acquire_with(&clock, &layout, "ci", wait, &log), side) })
+            .await;
+    assert_exhausted(&out, &log, "no slot within 30s: the pool stays busy");
+}
+
+#[tokio::test(start_paused = true)]
+async fn acquire_reconnects_after_the_broker_drops_the_connection() {
+    let dir = TempDir::new("slot-reconnect");
+    let layout = layout(&dir);
+    let log = log_of(&dir);
+    let broker = Broker::listen(&layout).await;
+    let clock = PausedClock::new();
+    let until = at(6 * 3600);
+    let side = async {
+        broker.drop_after_acquire().await;
+        let second = broker.accept().await;
+        assert_eq!(clock.now(), at(1), "the first retry comes after 1 s");
+        second.expect_acquire("ci").await;
+        second
+            .send(BrokerToHub::SlotGranted(SlotGranted {
+                name: "ci".into(),
+                expires_at: until,
+            }))
+            .await;
+        second
+    };
+    let (out, _conn) =
+        bounded(async { tokio::join!(acquire_with(&clock, &layout, "ci", None, &log), side) })
+            .await;
+    assert_eq!(out.code, 0);
+    assert_eq!(
+        out.stdout,
+        vec![format!("slot granted until {}", format_time(until))]
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn acquire_gives_up_after_sixty_seconds_without_contact() {
+    let dir = TempDir::new("slot-give-up");
+    let layout = layout(&dir);
+    let log = log_of(&dir);
+    let broker = Broker::listen(&layout).await;
+    let clock = PausedClock::new();
+    let side = async {
+        broker.drop_after_acquire().await;
+        broker.listener.closed().await;
+        std::future::pending::<()>().await
+    };
+    let out = bounded(async {
+        tokio::select! {
+            out = acquire_with(&clock, &layout, "ci", None, &log) => out,
+            _ = side => unreachable!(),
+        }
+    })
+    .await;
+    assert_eq!(
+        clock.now(),
+        at(60),
+        "it gives up 60 s after the last contact"
+    );
+    assert_gave_up(&out, &log);
+}
+
+#[tokio::test(start_paused = true)]
+async fn acquire_makes_no_attempt_on_the_sixty_second_boundary() {
+    let dir = TempDir::new("slot-boundary");
+    let layout = layout(&dir);
+    let log = log_of(&dir);
+    let broker = Broker::listen(&layout).await;
+    let clock = PausedClock::new();
+    let late = std::cell::Cell::new(None);
+    let side = async {
+        broker.drop_after_acquire().await;
+        loop {
+            let conn = broker.connected().await;
+            if clock.now() >= at(60) {
+                late.set(Some(clock.now()));
+            }
+            conn.t.close().await;
+        }
+    };
+    let out = bounded(async {
+        tokio::select! {
+            out = acquire_with(&clock, &layout, "ci", None, &log) => out,
+            _ = side => unreachable!(),
+        }
+    })
+    .await;
+    assert_eq!(late.get(), None, "no attempt once 60 s have passed");
+    assert_eq!(clock.now(), at(60));
+    assert_gave_up(&out, &log);
+    let queued = tokio::time::timeout(Duration::from_secs(1), broker.connected()).await;
+    assert!(queued.is_err(), "no connection waits in the queue");
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_welcome_on_the_sixty_second_boundary_is_not_accepted() {
+    let dir = TempDir::new("slot-welcome-boundary");
+    let layout = layout(&dir);
+    let log = log_of(&dir);
+    let broker = Broker::listen(&layout).await;
+    let clock = PausedClock::late();
+    let side = async {
+        broker.drop_after_acquire().await;
+        loop {
+            let conn = broker.hello().await;
+            if clock.now() >= at(55) {
+                conn.welcome_at(&clock, 60).await;
+                return conn.dropped().await;
+            }
+            conn.t.close().await;
+        }
+    };
+    let (out, dropped) =
+        bounded(async { tokio::join!(acquire_with(&clock, &layout, "ci", None, &log), side) })
+            .await;
+    assert!(
+        dropped,
+        "the link welcomed at 60 s is closed without a request"
+    );
+    assert_eq!(clock.now(), at(60));
+    assert_gave_up(&out, &log);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_reconnect_welcomed_when_max_wait_ends_exits_one() {
+    let dir = TempDir::new("slot-welcome-max-wait");
+    let layout = layout(&dir);
+    let log = log_of(&dir);
+    let broker = Broker::listen(&layout).await;
+    let clock = PausedClock::late();
+    let side = async {
+        broker.drop_after_acquire().await;
+        let conn = broker.hello().await;
+        conn.welcome_at(&clock, 5).await;
+        conn.dropped().await
+    };
+    let wait = Some(Duration::from_secs(5));
+    let (out, dropped) =
+        bounded(async { tokio::join!(acquire_with(&clock, &layout, "ci", wait, &log), side) })
+            .await;
+    assert!(
+        dropped,
+        "the link welcomed at --max-wait is closed without a request"
+    );
+    assert_eq!(clock.now(), at(5));
+    assert_exhausted(&out, &log, "no slot within 5s: the pool stays busy");
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_first_connection_welcomed_when_max_wait_ends_exits_one() {
+    let dir = TempDir::new("slot-first-max-wait");
+    let layout = layout(&dir);
+    let log = log_of(&dir);
+    let broker = Broker::listen(&layout).await;
+    let clock = PausedClock::late();
+    let side = async {
+        let conn = broker.hello().await;
+        conn.welcome_at(&clock, 5).await;
+        conn.dropped().await
+    };
+    let wait = Some(Duration::from_secs(5));
+    let (out, dropped) =
+        bounded(async { tokio::join!(acquire_with(&clock, &layout, "ci", wait, &log), side) })
+            .await;
+    assert!(
+        dropped,
+        "the link welcomed at --max-wait is closed without a request"
+    );
+    assert_eq!(clock.now(), at(5));
+    assert_exhausted(&out, &log, "no slot within 5s: the pool stays busy");
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_reconnect_without_a_welcome_gives_up_after_sixty_seconds() {
+    let dir = TempDir::new("slot-no-welcome");
+    let layout = layout(&dir);
+    let log = log_of(&dir);
+    let broker = Broker::listen(&layout).await;
+    let clock = PausedClock::new();
+    let side = async {
+        broker.drop_after_acquire().await;
+        let mut silent = Vec::new();
+        loop {
+            silent.push(broker.hello().await);
+        }
+    };
+    let out = bounded(async {
+        tokio::select! {
+            out = acquire_with(&clock, &layout, "ci", None, &log) => out,
+            _ = side => unreachable!(),
+        }
+    })
+    .await;
+    assert_eq!(
+        clock.now(),
+        at(60),
+        "a broker that never answers ends at 60 s"
+    );
+    assert_gave_up(&out, &log);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_reconnect_without_a_welcome_ends_when_max_wait_ends() {
+    let dir = TempDir::new("slot-no-welcome-wait");
+    let layout = layout(&dir);
+    let log = log_of(&dir);
+    let broker = Broker::listen(&layout).await;
+    let clock = PausedClock::new();
+    let side = async {
+        broker.drop_after_acquire().await;
+        let mut silent = Vec::new();
+        loop {
+            silent.push(broker.hello().await);
+        }
+    };
+    let wait = Some(Duration::from_secs(5));
+    let out = bounded(async {
+        tokio::select! {
+            out = acquire_with(&clock, &layout, "ci", wait, &log) => out,
+            _ = side => unreachable!(),
+        }
+    })
+    .await;
+    assert_eq!(
+        clock.now(),
+        at(5),
+        "the hanging attempt is cut at --max-wait"
+    );
+    assert_exhausted(&out, &log, "no slot within 5s: the pool stays busy");
+}
+
+#[tokio::test(start_paused = true)]
+async fn release_exits_zero_when_the_broker_is_gone() {
+    let dir = TempDir::new("slot-release-gone");
+    let layout = layout(&dir);
+    let log = log_of(&dir);
+    let clock = PausedClock::new();
+    let out = bounded(release_with(&clock, &layout, "ci", &log)).await;
+    assert_eq!(out, Hooked::default());
+    let lines = log_lines(&log);
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    assert!(
+        lines[0].contains("slot release ci") && lines[0].contains("cannot be reached"),
+        "{lines:?}"
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn release_sends_the_release_and_prints_nothing_and_leaves_the_refusal_log_empty() {
+    let dir = TempDir::new("slot-release");
+    let layout = layout(&dir);
+    let log = log_of(&dir);
+    let broker = Broker::listen(&layout).await;
+    let clock = PausedClock::new();
+    let side = async {
+        let conn = broker.accept().await;
+        assert_eq!(
+            conn.recv().await,
+            HubToBroker::SlotRelease(SlotRelease { name: "ci".into() })
+        );
+        conn.send(BrokerToHub::SlotReleased(SlotReleased {
+            name: "ci".into(),
+            held: true,
+        }))
+        .await;
+        conn
+    };
+    let (out, _conn) =
+        bounded(async { tokio::join!(release_with(&clock, &layout, "ci", &log), side) }).await;
+    assert_eq!(out, Hooked::default());
+    assert!(log_lines(&log).is_empty(), "{:?}", log_lines(&log));
+}

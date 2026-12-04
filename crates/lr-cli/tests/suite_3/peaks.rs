@@ -188,6 +188,7 @@ fn runners_list_shows_enforcement() {
         pool: None,
         can_start_now: None,
         busy: None,
+        unmanaged: None,
     };
     let mut current = runner("r3", Some("os"));
     current.caps.enforce_limit = true;

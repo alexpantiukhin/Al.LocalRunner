@@ -1,6 +1,6 @@
-use crate::matching::{satisfies, Mismatch};
+use crate::matching::{satisfies, Mismatch, MismatchReason};
 use crate::model::Zone;
-use crate::queue::{ClientView, QueueEntry, RunnerView};
+use crate::queue::{ClientView, QueueEntry, RunnerView, SLOT_PREFIX};
 use crate::requirements::Requirements;
 use crate::scheduler::Reject;
 use crate::zone::Site;
@@ -9,16 +9,42 @@ use std::cmp::Reverse;
 /// Checks that `runner` suits `entry` (spec 3.7, 4) and returns the pairwise zone of the
 /// runner relative to the client.
 ///
-/// The zone is computed from the two connections, not taken from the runner report.
+/// The zone is computed from the two connections, not taken from the runner report. A slot
+/// entry (job id [`SLOT_PREFIX`] and a name) suits only the slots-only runner of that name; any
+/// other entry suits no slots-only runner.
 pub fn suitable(entry: &QueueEntry, runner: &RunnerView, site: &Site) -> Result<Zone, Mismatch> {
-    suitable_for(&entry.client, &entry.order.requirements, runner, site)
+    let slot = entry.order.job.0.strip_prefix(SLOT_PREFIX);
+    check(&entry.client, &entry.order.requirements, slot, runner, site)
 }
 
-/// Checks that `runner` suits the requirements `req` of an order of `client`, as [`suitable`]
-/// does for a queued order, and returns the pairwise zone of the runner relative to `client`.
+/// Checks that `runner` suits the requirements `req` of an ordinary order of `client`, as
+/// [`suitable`] does for a queued order, and returns the pairwise zone of the runner relative
+/// to `client`.
 pub fn suitable_for(
     client: &ClientView,
     req: &Requirements,
+    runner: &RunnerView,
+    site: &Site,
+) -> Result<Zone, Mismatch> {
+    check(client, req, None, runner, site)
+}
+
+fn kind_mismatch(slot: Option<&str>, runner: &RunnerView) -> Option<MismatchReason> {
+    match slot {
+        Some(name) if !(runner.slots_only && runner.name == name) => {
+            Some(MismatchReason::SlotOfAnotherRunner {
+                runner: name.to_string(),
+            })
+        }
+        None if runner.slots_only => Some(MismatchReason::SlotsOnly),
+        _ => None,
+    }
+}
+
+fn check(
+    client: &ClientView,
+    req: &Requirements,
+    slot: Option<&str>,
     runner: &RunnerView,
     site: &Site,
 ) -> Result<Zone, Mismatch> {
@@ -30,10 +56,10 @@ pub fn suitable_for(
     );
     let mut caps = runner.caps.clone();
     caps.zone = zone;
-    let reasons = match satisfies(&caps, req) {
-        Ok(()) => Vec::new(),
-        Err(m) => m.reasons,
-    };
+    let mut reasons: Vec<MismatchReason> = kind_mismatch(slot, runner).into_iter().collect();
+    if let Err(m) = satisfies(&caps, req) {
+        reasons.extend(m.reasons);
+    }
     if reasons.is_empty() {
         Ok(zone)
     } else {

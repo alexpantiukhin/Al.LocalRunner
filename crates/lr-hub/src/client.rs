@@ -168,6 +168,7 @@ async fn session(
         version: PROTOCOL_VERSION,
         name: shared.name.clone(),
         capabilities: None,
+        slot_only: false,
     });
     let Ok(frame) = Frame::json(&hello) else {
         return false;

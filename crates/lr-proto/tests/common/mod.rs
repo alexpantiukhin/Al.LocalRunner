@@ -212,6 +212,7 @@ pub fn runner_info() -> RunnerInfo {
         pool: None,
         can_start_now: None,
         busy: None,
+        unmanaged: None,
     }
 }
 
@@ -295,6 +296,7 @@ pub fn hello() -> Hello {
         version: PROTOCOL_VERSION,
         name: "r-1".into(),
         capabilities: Some(caps()),
+        slot_only: false,
     }
 }
 
@@ -444,6 +446,15 @@ pub fn hub_to_broker() -> Vec<HubToBroker> {
             req: 9,
             request: ReadRequest::Runners,
         }),
+        HubToBroker::SlotAcquire(SlotAcquire { name: "ci".into() }),
+        HubToBroker::SlotRelease(SlotRelease { name: "ci".into() }),
+        HubToBroker::UnmanagedAdd(UnmanagedAdd {
+            name: "ci".into(),
+            kind: UnmanagedKind::Actions,
+            dir: Some("/opt/runner".into()),
+            ttl_s: 3600,
+        }),
+        HubToBroker::UnmanagedRemove(UnmanagedRemove { name: "ci".into() }),
         HubToBroker::Error(protocol_error()),
     ]
 }
@@ -523,6 +534,23 @@ pub fn broker_to_hub() -> Vec<BrokerToHub> {
         BrokerToHub::Ack(ack(5)),
         BrokerToHub::Heartbeat,
         BrokerToHub::Bye(Bye { reason: None }),
+        BrokerToHub::SlotGranted(SlotGranted {
+            name: "ci".into(),
+            expires_at: Timestamp(99),
+        }),
+        BrokerToHub::SlotDenied(SlotDenied {
+            name: "ci".into(),
+            message: "unknown runner".into(),
+        }),
+        BrokerToHub::SlotReleased(SlotReleased {
+            name: "ci".into(),
+            held: true,
+        }),
+        BrokerToHub::UnmanagedDone(UnmanagedDone {
+            name: "ci".into(),
+            warnings: vec!["hook not set".into()],
+            dir: Some("/opt/actions-runner".into()),
+        }),
         BrokerToHub::Error(protocol_error()),
     ]
 }

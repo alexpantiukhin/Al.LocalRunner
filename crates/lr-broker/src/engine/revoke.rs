@@ -27,7 +27,7 @@ impl Engine {
             .conns
             .iter()
             .filter(|(_, c)| match &c.role {
-                Role::Hub(client) => client.machine.as_deref() == Some(name),
+                Role::Hub(client) | Role::Slot(client) => client.machine.as_deref() == Some(name),
                 Role::Runner(runner) => self
                     .runners
                     .get(runner)

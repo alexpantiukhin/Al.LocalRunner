@@ -101,7 +101,13 @@ pub struct RunnerView {
     pub draining: bool,
     /// Last load of the runner's machine; `None` from a runner that sends none.
     pub load: Option<MachineLoad>,
+    /// Whether this is the virtual runner of an unmanaged registration: it takes only the slot
+    /// entry whose job id is [`SLOT_PREFIX`] followed by its name, and no ordinary order.
+    pub slots_only: bool,
 }
+
+/// Prefix of the job id of a slot entry; the rest is the name of its virtual runner.
+pub const SLOT_PREFIX: &str = "slot:";
 
 /// A job that runs now.
 #[derive(Debug, Clone, PartialEq, Eq)]

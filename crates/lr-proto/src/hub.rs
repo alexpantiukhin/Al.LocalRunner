@@ -1,3 +1,4 @@
+use crate::api::UnmanagedKind;
 use crate::api::{QueueEvent, ReadReply, ReadRequest};
 use crate::caps::WireCapabilities;
 use crate::common::{Ack, Bye, Hello, Join, Joined, ProtocolError, Resume, Welcome};
@@ -7,7 +8,7 @@ use crate::job::{
     Order, OrderSpec, Rejected, Returned, StartedNotice, StepResult, Withdraw, CHUNK_TEXT_LIMIT,
 };
 use crate::seq::{final_result, seq_from_one, Direction, Sequenced};
-use lr_core::{JobId, Zone};
+use lr_core::{JobId, Timestamp, Zone};
 use serde::{Deserialize, Serialize};
 
 /// The hub asks which runners a broker has (spec 3.1).
@@ -112,6 +113,79 @@ pub struct EventMsg {
     pub event: QueueEvent,
 }
 
+/// A request for the slot of an unmanaged runner.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SlotAcquire {
+    /// Name of the unmanaged runner.
+    pub name: String,
+}
+
+/// The unmanaged runner gives its slot back or stops waiting for it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SlotRelease {
+    /// Name of the unmanaged runner.
+    pub name: String,
+}
+
+/// The slot is held; it is taken back at `expires_at` unless released.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SlotGranted {
+    /// Name of the unmanaged runner.
+    pub name: String,
+    /// When the broker takes the slot back.
+    pub expires_at: Timestamp,
+}
+
+/// The slot is refused.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SlotDenied {
+    /// Name of the unmanaged runner.
+    pub name: String,
+    /// Why.
+    pub message: String,
+}
+
+/// Answer to a release: whether the slot was held.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SlotReleased {
+    /// Name of the unmanaged runner.
+    pub name: String,
+    /// Whether the slot was held when the release arrived.
+    pub held: bool,
+}
+
+/// Register an unmanaged runner.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UnmanagedAdd {
+    /// Name of the runner.
+    pub name: String,
+    /// Its kind.
+    pub kind: UnmanagedKind,
+    /// Its directory on the machine.
+    pub dir: Option<String>,
+    /// Seconds after which a held slot is taken back.
+    pub ttl_s: u64,
+}
+
+/// Remove an unmanaged runner.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UnmanagedRemove {
+    /// Name of the runner.
+    pub name: String,
+}
+
+/// An unmanaged runner was added or removed.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UnmanagedDone {
+    /// Name of the runner.
+    pub name: String,
+    /// Things the user should know about, such as a hook that could not be set.
+    pub warnings: Vec<String>,
+    /// For a removal: the directory the removed registration was stored with.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dir: Option<String>,
+}
+
 /// Messages a hub sends to a broker.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
@@ -138,6 +212,14 @@ pub enum HubToBroker {
     Bye(Bye),
     /// Read state, history, explain, log, stats or subscribe.
     Read(ReadCall),
+    /// Ask for the slot of an unmanaged runner.
+    SlotAcquire(SlotAcquire),
+    /// Give the slot back.
+    SlotRelease(SlotRelease),
+    /// Register an unmanaged runner.
+    UnmanagedAdd(UnmanagedAdd),
+    /// Remove an unmanaged runner.
+    UnmanagedRemove(UnmanagedRemove),
     /// A refusal.
     Error(ProtocolError),
 }
@@ -184,6 +266,14 @@ pub enum BrokerToHub {
     Heartbeat,
     /// The broker closes in an orderly way.
     Bye(Bye),
+    /// The slot is held.
+    SlotGranted(SlotGranted),
+    /// The slot is refused.
+    SlotDenied(SlotDenied),
+    /// The slot was released.
+    SlotReleased(SlotReleased),
+    /// An unmanaged runner was added or removed.
+    UnmanagedDone(UnmanagedDone),
     /// A refusal.
     Error(ProtocolError),
 }
@@ -203,6 +293,10 @@ message!(
         "heartbeat",
         "bye",
         "read",
+        "slot_acquire",
+        "slot_release",
+        "unmanaged_add",
+        "unmanaged_remove",
         "error"
     ],
     check: |m: &HubToBroker| match m {
@@ -235,6 +329,10 @@ message!(
         "ack",
         "heartbeat",
         "bye",
+        "slot_granted",
+        "slot_denied",
+        "slot_released",
+        "unmanaged_done",
         "error"
     ],
     check: |m: &BrokerToHub| match m {

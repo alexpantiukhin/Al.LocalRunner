@@ -545,39 +545,66 @@ pub enum ClientAction {
     },
 }
 
-/// `reserve ...`.
+/// `slot ...`: the job hooks of an unmanaged runner.
 #[derive(Subcommand, Debug)]
-pub enum ReserveAction {
-    /// Hold memory, cores and tags of the pool for load that runs outside the broker, such as a
-    /// job of the GitHub Actions runner of this machine; the same name again replaces the
-    /// reservation and restarts its time.
-    Take {
-        /// Who holds it, for example `ci-runner-1`; one holder, one reservation.
+pub enum SlotAction {
+    /// Wait until the broker grants the slot of unmanaged runner NAME: the whole pool, held until
+    /// `slot release` or the TTL of the registration. Exits 0 when the slot is granted and also
+    /// when the broker cannot be reached or denies it (the job then starts at once, the reason is
+    /// in the log); exits 1 only when `--max-wait` runs out.
+    Acquire {
+        /// Name the runner is registered with (`unmanaged add`).
         name: String,
-        /// Memory to hold: MB (`6144`) or with a unit (`6g`, `512m`).
-        #[arg(long, value_name = "SIZE", value_parser = parse_mem_mb)]
-        mem: u64,
-        /// Cores to hold.
-        #[arg(long, value_name = "CORES", value_parser = clap::value_parser!(u32).range(1..))]
-        cpu: u32,
-        /// A tag the holder uses (shared); repeat the flag for several.
-        #[arg(long = "tag", value_name = "TAG")]
-        tags: Vec<String>,
-        /// A tag the holder uses alone, as `exclusive` does in a profile; repeat for several.
-        #[arg(long, value_name = "TAG")]
-        exclusive: Vec<String>,
-        /// After this time the reservation lapses by itself, in case it is never released:
-        /// `90s`, `15m` or `2h`.
+        /// Give up after this long (`90s`, `15m`, `2h`) and exit 1; without it the hook waits as
+        /// long as the job lets it.
+        #[arg(long, value_name = "TIME", value_parser = super::upgrade_cmd::parse_duration)]
+        max_wait: Option<std::time::Duration>,
+        /// The file the reason of a failure is appended to.
+        #[arg(long, value_name = "FILE")]
+        log: PathBuf,
+    },
+    /// Give the slot of unmanaged runner NAME back, or stop waiting for it; always exits 0, a
+    /// failure is written to the log.
+    Release {
+        /// Name the runner is registered with.
+        name: String,
+        /// The file the reason of a failure is appended to.
+        #[arg(long, value_name = "FILE")]
+        log: PathBuf,
+    },
+}
+
+/// The kind of an unmanaged runner.
+#[derive(ValueEnum, Debug, Clone, Copy, PartialEq, Eq)]
+pub enum UnmanagedKindArg {
+    /// A GitHub Actions self-hosted runner.
+    Actions,
+}
+
+/// `unmanaged ...`: runners the broker does not start.
+#[derive(Subcommand, Debug)]
+pub enum UnmanagedAction {
+    /// Register a GitHub Actions runner NAME and write its job hooks and the two `.env` lines
+    /// under `--dir`. The runner is not restarted: restart it so it reads `.env`.
+    Add {
+        /// Name of the runner; the hooks call `slot acquire` and `slot release` with it.
+        name: String,
+        /// Kind of the runner.
+        #[arg(long, value_enum, default_value = "actions")]
+        kind: UnmanagedKindArg,
+        /// The directory of the Actions runner (where its `.env` lives); required for `actions`.
+        #[arg(long, value_name = "DIR")]
+        dir: Option<PathBuf>,
+        /// How long a held slot lives without `slot release`: `90s`, `15m` or `2h`.
         #[arg(long, value_name = "TIME", default_value = "6h", value_parser = super::upgrade_cmd::parse_duration)]
         ttl: std::time::Duration,
     },
-    /// Release a reservation; one that is gone is not an error.
-    Release {
-        /// Holder name.
+    /// Unregister runner NAME, give its slot back and delete the hook files and `.env` lines
+    /// `unmanaged add` wrote.
+    Remove {
+        /// Name the runner was registered with.
         name: String,
     },
-    /// The reservations held now.
-    List,
 }
 
 /// A role for `init`, `install` and `autostart`.

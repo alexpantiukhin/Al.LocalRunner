@@ -1,0 +1,1171 @@
+mod common;
+
+use common::faulty::FaultyStore;
+use common::harness::*;
+use lr_abstractions::{BrokerStore, MachineKind, ReserveRow};
+use lr_core::{JobId, JobState, Timestamp};
+use lr_proto::*;
+use std::time::Duration;
+
+const CAROL_CI: &str = "[[local_user]]\nname = \"carol\"\nlabel = \"ci\"\n";
+const CI_FIRST: &str =
+    "[[rule]]\nname = \"ci-first\"\nwhen = { client_label = \"ci\" }\npriority = 50\n";
+const DROPPED: &str = "a waiting slot is dropped: its connection closed";
+
+fn add_kind(name: &str, kind: UnmanagedKind, ttl_s: u64) -> HubToBroker {
+    HubToBroker::UnmanagedAdd(UnmanagedAdd {
+        name: name.into(),
+        kind,
+        dir: Some("/opt/actions-runner".into()),
+        ttl_s,
+    })
+}
+
+fn add(name: &str, ttl_s: u64) -> HubToBroker {
+    add_kind(name, UnmanagedKind::Actions, ttl_s)
+}
+
+fn remove(name: &str) -> HubToBroker {
+    HubToBroker::UnmanagedRemove(UnmanagedRemove { name: name.into() })
+}
+
+fn acquire(name: &str) -> HubToBroker {
+    HubToBroker::SlotAcquire(SlotAcquire { name: name.into() })
+}
+
+fn release(name: &str) -> HubToBroker {
+    HubToBroker::SlotRelease(SlotRelease { name: name.into() })
+}
+
+async fn added(c: &mut Conn, name: &str, ttl_s: u64) {
+    c.send(&add(name, ttl_s)).await;
+    match c.hub().await {
+        BrokerToHub::UnmanagedDone(d) => assert_eq!(d.name, name),
+        other => panic!("expected unmanaged_done, got {other:?}"),
+    }
+}
+
+async fn granted(c: &mut Conn) -> SlotGranted {
+    match c.hub().await {
+        BrokerToHub::SlotGranted(g) => g,
+        other => panic!("expected slot_granted, got {other:?}"),
+    }
+}
+
+async fn denied(c: &mut Conn) -> SlotDenied {
+    match c.hub().await {
+        BrokerToHub::SlotDenied(d) => d,
+        other => panic!("expected slot_denied, got {other:?}"),
+    }
+}
+
+fn partial(name: &str) -> ReserveRow {
+    ReserveRow {
+        name: name.into(),
+        mem_mb: 1000,
+        cpu: 1,
+        tags: Vec::new(),
+        exclusive: Vec::new(),
+        taken_at: Timestamp(0),
+        expires_at: Timestamp(0),
+        slot: false,
+    }
+}
+
+async fn legacy(h: &Harness, mut row: ReserveRow, ttl_s: u64) -> Harness {
+    row.taken_at = Timestamp(START);
+    row.expires_at = Timestamp(START).plus_secs(ttl_s);
+    h.store.put_reserve(row).await.unwrap();
+    h.restart().await
+}
+
+async fn released(c: &mut Conn, name: &str) -> bool {
+    c.send(&release(name)).await;
+    match c.hub().await {
+        BrokerToHub::SlotReleased(r) => {
+            assert_eq!(r.name, name);
+            r.held
+        }
+        other => panic!("expected slot_released, got {other:?}"),
+    }
+}
+
+async fn refused(c: &mut Conn, msg: &HubToBroker) -> ProtocolError {
+    c.send(msg).await;
+    match c.hub().await {
+        BrokerToHub::Error(e) => e,
+        other => panic!("expected an error for {msg:?}, got {other:?}"),
+    }
+}
+
+async fn listing(c: &mut Conn) -> (Vec<RunnerInfo>, Vec<PoolInfo>) {
+    match c.read(ReadRequest::Runners).await {
+        ReadReply::Runners { runners, pools } => (runners, pools),
+        other => panic!("expected runners, got {other:?}"),
+    }
+}
+
+async fn unmanaged_of(c: &mut Conn, name: &str) -> Option<(RunnerInfo, UnmanagedInfo)> {
+    let (runners, _) = listing(c).await;
+    let info = runners.into_iter().find(|r| r.name == name)?;
+    let unmanaged = info.unmanaged.clone().expect("an unmanaged runner says so");
+    Some((info, unmanaged))
+}
+
+async fn state_of(c: &mut Conn, name: &str) -> UnmanagedState {
+    unmanaged_of(c, name).await.expect("registered").1.state
+}
+
+async fn busy_runner(h: &Harness) -> (Conn, Conn) {
+    let mut r = h.member_runner("r1", "10.0.0.7", linux()).await;
+    let mut agent = h.member_hub("laptop", "agent", "10.0.0.20").await;
+    agent.send(&order("j1", req(512, 1, 600))).await;
+    assert_eq!(agent.accepted().await.waiting, None);
+    assert_eq!(r.assign().await.job, JobId("j1".into()));
+    (r, agent)
+}
+
+async fn end_j1(r: &Conn) {
+    r.send(&result("j1", 1, JobState::Passed, 0)).await;
+}
+
+fn explain_of(job: &str) -> ReadRequest {
+    ReadRequest::Explain {
+        job: JobId(job.into()),
+        client: None,
+    }
+}
+
+#[tokio::test]
+async fn add_registers_and_the_runner_is_listed_as_unmanaged_unknown_until_a_hook_is_seen() {
+    let h = Harness::start("");
+    let mut alex = h.local_hub("alex").await;
+    added(&mut alex, "ci", 21600).await;
+    let (runners, pools) = listing(&mut alex).await;
+    let ci = runners.iter().find(|r| r.name == "ci").expect("listed");
+    assert_eq!(ci.kind, Some(RunnerKind::Unmanaged));
+    assert_eq!(ci.can_start_now, Some(false));
+    assert_eq!(ci.busy, Some(false));
+    let u = ci.unmanaged.as_ref().expect("unmanaged info");
+    assert_eq!(u.kind, UnmanagedKind::Actions);
+    assert_eq!(u.dir.as_deref(), Some("/opt/actions-runner"));
+    assert_eq!(u.ttl_s, 21600);
+    assert_eq!(u.state, UnmanagedState::Unknown);
+    assert_eq!(u.held_since, None);
+    assert_eq!(u.hooks_seen_at, None);
+    assert!(pools[0].runners.contains(&"ci".to_string()));
+    let rows = h.store.unmanaged().await.unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].kind, "actions");
+}
+
+#[tokio::test]
+async fn add_refuses_empty_colon_and_real_runner_names() {
+    let h = Harness::start("");
+    let _r = h.member_runner("r1", "10.0.0.7", linux()).await;
+    let mut alex = h.local_hub("alex").await;
+    for msg in [add("", 60), add("a:b", 60), add("r1", 60), add("ci", 0)] {
+        refused(&mut alex, &msg).await;
+    }
+    added(&mut alex, "ci", 60).await;
+    added(&mut alex, "ci", 120).await;
+    let other = refused(&mut alex, &add_kind("ci", UnmanagedKind::Unknown, 60)).await;
+    assert_eq!(other.code, ProtocolErrorCode::NameTaken);
+    let rows = h.store.unmanaged().await.unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].ttl_s, 120);
+}
+
+#[tokio::test]
+async fn acquire_of_an_unknown_name_is_denied_with_the_add_command_named() {
+    let h = Harness::start("");
+    let mut alex = h.local_hub("alex").await;
+    alex.send(&acquire("ci")).await;
+    match alex.hub().await {
+        BrokerToHub::SlotDenied(d) => {
+            assert_eq!(d.name, "ci");
+            assert!(d.message.contains("unmanaged add"), "{}", d.message);
+        }
+        other => panic!("expected slot_denied, got {other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn acquire_on_an_idle_pool_is_granted_at_once_and_holds_the_whole_pool() {
+    let h = Harness::start("");
+    let mut r = h.member_runner("r1", "10.0.0.7", linux()).await;
+    let mut hook = h.local_hub("alex").await;
+    added(&mut hook, "ci", 3600).await;
+    hook.send(&acquire("ci")).await;
+    let g = granted(&mut hook).await;
+    assert_eq!(g.name, "ci");
+    assert_eq!(g.expires_at, Timestamp(START).plus_secs(3600));
+    let (runners, pools) = listing(&mut hook).await;
+    assert_eq!(pools[0].mem_free_mb, 0);
+    assert_eq!(pools[0].cpu_free, 0);
+    let ci = runners.iter().find(|r| r.name == "ci").expect("listed");
+    assert_eq!(ci.busy, Some(true));
+    let u = ci.unmanaged.as_ref().expect("unmanaged info");
+    assert_eq!(u.state, UnmanagedState::Held);
+    assert_eq!(u.held_since, Some(Timestamp(START)));
+    let mut agent = h.member_hub("laptop", "agent", "10.0.0.20").await;
+    agent.send(&order("j2", req(512, 1, 600))).await;
+    assert!(agent.accepted().await.waiting.is_some());
+    r.quiet().await;
+    let ReadReply::Explain { detail, text, .. } = agent.read(explain_of("j2")).await else {
+        panic!("explain")
+    };
+    let detail = detail.expect("a capacity wait names what holds the pool");
+    assert!(
+        detail
+            .blocking
+            .iter()
+            .any(|b| b.job == JobId("ci (slot)".into()) && b.running),
+        "{detail:?}"
+    );
+    assert!(!text.contains("slot:ci"), "{text}");
+}
+
+#[tokio::test]
+async fn acquire_waits_for_a_running_order_and_is_granted_when_it_ends() {
+    let h = Harness::start("");
+    let (r, _agent) = busy_runner(&h).await;
+    let mut hook = h.local_slot("alex").await;
+    added(&mut hook, "ci", 3600).await;
+    hook.send(&acquire("ci")).await;
+    let mut alex = h.local_hub("alex").await;
+    assert_eq!(state_of(&mut alex, "ci").await, UnmanagedState::Waiting);
+    hook.quiet().await;
+    end_j1(&r).await;
+    assert_eq!(granted(&mut hook).await.name, "ci");
+    assert_eq!(state_of(&mut alex, "ci").await, UnmanagedState::Held);
+}
+
+#[tokio::test]
+async fn a_slot_is_ordered_by_the_priority_rules_like_an_order() {
+    let h = Harness::start(&format!("{CAROL_CI}{CI_FIRST}"));
+    let (r, _agent) = busy_runner(&h).await;
+    let mut alex = h.local_hub("alex").await;
+    added(&mut alex, "a", 3600).await;
+    added(&mut alex, "b", 3600).await;
+    alex.send(&acquire("a")).await;
+    assert!(alex.sync().await.is_empty());
+    let mut carol = h.local_hub("carol").await;
+    carol.send(&acquire("b")).await;
+    assert!(carol.sync().await.is_empty());
+    end_j1(&r).await;
+    assert_eq!(granted(&mut carol).await.name, "b");
+    alex.quiet().await;
+    assert!(released(&mut carol, "b").await);
+    assert_eq!(granted(&mut alex).await.name, "a");
+}
+
+#[tokio::test]
+async fn closing_the_connection_of_a_waiting_slot_removes_it() {
+    let h = Harness::start("");
+    let (_r, _agent) = busy_runner(&h).await;
+    let mut alex = h.local_hub("alex").await;
+    added(&mut alex, "ci", 3600).await;
+    let mut hook = h.local_hub("alex").await;
+    hook.send(&acquire("ci")).await;
+    assert!(hook.sync().await.is_empty());
+    assert_eq!(state_of(&mut alex, "ci").await, UnmanagedState::Waiting);
+    hook.close().await;
+    until_log(&h.log, "the waiting slot is dropped", || {
+        h.log.records().iter().any(|r| r.message == DROPPED)
+    })
+    .await;
+    assert_eq!(state_of(&mut alex, "ci").await, UnmanagedState::Idle);
+}
+
+#[tokio::test]
+async fn release_frees_the_pool_and_an_unheld_release_answers_held_false() {
+    let h = Harness::start("");
+    let mut r = h.member_runner("r1", "10.0.0.7", linux()).await;
+    let mut hook = h.local_slot("alex").await;
+    added(&mut hook, "ci", 3600).await;
+    hook.send(&acquire("ci")).await;
+    granted(&mut hook).await;
+    let mut agent = h.member_hub("laptop", "agent", "10.0.0.20").await;
+    agent.send(&order("j1", req(512, 1, 600))).await;
+    assert!(agent.accepted().await.waiting.is_some());
+    assert!(released(&mut hook, "ci").await);
+    assert_eq!(r.assign().await.job, JobId("j1".into()));
+    assert!(!released(&mut hook, "ci").await);
+    assert!(!released(&mut hook, "nobody").await);
+    assert!(h.store.reserves().await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn a_held_slot_lapses_after_its_ttl_on_the_manual_clock() {
+    let h = Harness::start("");
+    let mut r = h.member_runner("r1", "10.0.0.7", linux()).await;
+    let mut hook = h.local_slot("alex").await;
+    added(&mut hook, "ci", 60).await;
+    hook.send(&acquire("ci")).await;
+    granted(&mut hook).await;
+    let mut agent = h.member_hub("laptop", "agent", "10.0.0.20").await;
+    agent.send(&order("j1", req(512, 1, 600))).await;
+    assert!(agent.accepted().await.waiting.is_some());
+    for _ in 0..3 {
+        h.clock.advance(Duration::from_secs(21));
+        h.heartbeat(&r, "r1").await;
+    }
+    h.poke().await;
+    assert_eq!(r.assign().await.job, JobId("j1".into()));
+    assert!(h.store.reserves().await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn a_held_slot_survives_a_broker_restart_until_its_ttl() {
+    let h = Harness::start("");
+    let mut hook = h.local_slot("alex").await;
+    added(&mut hook, "ci", 3600).await;
+    hook.send(&acquire("ci")).await;
+    granted(&mut hook).await;
+    h.clock.advance(Duration::from_secs(10));
+    let again = h.restart().await;
+    let mut alex = again.local_hub("alex").await;
+    let (info, u) = unmanaged_of(&mut alex, "ci").await.expect("registered");
+    assert_eq!(u.state, UnmanagedState::Held);
+    assert_eq!(info.busy, Some(true));
+    let (_, pools) = listing(&mut alex).await;
+    assert_eq!(pools[0].mem_free_mb, 0);
+    again.clock.advance(Duration::from_secs(3600));
+    let later = again.restart().await;
+    let mut alex = later.local_hub("alex").await;
+    assert_eq!(state_of(&mut alex, "ci").await, UnmanagedState::Idle);
+}
+
+#[tokio::test]
+async fn acquire_again_for_a_held_name_restarts_the_ttl() {
+    let h = Harness::start("");
+    let mut hook = h.local_slot("alex").await;
+    added(&mut hook, "ci", 60).await;
+    hook.send(&acquire("ci")).await;
+    assert_eq!(
+        granted(&mut hook).await.expires_at,
+        Timestamp(START).plus_secs(60)
+    );
+    h.clock.advance(Duration::from_secs(40));
+    hook.send(&acquire("ci")).await;
+    let again = Timestamp(START).plus_secs(100);
+    assert_eq!(granted(&mut hook).await.expires_at, again);
+    let rows = h.store.reserves().await.unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].expires_at, again);
+}
+
+#[tokio::test]
+async fn a_second_acquire_of_a_waiting_name_replaces_the_first() {
+    let h = Harness::start("");
+    let (r, _agent) = busy_runner(&h).await;
+    let mut first = h.local_hub("alex").await;
+    added(&mut first, "ci", 3600).await;
+    first.send(&acquire("ci")).await;
+    assert!(first.sync().await.is_empty());
+    let mut second = h.local_hub("alex").await;
+    second.send(&acquire("ci")).await;
+    assert!(second.sync().await.is_empty());
+    assert!(denied(&mut first).await.message.contains("replaced"));
+    end_j1(&r).await;
+    assert_eq!(granted(&mut second).await.name, "ci");
+    first.quiet().await;
+}
+
+#[tokio::test]
+async fn remove_answers_with_the_stored_directory() {
+    let h = Harness::start("");
+    let mut alex = h.local_hub("alex").await;
+    added(&mut alex, "ci", 3600).await;
+    alex.send(&remove("ci")).await;
+    match alex.hub().await {
+        BrokerToHub::UnmanagedDone(d) => {
+            assert_eq!(d.name, "ci");
+            assert_eq!(d.dir.as_deref(), Some("/opt/actions-runner"));
+        }
+        other => panic!("expected unmanaged_done, got {other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn remove_drops_waiting_and_held_slots() {
+    let h = Harness::start("");
+    let mut r = h.member_runner("r1", "10.0.0.7", linux()).await;
+    let mut alex = h.local_hub("alex").await;
+    added(&mut alex, "ci", 3600).await;
+    let mut hook = h.local_slot("alex").await;
+    hook.send(&acquire("ci")).await;
+    granted(&mut hook).await;
+    let mut agent = h.member_hub("laptop", "agent", "10.0.0.20").await;
+    agent.send(&order("j1", req(512, 1, 600))).await;
+    assert!(agent.accepted().await.waiting.is_some());
+    alex.send(&remove("ci")).await;
+    assert!(matches!(alex.hub().await, BrokerToHub::UnmanagedDone(_)));
+    assert_eq!(r.assign().await.job, JobId("j1".into()));
+    assert!(unmanaged_of(&mut alex, "ci").await.is_none());
+    assert!(h.store.reserves().await.unwrap().is_empty());
+    assert!(h.store.unmanaged().await.unwrap().is_empty());
+    added(&mut alex, "ci", 3600).await;
+    let mut waiting = h.local_hub("alex").await;
+    waiting.send(&acquire("ci")).await;
+    assert!(waiting.sync().await.is_empty());
+    alex.send(&remove("ci")).await;
+    assert!(matches!(alex.hub().await, BrokerToHub::UnmanagedDone(_)));
+    assert!(matches!(
+        waiting.hub().await,
+        BrokerToHub::SlotDenied(SlotDenied { .. })
+    ));
+    assert!(unmanaged_of(&mut alex, "ci").await.is_none());
+    refused(&mut alex, &remove("ci")).await;
+}
+
+#[tokio::test]
+async fn hooks_seen_is_recorded_on_acquire_and_release() {
+    let h = Harness::start("");
+    let mut hook = h.local_hub("alex").await;
+    added(&mut hook, "ci", 3600).await;
+    h.clock.advance(Duration::from_secs(5));
+    hook.send(&acquire("ci")).await;
+    granted(&mut hook).await;
+    let (_, u) = unmanaged_of(&mut hook, "ci").await.expect("registered");
+    assert_eq!(u.hooks_seen_at, Some(Timestamp(START).plus_secs(5)));
+    assert_eq!(u.last_hook.as_deref(), Some("acquire"));
+    h.clock.advance(Duration::from_secs(5));
+    assert!(released(&mut hook, "ci").await);
+    let (_, u) = unmanaged_of(&mut hook, "ci").await.expect("registered");
+    assert_eq!(u.hooks_seen_at, Some(Timestamp(START).plus_secs(10)));
+    assert_eq!(u.last_hook.as_deref(), Some("release"));
+    let rows = h.store.unmanaged().await.unwrap();
+    assert_eq!(rows[0].last_hook.as_deref(), Some("release"));
+}
+
+#[tokio::test]
+async fn a_joined_hub_cannot_take_a_slot_or_register() {
+    let h = Harness::start("");
+    let mut alex = h.local_hub("alex").await;
+    added(&mut alex, "ci", 60).await;
+    let mut member = h.member_hub("laptop", "agent", "10.0.0.20").await;
+    for msg in [acquire("ci"), release("ci"), add("other", 60), remove("ci")] {
+        let e = refused(&mut member, &msg).await;
+        assert_eq!(e.code, ProtocolErrorCode::Unauthorized, "{msg:?}");
+    }
+    let rows = h.store.unmanaged().await.unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].name, "ci");
+}
+
+#[tokio::test]
+async fn fits_and_explain_list_a_virtual_runner_as_not_suitable_for_an_ordinary_order() {
+    let h = Harness::start("");
+    let (_r, mut agent) = busy_runner(&h).await;
+    let mut alex = h.local_hub("alex").await;
+    added(&mut alex, "ci", 3600).await;
+    agent.send(&order("j2", req(512, 1, 600))).await;
+    assert!(agent.accepted().await.waiting.is_some());
+    let ReadReply::Explain { text, fits, .. } = agent.read(explain_of("j2")).await else {
+        panic!("explain")
+    };
+    let fits = fits.expect("fits of a queued order");
+    let ci = fits.iter().find(|f| f.runner == "ci").expect("listed");
+    assert!(!ci.fits);
+    assert!(ci.reasons.iter().any(|r| r.contains("slot")), "{ci:?}");
+    assert!(
+        text.contains("ci: the runner takes only the slot"),
+        "{text}"
+    );
+}
+
+#[tokio::test]
+async fn a_release_of_a_waiting_name_answers_the_waiting_connection() {
+    let h = Harness::start("");
+    let (_r, _agent) = busy_runner(&h).await;
+    let mut alex = h.local_hub("alex").await;
+    added(&mut alex, "ci", 3600).await;
+    let mut hook = h.local_hub("alex").await;
+    hook.send(&acquire("ci")).await;
+    assert!(hook.sync().await.is_empty());
+    assert!(!released(&mut alex, "ci").await);
+    assert!(denied(&mut hook).await.message.contains("released"));
+    assert_eq!(state_of(&mut alex, "ci").await, UnmanagedState::Idle);
+}
+
+#[tokio::test]
+async fn add_takes_over_an_old_reservation_of_the_same_name() {
+    let h = legacy(&Harness::start(""), partial("ci"), 3600).await;
+    let mut alex = h.local_hub("alex").await;
+    added(&mut alex, "ci", 3600).await;
+    assert!(h.store.reserves().await.unwrap().is_empty());
+    assert_eq!(state_of(&mut alex, "ci").await, UnmanagedState::Unknown);
+    let (_, pools) = listing(&mut alex).await;
+    assert_eq!(pools[0].mem_free_mb, 16384);
+}
+
+#[tokio::test]
+async fn acquire_leaves_a_plain_reservation_of_the_name_alone_and_waits_for_it() {
+    let h = Harness::start("");
+    added(&mut h.local_hub("alex").await, "ci", 3600).await;
+    let h = legacy(&h, partial("ci"), 30).await;
+    let mut hook = h.local_hub("alex").await;
+    hook.send(&acquire("ci")).await;
+    assert!(hook.sync().await.is_empty());
+    let rows = h.store.reserves().await.unwrap();
+    assert_eq!((rows[0].mem_mb, rows[0].slot), (1000, false));
+    h.clock.advance(Duration::from_secs(30));
+    h.poke().await;
+    assert_eq!(
+        granted(&mut hook).await.expires_at,
+        Timestamp(START).plus_secs(30 + 3600)
+    );
+    let rows = h.store.reserves().await.unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(
+        (rows[0].mem_mb, rows[0].cpu, rows[0].slot),
+        (16384, 8, true)
+    );
+}
+
+#[tokio::test]
+async fn a_failed_renewal_denies_and_keeps_the_old_expiry() {
+    let h = Harness::start("");
+    let mut hook = h.local_hub("alex").await;
+    added(&mut hook, "ci", 60).await;
+    hook.send(&acquire("ci")).await;
+    let first = granted(&mut hook).await.expires_at;
+    h.clock.advance(Duration::from_secs(10));
+    FaultyStore::set(&h.faults.fail_reserve);
+    hook.send(&acquire("ci")).await;
+    assert!(denied(&mut hook).await.message.contains("storage failed"));
+    FaultyStore::clear(&h.faults.fail_reserve);
+    let (_, pools) = listing(&mut hook).await;
+    assert_eq!(pools[0].reserves[0].expires_at, first);
+    assert_eq!(h.store.reserves().await.unwrap()[0].expires_at, first);
+}
+
+#[tokio::test]
+async fn a_failed_release_denies_and_the_slot_stays_held() {
+    let h = Harness::start("");
+    let mut hook = h.local_hub("alex").await;
+    added(&mut hook, "ci", 3600).await;
+    hook.send(&acquire("ci")).await;
+    granted(&mut hook).await;
+    FaultyStore::set(&h.faults.fail_reserve);
+    hook.send(&release("ci")).await;
+    assert!(denied(&mut hook).await.message.contains("storage failed"));
+    FaultyStore::clear(&h.faults.fail_reserve);
+    assert_eq!(state_of(&mut hook, "ci").await, UnmanagedState::Held);
+    assert_eq!(h.store.reserves().await.unwrap().len(), 1);
+    assert!(released(&mut hook, "ci").await);
+}
+
+#[tokio::test]
+async fn a_failed_remove_answers_an_error_and_keeps_the_registration() {
+    let h = Harness::start("");
+    let mut hook = h.local_hub("alex").await;
+    added(&mut hook, "ci", 3600).await;
+    hook.send(&acquire("ci")).await;
+    granted(&mut hook).await;
+    FaultyStore::set(&h.faults.fail_reserve);
+    let e = refused(&mut hook, &remove("ci")).await;
+    assert_eq!(e.code, ProtocolErrorCode::Unavailable);
+    FaultyStore::clear(&h.faults.fail_reserve);
+    assert_eq!(state_of(&mut hook, "ci").await, UnmanagedState::Held);
+    assert_eq!(h.store.reserves().await.unwrap().len(), 1);
+    FaultyStore::set(&h.faults.fail_unmanaged);
+    let e = refused(&mut hook, &remove("ci")).await;
+    assert_eq!(e.code, ProtocolErrorCode::Unavailable);
+    assert!(
+        e.message.contains("released but the registration remains"),
+        "{}",
+        e.message
+    );
+    FaultyStore::clear(&h.faults.fail_unmanaged);
+    assert_eq!(state_of(&mut hook, "ci").await, UnmanagedState::Idle);
+    assert_eq!(h.store.unmanaged().await.unwrap().len(), 1);
+    assert!(h.store.reserves().await.unwrap().is_empty());
+    let (_, pools) = listing(&mut hook).await;
+    assert!(pools[0].reserves.is_empty());
+}
+
+#[tokio::test]
+async fn a_runner_cannot_take_the_name_of_an_unmanaged_runner() {
+    let h = Harness::start("");
+    let mut alex = h.local_hub("alex").await;
+    added(&mut alex, "ci", 3600).await;
+    let key = h.seed("ci", MachineKind::Runner, "").await;
+    let mut joined = h.dial(member_peer(&key, "10.0.0.7")).await;
+    let mut local = h.connect_local("alex").await;
+    for conn in [&mut joined, &mut local] {
+        conn.send(&hello("ci", Some(linux()))).await;
+        match conn.hub().await {
+            BrokerToHub::Error(e) => {
+                assert_eq!(e.code, ProtocolErrorCode::NameTaken);
+                assert!(e.message.contains("unmanaged runner"), "{}", e.message);
+            }
+            other => panic!("expected a refusal, got {other:?}"),
+        }
+    }
+}
+
+#[tokio::test]
+async fn on_one_connection_a_later_request_answers_the_wait_it_replaces() {
+    let h = Harness::start("");
+    let (_r, _agent) = busy_runner(&h).await;
+    let mut hook = h.local_hub("alex").await;
+    added(&mut hook, "ci", 3600).await;
+    hook.send(&acquire("ci")).await;
+    hook.send(&acquire("ci")).await;
+    assert!(hook.sync().await.is_empty());
+    assert!(!released(&mut hook, "ci").await);
+    hook.quiet().await;
+}
+
+#[tokio::test]
+async fn release_leaves_a_partial_reservation_of_the_name_alone() {
+    let h = Harness::start("");
+    added(&mut h.local_hub("alex").await, "ci", 3600).await;
+    let h = legacy(&h, partial("ci"), 3600).await;
+    let mut hook = h.local_hub("alex").await;
+    assert!(!released(&mut hook, "ci").await);
+    let rows = h.store.reserves().await.unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].mem_mb, 1000);
+    assert_eq!(state_of(&mut hook, "ci").await, UnmanagedState::Idle);
+}
+
+#[tokio::test]
+async fn a_failed_add_says_what_was_done() {
+    let h = legacy(&Harness::start(""), partial("ci"), 3600).await;
+    let mut alex = h.local_hub("alex").await;
+    FaultyStore::set(&h.faults.fail_unmanaged);
+    let e = refused(&mut alex, &add("ci", 3600)).await;
+    assert!(e.message.contains("nothing changed"), "{}", e.message);
+    FaultyStore::clear(&h.faults.fail_unmanaged);
+    assert!(unmanaged_of(&mut alex, "ci").await.is_none());
+    assert!(h.store.unmanaged().await.unwrap().is_empty());
+    assert_eq!(h.store.reserves().await.unwrap().len(), 1);
+    FaultyStore::set(&h.faults.fail_reserve);
+    let e = refused(&mut alex, &add("ci", 3600)).await;
+    assert_eq!(e.code, ProtocolErrorCode::Unavailable);
+    assert!(
+        e.message
+            .contains("is registered, but its old reservation could not be removed"),
+        "{}",
+        e.message
+    );
+    FaultyStore::clear(&h.faults.fail_reserve);
+    assert_eq!(state_of(&mut alex, "ci").await, UnmanagedState::Unknown);
+    assert_eq!(h.store.unmanaged().await.unwrap().len(), 1);
+    assert_eq!(h.store.reserves().await.unwrap().len(), 1);
+    let (_, pools) = listing(&mut alex).await;
+    assert_eq!(pools[0].reserves.len(), 1);
+}
+
+#[tokio::test]
+async fn a_held_slot_is_released_after_the_pool_was_resized() {
+    let h = Harness::start("");
+    let mut r = h.member_runner("r1", "10.0.0.7", linux()).await;
+    let mut hook = h.local_hub("alex").await;
+    added(&mut hook, "ci", 3600).await;
+    hook.send(&acquire("ci")).await;
+    granted(&mut hook).await;
+    h.handle
+        .reload_policy(&format!("[pool]\nmem_mb = 8192\ncpu = 4\n{USERS}"))
+        .await
+        .unwrap();
+    let mut agent = h.member_hub("laptop", "agent", "10.0.0.20").await;
+    agent.send(&order("j1", req(512, 1, 600))).await;
+    assert!(agent.accepted().await.waiting.is_some());
+    assert_eq!(state_of(&mut hook, "ci").await, UnmanagedState::Held);
+    assert!(released(&mut hook, "ci").await);
+    assert_eq!(r.assign().await.job, JobId("j1".into()));
+    assert!(h.store.reserves().await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn adding_a_registration_again_keeps_its_held_slot() {
+    let h = Harness::start("");
+    let mut hook = h.local_hub("alex").await;
+    added(&mut hook, "ci", 3600).await;
+    hook.send(&acquire("ci")).await;
+    granted(&mut hook).await;
+    added(&mut hook, "ci", 7200).await;
+    assert_eq!(state_of(&mut hook, "ci").await, UnmanagedState::Held);
+    assert!(h.store.reserves().await.unwrap()[0].slot);
+}
+
+#[tokio::test]
+async fn a_held_slot_holds_the_pool_grown_by_a_reload() {
+    let h = Harness::start("");
+    let _r = h
+        .member_runner("r1", "10.0.0.7", caps(&["linux"], 32768, 16))
+        .await;
+    let mut hook = h.local_hub("alex").await;
+    added(&mut hook, "ci", 3600).await;
+    hook.send(&acquire("ci")).await;
+    granted(&mut hook).await;
+    h.handle
+        .reload_policy(&format!("[pool]\nmem_mb = 32768\ncpu = 16\n{USERS}"))
+        .await
+        .unwrap();
+    let mut agent = h.member_hub("laptop", "agent", "10.0.0.20").await;
+    agent.send(&order("j1", req(4096, 2, 600))).await;
+    assert!(agent.accepted().await.waiting.is_some());
+    let (_, pools) = listing(&mut hook).await;
+    assert_eq!((pools[0].mem_free_mb, pools[0].cpu_free), (0, 0));
+}
+
+#[tokio::test]
+async fn a_failed_remove_without_a_held_slot_says_only_that_the_registration_remains() {
+    let h = Harness::start("");
+    let mut alex = h.local_hub("alex").await;
+    added(&mut alex, "ci", 3600).await;
+    FaultyStore::set(&h.faults.fail_unmanaged);
+    let e = refused(&mut alex, &remove("ci")).await;
+    FaultyStore::clear(&h.faults.fail_unmanaged);
+    assert_eq!(e.code, ProtocolErrorCode::Unavailable);
+    assert!(
+        e.message.contains("the registration of ci remains"),
+        "{}",
+        e.message
+    );
+    assert!(!e.message.contains("released"), "{}", e.message);
+    assert!(unmanaged_of(&mut alex, "ci").await.is_some());
+}
+
+#[tokio::test]
+async fn a_slot_only_connection_does_not_take_over_the_hub_routing() {
+    let h = Harness::start("");
+    let mut r = h.member_runner("r1", "10.0.0.7", linux()).await;
+    let mut alex = h.local_hub("alex").await;
+    added(&mut alex, "ci", 3600).await;
+    alex.send(&order("j1", req(512, 1, 600))).await;
+    assert_eq!(alex.accepted().await.waiting, None);
+    assert_eq!(r.assign().await.job, JobId("j1".into()));
+    let mut hook = h.local_slot("alex").await;
+    hook.send(&acquire("ci")).await;
+    assert_eq!(state_of(&mut alex, "ci").await, UnmanagedState::Waiting);
+    r.send(&started("j1", 1)).await;
+    assert_eq!(alex.started_notice().await.job, JobId("j1".into()));
+    hook.quiet().await;
+    hook.close().await;
+    until_log(&h.log, "the waiting slot is dropped", || {
+        h.log.records().iter().any(|r| r.message == DROPPED)
+    })
+    .await;
+    assert_eq!(state_of(&mut alex, "ci").await, UnmanagedState::Idle);
+    r.send(&result("j1", 2, JobState::Passed, 0)).await;
+    let res = loop {
+        if let BrokerToHub::JobResult(x) = alex.hub().await {
+            break x;
+        }
+    };
+    assert_eq!(res.job, JobId("j1".into()));
+    assert_eq!(res.state, JobState::Passed);
+}
+
+#[tokio::test]
+async fn a_slot_only_connection_cannot_place_orders() {
+    let h = Harness::start("");
+    let _r = h.member_runner("r1", "10.0.0.7", linux()).await;
+    let mut hook = h.local_slot("alex").await;
+    let e = refused(&mut hook, &order("j1", req(512, 1, 600))).await;
+    assert_eq!(e.code, ProtocolErrorCode::Unauthorized);
+    let read = HubToBroker::Read(ReadCall {
+        req: 1,
+        request: ReadRequest::Runners,
+    });
+    assert_eq!(
+        refused(&mut hook, &read).await.code,
+        ProtocolErrorCode::Unauthorized
+    );
+    assert!(h.job_row("local:alex", "j1").await.is_none());
+    added(&mut hook, "ci", 3600).await;
+    hook.send(&acquire("ci")).await;
+    assert_eq!(granted(&mut hook).await.name, "ci");
+    assert!(released(&mut hook, "ci").await);
+}
+
+#[tokio::test]
+async fn a_slot_only_hello_from_a_joined_hub_is_refused() {
+    let h = Harness::start("");
+    let key = h.seed("laptop", MachineKind::Hub, "agent").await;
+    let mut c = h.dial(member_peer(&key, "10.0.0.20")).await;
+    c.send(&slot_hello("laptop")).await;
+    match c.hub().await {
+        BrokerToHub::Error(e) => assert_eq!(e.code, ProtocolErrorCode::Unauthorized),
+        other => panic!("expected a refusal, got {other:?}"),
+    }
+    assert!(c.closed().await);
+}
+
+fn held(name: &str, mem_mb: u64, cpu: u32) -> ReserveRow {
+    ReserveRow {
+        mem_mb,
+        cpu,
+        ..partial(name)
+    }
+}
+
+#[tokio::test]
+async fn a_legacy_reservation_row_holds_its_memory_until_it_lapses() {
+    let h = legacy(&Harness::start(""), held("ci-runner-1", 12000, 4), 60).await;
+    let mut r = h
+        .member_runner("r1", "10.0.0.7", caps(&["linux"], 16384, 8))
+        .await;
+    let mut agent = h.member_hub("laptop", "agent", "10.0.0.20").await;
+    agent.send(&order("big", req(6000, 1, 600))).await;
+    assert!(
+        agent.accepted().await.waiting.is_some(),
+        "12000 of 16384 MB are held"
+    );
+    for _ in 0..3 {
+        h.clock.advance(Duration::from_secs(21));
+        h.heartbeat(&r, "r1").await;
+    }
+    h.poke().await;
+    assert_eq!(r.assign().await.job, JobId("big".into()));
+    assert!(h.store.reserves().await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn a_legacy_reservation_row_shows_in_the_pool_with_its_held_tags() {
+    let mut row = held("ci-runner-1", 4096, 2);
+    row.tags = vec!["android".into()];
+    let h = legacy(&Harness::start(""), row, 3600).await;
+    let _r = h
+        .member_runner("r1", "10.0.0.7", caps(&["linux"], 16384, 8))
+        .await;
+    let mut alex = h.local_hub("alex").await;
+    let (_, pools) = listing(&mut alex).await;
+    let pool = &pools[0];
+    assert_eq!(pool.mem_free_mb, 16384 - 4096);
+    assert_eq!(pool.cpu_free, 8 - 2);
+    assert_eq!(pool.reserves.len(), 1);
+    assert_eq!(pool.reserves[0].name, "ci-runner-1");
+    assert!(pool
+        .held_tags
+        .iter()
+        .any(|t| t.tag == "android" && t.job == JobId("reserve:ci-runner-1".into())));
+}
+
+#[tokio::test]
+async fn a_lapsed_legacy_reservation_row_is_dropped_at_start() {
+    let h = Harness::start("");
+    let h = legacy(&h, held("old", 1000, 1), 30).await;
+    h.clock.advance(Duration::from_secs(60));
+    let again = h.restart().await;
+    again.poke().await;
+    assert!(again.store.reserves().await.unwrap().is_empty());
+}
+
+fn changed(h: &mut Harness) -> Vec<String> {
+    let mut names = Vec::new();
+    while let Ok(e) = h.events.try_recv() {
+        if let QueueEvent::RunnerChanged { name } = e.event {
+            names.push(name);
+        }
+    }
+    names
+}
+
+#[tokio::test]
+async fn adding_and_removing_a_registration_announce_a_runner_change() {
+    let mut h = Harness::start("");
+    let mut alex = h.local_hub("alex").await;
+    added(&mut alex, "ci", 3600).await;
+    alex.sync().await;
+    assert_eq!(changed(&mut h), ["ci"]);
+    alex.send(&remove("ci")).await;
+    assert!(matches!(alex.hub().await, BrokerToHub::UnmanagedDone(_)));
+    alex.sync().await;
+    assert_eq!(changed(&mut h), ["ci"]);
+}
+
+#[tokio::test]
+async fn a_waiting_a_granted_and_a_released_slot_each_announce_a_runner_change() {
+    let mut h = Harness::start("");
+    let (r, _agent) = busy_runner(&h).await;
+    let mut hook = h.local_hub("alex").await;
+    added(&mut hook, "ci", 3600).await;
+    hook.sync().await;
+    changed(&mut h);
+    hook.send(&acquire("ci")).await;
+    assert!(hook.sync().await.is_empty());
+    assert_eq!(changed(&mut h), ["ci"], "the slot starts waiting");
+    end_j1(&r).await;
+    granted(&mut hook).await;
+    hook.sync().await;
+    assert_eq!(changed(&mut h), ["ci"], "the slot is granted");
+    assert!(released(&mut hook, "ci").await);
+    hook.sync().await;
+    assert_eq!(changed(&mut h), ["ci"], "the slot is released");
+}
+
+#[tokio::test]
+async fn the_lapse_of_a_held_slot_announces_a_runner_change() {
+    let mut h = Harness::start("");
+    let mut hook = h.local_hub("alex").await;
+    added(&mut hook, "ci", 30).await;
+    hook.send(&acquire("ci")).await;
+    granted(&mut hook).await;
+    hook.sync().await;
+    changed(&mut h);
+    h.clock.advance(Duration::from_secs(30));
+    h.poke().await;
+    hook.sync().await;
+    assert_eq!(changed(&mut h), ["ci"]);
+}
+
+#[tokio::test]
+async fn a_waiting_slot_dropped_with_its_connection_announces_a_runner_change() {
+    let mut h = Harness::start("");
+    let (_r, _agent) = busy_runner(&h).await;
+    let mut alex = h.local_hub("alex").await;
+    added(&mut alex, "ci", 3600).await;
+    let mut hook = h.local_hub("alex").await;
+    hook.send(&acquire("ci")).await;
+    assert!(hook.sync().await.is_empty());
+    changed(&mut h);
+    hook.close().await;
+    until_log(&h.log, "the waiting slot is dropped", || {
+        h.log.records().iter().any(|r| r.message == DROPPED)
+    })
+    .await;
+    alex.sync().await;
+    assert_eq!(changed(&mut h), ["ci"]);
+}
+
+#[tokio::test]
+async fn removing_a_registration_with_a_waiting_slot_announces_one_runner_change() {
+    let mut h = Harness::start("");
+    let (_r, _agent) = busy_runner(&h).await;
+    let mut alex = h.local_hub("alex").await;
+    added(&mut alex, "ci", 3600).await;
+    let mut hook = h.local_hub("alex").await;
+    hook.send(&acquire("ci")).await;
+    assert!(hook.sync().await.is_empty());
+    changed(&mut h);
+    alex.send(&remove("ci")).await;
+    assert!(matches!(alex.hub().await, BrokerToHub::UnmanagedDone(_)));
+    alex.sync().await;
+    assert_eq!(changed(&mut h), ["ci"]);
+}
+
+#[tokio::test]
+async fn an_exclusive_tag_of_a_legacy_reservation_row_keeps_orders_with_that_tag_waiting() {
+    let mut row = held("ci-runner-1", 1024, 1);
+    row.exclusive = vec!["android-emulator".into()];
+    let h = legacy(&Harness::start(""), row, 60).await;
+    let mut tagged = caps(&["linux"], 16384, 8);
+    tagged.tags.insert("android-emulator".into());
+    let mut r = h.member_runner("r1", "10.0.0.7", tagged).await;
+    let mut agent = h.member_hub("laptop", "agent", "10.0.0.20").await;
+    let mut needs = req(512, 1, 600);
+    needs.tags.insert("android-emulator".into());
+    agent.send(&order("emu", needs)).await;
+    assert!(agent.accepted().await.waiting.is_some());
+    r.quiet().await;
+    for _ in 0..3 {
+        h.clock.advance(Duration::from_secs(21));
+        h.heartbeat(&r, "r1").await;
+    }
+    h.poke().await;
+    assert_eq!(r.assign().await.job, JobId("emu".into()));
+}
+
+#[tokio::test]
+async fn registering_an_existing_name_again_announces_a_runner_change() {
+    let mut h = Harness::start("");
+    let mut alex = h.local_hub("alex").await;
+    added(&mut alex, "ci", 3600).await;
+    alex.sync().await;
+    changed(&mut h);
+    added(&mut alex, "ci", 7200).await;
+    alex.sync().await;
+    assert_eq!(changed(&mut h), ["ci"]);
+}
+
+#[tokio::test]
+async fn releasing_a_waiting_slot_announces_a_runner_change_when_the_wait_ends() {
+    let mut h = Harness::start("");
+    let (_r, _agent) = busy_runner(&h).await;
+    let mut hook = h.local_hub("alex").await;
+    added(&mut hook, "ci", 3600).await;
+    hook.send(&acquire("ci")).await;
+    assert!(hook.sync().await.is_empty());
+    changed(&mut h);
+    assert!(!released(&mut hook, "ci").await);
+    hook.sync().await;
+    assert_eq!(changed(&mut h), ["ci"]);
+}
+
+#[tokio::test]
+async fn a_store_failure_that_leaves_the_state_unchanged_announces_nothing() {
+    let mut h = Harness::start("");
+    let mut hook = h.local_hub("alex").await;
+    FaultyStore::set(&h.faults.fail_unmanaged);
+    refused(&mut hook, &add("ci", 3600)).await;
+    hook.sync().await;
+    assert!(changed(&mut h).is_empty(), "a failed add");
+    FaultyStore::clear(&h.faults.fail_unmanaged);
+    added(&mut hook, "ci", 3600).await;
+    hook.sync().await;
+    changed(&mut h);
+    FaultyStore::set(&h.faults.fail_unmanaged);
+    refused(&mut hook, &remove("ci")).await;
+    hook.sync().await;
+    FaultyStore::clear(&h.faults.fail_unmanaged);
+    assert!(changed(&mut h).is_empty(), "a failed remove");
+    hook.send(&acquire("ci")).await;
+    granted(&mut hook).await;
+    hook.sync().await;
+    changed(&mut h);
+    FaultyStore::set(&h.faults.fail_reserve);
+    hook.send(&release("ci")).await;
+    denied(&mut hook).await;
+    hook.sync().await;
+    FaultyStore::clear(&h.faults.fail_reserve);
+    assert!(changed(&mut h).is_empty(), "a failed release");
+}
+
+#[tokio::test]
+async fn a_failed_grant_denies_the_waiting_hook_and_announces_the_change() {
+    let mut h = Harness::start("");
+    let (r, _agent) = busy_runner(&h).await;
+    let mut hook = h.local_hub("alex").await;
+    added(&mut hook, "ci", 3600).await;
+    added(&mut hook, "ci2", 3600).await;
+    let mut second = h.local_hub("alex").await;
+    hook.send(&acquire("ci")).await;
+    assert!(hook.sync().await.is_empty());
+    second.send(&acquire("ci2")).await;
+    assert!(second.sync().await.is_empty());
+    changed(&mut h);
+    FaultyStore::set(&h.faults.fail_reserve);
+    end_j1(&r).await;
+    for (name, conn) in [("ci", &mut hook), ("ci2", &mut second)] {
+        let d = denied(conn).await;
+        assert_eq!(d.name, name);
+        assert!(
+            d.message.contains("could not record the grant"),
+            "{}",
+            d.message
+        );
+        assert!(conn.sync().await.is_empty(), "{name}: one reply only");
+    }
+    FaultyStore::clear(&h.faults.fail_reserve);
+    assert!(!changed(&mut h).is_empty());
+    assert_eq!(state_of(&mut hook, "ci").await, UnmanagedState::Idle);
+}
+
+#[tokio::test]
+async fn the_lapse_of_an_old_reservation_row_announces_nothing() {
+    let h = Harness::start("");
+    added(&mut h.local_hub("alex").await, "ci", 3600).await;
+    let mut h = legacy(&h, partial("ci"), 30).await;
+    let mut hook = h.local_hub("alex").await;
+    hook.sync().await;
+    changed(&mut h);
+    h.clock.advance(Duration::from_secs(30));
+    h.poke().await;
+    hook.sync().await;
+    assert!(h.store.reserves().await.unwrap().is_empty());
+    assert!(changed(&mut h).is_empty());
+}
+
+#[tokio::test]
+async fn a_lapsed_slot_announces_its_change_also_when_the_store_drop_fails() {
+    let mut h = Harness::start("");
+    let mut hook = h.local_hub("alex").await;
+    added(&mut hook, "ci", 30).await;
+    hook.send(&acquire("ci")).await;
+    granted(&mut hook).await;
+    hook.sync().await;
+    changed(&mut h);
+    FaultyStore::set(&h.faults.fail_reserve);
+    FaultyStore::set(&h.faults.hold_drop);
+    h.clock.advance(Duration::from_secs(30));
+    let faults = h.faults.clone();
+    let mut seen = h.events.resubscribe();
+    let probe = async {
+        tokio::time::timeout(Duration::from_secs(5), faults.drop_entered.notified())
+            .await
+            .expect("the store drop is attempted");
+        assert!(
+            matches!(
+                seen.try_recv(),
+                Err(tokio::sync::broadcast::error::TryRecvError::Empty)
+            ),
+            "the event is published only after the drop was attempted"
+        );
+        FaultyStore::clear(&faults.hold_drop);
+        faults.drop_release.notify_one();
+        let event = tokio::time::timeout(Duration::from_secs(5), seen.recv())
+            .await
+            .expect("the change is announced")
+            .unwrap();
+        assert!(matches!(event.event, QueueEvent::RunnerChanged { ref name } if name == "ci"));
+    };
+    tokio::join!(h.poke(), probe);
+    hook.sync().await;
+    FaultyStore::clear(&h.faults.fail_reserve);
+    assert!(h
+        .log
+        .records()
+        .iter()
+        .any(|r| r.message == "storage failed: lapsed reservation stays in broker.db"));
+    assert_eq!(changed(&mut h), ["ci"]);
+    assert_eq!(state_of(&mut hook, "ci").await, UnmanagedState::Idle);
+}
+
+#[tokio::test]
+async fn a_grant_that_cannot_be_recorded_denies_the_waiting_hook() {
+    let h = Harness::start("");
+    let mut hook = h.local_hub("alex").await;
+    added(&mut hook, "ci", 3600).await;
+    FaultyStore::set(&h.faults.fail_reserve);
+    hook.send(&acquire("ci")).await;
+    let d = denied(&mut hook).await;
+    assert!(
+        d.message.contains("could not record the grant"),
+        "{}",
+        d.message
+    );
+    FaultyStore::clear(&h.faults.fail_reserve);
+    assert_eq!(state_of(&mut hook, "ci").await, UnmanagedState::Idle);
+    assert!(h.store.reserves().await.unwrap().is_empty());
+    hook.send(&acquire("ci")).await;
+    assert_eq!(granted(&mut hook).await.name, "ci");
+}
+
+#[tokio::test]
+async fn re_adding_with_another_directory_is_refused_and_the_same_one_keeps_the_hook_record() {
+    let h = Harness::start("");
+    let mut hook = h.local_hub("alex").await;
+    added(&mut hook, "ci", 3600).await;
+    h.clock.advance(Duration::from_secs(5));
+    hook.send(&acquire("ci")).await;
+    granted(&mut hook).await;
+    let other = HubToBroker::UnmanagedAdd(UnmanagedAdd {
+        name: "ci".into(),
+        kind: UnmanagedKind::Actions,
+        dir: Some("/opt/other-runner".into()),
+        ttl_s: 3600,
+    });
+    let e = refused(&mut hook, &other).await;
+    assert_eq!(e.code, ProtocolErrorCode::NameTaken);
+    assert!(
+        e.message.contains("/opt/actions-runner") && e.message.contains("unmanaged remove ci"),
+        "{}",
+        e.message
+    );
+    assert_eq!(
+        h.store.unmanaged().await.unwrap()[0].dir.as_deref(),
+        Some("/opt/actions-runner")
+    );
+    added(&mut hook, "ci", 7200).await;
+    let (_, u) = unmanaged_of(&mut hook, "ci").await.expect("registered");
+    assert_eq!(u.hooks_seen_at, Some(Timestamp(START).plus_secs(5)));
+    assert_eq!(u.last_hook.as_deref(), Some("acquire"));
+}

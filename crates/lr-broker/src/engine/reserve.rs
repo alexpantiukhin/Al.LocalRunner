@@ -2,6 +2,7 @@
 //! Actions runner installed on the same machine: each one holds memory, cores and tags like a
 //! running job, so the budget of the pool and the exclusive tags hold for it too.
 
+use super::slot::slot_id;
 use super::Engine;
 use lr_abstractions::{Level, ReserveRow};
 use lr_core::{ClientView, Declared, Endpoint, JobId, Order, QueueEntry, Requirements, RunningJob};
@@ -12,7 +13,7 @@ pub(crate) fn holder_id(name: &str) -> JobId {
     JobId(format!("reserve:{name}"))
 }
 
-fn requirements_of(row: &ReserveRow, timeout_s: u64) -> Requirements {
+pub(crate) fn requirements_of(row: &ReserveRow, timeout_s: u64) -> Requirements {
     Requirements {
         platform: None,
         timeout_s,
@@ -47,17 +48,29 @@ pub(crate) fn view_of(row: &ReserveRow) -> ReserveView {
 impl Engine {
     /// The reservations as running jobs on no runner: the planner counts their memory and cores
     /// against the pool and refuses the tags they hold until they end, which is the moment the
-    /// reservation lapses.
+    /// reservation lapses. A held slot runs on its virtual runner, so that runner is busy, and
+    /// holds the whole pool as the policy sets it now, also after a reload resized the pool.
     pub(crate) fn reserve_jobs(&self) -> Vec<RunningJob> {
         let now = self.now();
         self.reserves
             .values()
             .map(|row| {
                 let left = row.expires_at.millis_since(now) / 1000;
+                let slot = self.is_slot_row(&row.name);
+                let mut requirements = requirements_of(row, left.max(1));
+                if slot {
+                    let pool = self.policy.policy().pool();
+                    requirements.mem_mb = pool.mem_mb;
+                    requirements.cpu = pool.cpu;
+                }
                 let entry = QueueEntry {
                     order: Order {
-                        job: holder_id(&row.name),
-                        requirements: requirements_of(row, left.max(1)),
+                        job: if slot {
+                            slot_id(&row.name)
+                        } else {
+                            holder_id(&row.name)
+                        },
+                        requirements,
                         enqueued_at: row.taken_at,
                         declared: Declared::default(),
                         wanted_priority: None,
@@ -74,7 +87,11 @@ impl Engine {
                 };
                 RunningJob {
                     entry,
-                    runner: String::new(),
+                    runner: if slot {
+                        row.name.clone()
+                    } else {
+                        String::new()
+                    },
                     started_at: now,
                 }
             })
@@ -105,20 +122,8 @@ impl Engine {
         }
     }
 
-    pub(crate) async fn reserve_take(
-        &mut self,
-        mut row: ReserveRow,
-        ttl_s: u64,
-    ) -> Result<(), String> {
-        if row.name.is_empty() {
-            return Err("a reservation needs a name".into());
-        }
-        if ttl_s == 0 {
-            return Err("a reservation needs a time to live above zero".into());
-        }
-        let now = self.now();
-        row.taken_at = now;
-        row.expires_at = now.plus_secs(ttl_s);
+    /// Stores the reservation `row` and holds the pool for it, replacing one of the same name.
+    pub(crate) async fn reserve_put(&mut self, row: ReserveRow) -> Result<(), String> {
         self.store
             .put_reserve(row.clone())
             .await
@@ -133,22 +138,7 @@ impl Engine {
             ],
         );
         self.reserves.insert(row.name.clone(), row);
-        self.plan().await;
         Ok(())
-    }
-
-    pub(crate) async fn reserve_release(&mut self, name: &str) -> Result<bool, String> {
-        let stored = self
-            .store
-            .drop_reserve(name)
-            .await
-            .map_err(|e| format!("storage failed: {e}"))?;
-        let held = self.reserves.remove(name).is_some();
-        if held || stored {
-            self.diag(Level::Info, "reservation released", &[("holder", name)]);
-            self.plan().await;
-        }
-        Ok(held || stored)
     }
 
     /// Drops the reservations whose time is out: a holder that never released one (a crashed
@@ -165,6 +155,7 @@ impl Engine {
             return;
         }
         for name in &lapsed {
+            let slot = self.is_slot_row(name);
             self.reserves.remove(name);
             if let Err(e) = self.store.drop_reserve(name).await {
                 self.diag(
@@ -172,6 +163,9 @@ impl Engine {
                     "storage failed: lapsed reservation stays in broker.db",
                     &[("holder", name), ("error", &e.to_string())],
                 );
+            }
+            if slot {
+                self.unmanaged_changed(name);
             }
             self.diag(
                 Level::Warn,

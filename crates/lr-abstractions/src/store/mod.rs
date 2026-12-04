@@ -15,7 +15,7 @@ pub use broker_rows::{
     outlives_cancel, Admission, Applied, GithubRunRow, Inbound, Intake, JobKey, JobLogRow,
     JobRecord, JobRow, JobSpecRow, Join, JoinCodeRow, LogAppend, MachineKind, MachineRow, OrderRow,
     Placement, PruneLimits, PruneReport, ReserveRow, Revoked, RunnerRow, RunnerState, SourceKind,
-    StepRow, StepUpdate, Transition, LOG_TRUNCATED_MARK,
+    StepRow, StepUpdate, Transition, UnmanagedRow, LOG_TRUNCATED_MARK,
 };
 pub use hub::{ActiveOrder, BrokerLink, HubStore};
 pub use query::{

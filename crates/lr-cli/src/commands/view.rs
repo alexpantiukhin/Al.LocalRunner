@@ -437,6 +437,14 @@ pub fn add_runners(doc: &mut Value, per: &[(String, Vec<RunnerInfo>)]) {
             })
             .collect();
         b["runners"] = json!(listed);
+        let unmanaged: Vec<Value> = runners
+            .iter()
+            .filter(|r| super::read_cmd::is_unmanaged(r))
+            .filter_map(|r| r.unmanaged.as_ref().map(|u| json!({ "name": r.name, "state": u.state, "held_since": u.held_since, "hooks_seen_at": u.hooks_seen_at })))
+            .collect();
+        if !unmanaged.is_empty() {
+            b["unmanaged"] = json!(unmanaged);
+        }
         let long = runners.iter().filter(|r| r.long_offline()).count();
         if long > 0 {
             b["long_offline_hidden"] = json!(long);
@@ -466,6 +474,9 @@ pub fn add_runners(doc: &mut Value, per: &[(String, Vec<RunnerInfo>)]) {
 /// not find, and a version that lags behind `current`. The runner stays online.
 fn runner_notes(r: &RunnerInfo, current: &str) -> Vec<String> {
     let mut notes = Vec::new();
+    if super::read_cmd::is_unmanaged(r) {
+        return notes;
+    }
     if !r.caps.programs_missing.is_empty() {
         notes.push(super::read_cmd::missing_programs_text(
             &r.caps.programs_missing,
@@ -513,7 +524,10 @@ pub fn runner_note_lines_for(per: &[(String, Vec<RunnerInfo>)], current: &str) -
 pub fn runners_up_lines(per: &[(String, Vec<RunnerInfo>)]) -> Vec<String> {
     let mut out = Vec::new();
     for (broker, runners) in per {
-        let known: Vec<&RunnerInfo> = runners.iter().filter(|r| !r.long_offline()).collect();
+        let known: Vec<&RunnerInfo> = runners
+            .iter()
+            .filter(|r| !r.long_offline() && !super::read_cmd::is_unmanaged(r))
+            .collect();
         if known.is_empty() {
             continue;
         }
@@ -534,6 +548,42 @@ pub fn runners_up_lines(per: &[(String, Vec<RunnerInfo>)]) -> Vec<String> {
                 up.join(", ")
             )),
         }
+    }
+    out
+}
+
+/// The lines of `status` about unmanaged runners, one block per broker that has any: each runner
+/// with its state, so a pool held by a runner the broker does not start is visible.
+pub fn unmanaged_lines(per: &[(String, Vec<RunnerInfo>)]) -> Vec<String> {
+    let mut out = Vec::new();
+    for (broker, runners) in per {
+        let lines: Vec<String> = runners
+            .iter()
+            .filter_map(|r| {
+                r.unmanaged
+                    .as_ref()
+                    .filter(|_| super::read_cmd::is_unmanaged(r))
+                    .map(|u| (r, u))
+            })
+            .map(|(r, u)| {
+                let since = match (u.state, u.held_since) {
+                    (lr_proto::UnmanagedState::Held, Some(at)) => {
+                        format!(" since {}", format_time(at))
+                    }
+                    _ => String::new(),
+                };
+                format!(
+                    "  {}  {}{since}",
+                    r.name,
+                    super::read_cmd::unmanaged_state_text(u)
+                )
+            })
+            .collect();
+        if lines.is_empty() {
+            continue;
+        }
+        out.push(format!("broker {broker}: unmanaged runners"));
+        out.extend(lines);
     }
     out
 }
@@ -886,6 +936,9 @@ pub async fn status(layout: &Layout, args: StatusArgs, json_out: bool) -> Result
             }
         }
         for line in runners_up_lines(&per_runners) {
+            println!("{line}");
+        }
+        for line in unmanaged_lines(&per_runners) {
             println!("{line}");
         }
         for line in not_serving_lines(&per_runners) {

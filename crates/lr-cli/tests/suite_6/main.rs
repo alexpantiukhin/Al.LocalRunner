@@ -1,6 +1,8 @@
 #[path = "../common/mod.rs"]
 mod common;
 
+mod slot_cmd;
+mod unmanaged_cmd;
 mod up_processes;
 mod upgrade;
 mod upgrade_blocking;

@@ -3,6 +3,7 @@
 
 pub mod admin;
 pub mod broker_admin;
+pub mod broker_local;
 pub mod build;
 pub mod commands;
 pub mod config_drift;
@@ -38,4 +39,5 @@ pub mod runner_rows;
 pub mod secrets;
 pub mod state_dir;
 pub mod unit_env;
+pub mod unmanaged_hooks;
 pub mod upgrade_lock;

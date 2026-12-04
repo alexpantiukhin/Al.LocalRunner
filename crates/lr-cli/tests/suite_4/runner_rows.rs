@@ -74,6 +74,7 @@ fn runner() -> RunnerInfo {
         pool: Some("default".into()),
         can_start_now: Some(true),
         busy: Some(false),
+        unmanaged: None,
         zone: Some(Zone::Local),
     }
 }

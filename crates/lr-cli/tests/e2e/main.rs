@@ -16,6 +16,7 @@ mod selection;
 mod senders;
 mod services;
 mod single_machine;
+mod slots;
 mod support;
 mod two_machines;
 

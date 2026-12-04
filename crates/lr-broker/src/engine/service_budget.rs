@@ -154,7 +154,8 @@ impl Engine {
     }
 
     /// The queue as the planner sees it: an order that needs services asks for their memory
-    /// as well, on the cheapest runner that serves at `now` (see [`cheapest_service_mb`]).
+    /// as well, on the cheapest runner that serves at `now` (see [`cheapest_service_mb`]);
+    /// the waiting slots of unmanaged runners follow.
     pub(crate) fn planned_queue(&self, now: Timestamp) -> Vec<QueueEntry> {
         let taking: Vec<&RunnerSlot> = self.runners.values().filter(|s| s.serves(now)).collect();
         self.queue
@@ -164,6 +165,7 @@ impl Engine {
                 let extra = cheapest_service_mb(taking.iter().copied(), req, true);
                 with_extra(j.entry.clone(), extra)
             })
+            .chain(self.slot_entries())
             .collect()
     }
 

@@ -1,8 +1,8 @@
 mod common;
 
 use common::{
-    entry, entry_with, job, pair, plan, policy, req, runner, running, set, site, started, wait_of,
-    MIN, SEC,
+    entry, entry_with, job, pair, plan, policy, req, runner, running, set, site, slot_entry,
+    slots_only_runner, started, wait_of, MIN, SEC,
 };
 use lr_core::{
     earliest_start, Condition, Reservation, Reserve, Rule, RulePolicy, RunnerView, RunningJob,
@@ -366,4 +366,64 @@ fn waiting_longer_does_not_make_an_order_the_head() {
     let queue = [entry("ci", "ci", 20 * MIN), entry("old", "agent", 0)];
     let out = plan(&p, &queue, &[runner("r1")], &[busy], 31 * MIN);
     assert_eq!(out.reservation.unwrap().job, job("ci"));
+}
+
+#[test]
+fn a_slots_only_runner_takes_no_ordinary_order() {
+    let busy = running(entry("x", "agent", 0), "r1", 0);
+    let queue = [entry("a", "agent", 1)];
+    let runners = [runner("r1"), slots_only_runner("ci")];
+    let out = plan(&policy(8192, 8), &queue, &runners, &[busy], 10 * SEC);
+    assert!(out.assignments.is_empty());
+    assert_eq!(wait_of(&out, "a"), Some(&Wait::RunnerBusy));
+}
+
+#[test]
+fn a_slot_entry_runs_only_on_its_own_virtual_runner() {
+    let queue = [slot_entry("ci", req(1024, 1, 600))];
+    let out = plan(&policy(8192, 8), &queue, &[runner("r1")], &[], 0);
+    assert!(out.assignments.is_empty());
+    assert_eq!(wait_of(&out, "slot:ci"), Some(&Wait::NoRunner));
+}
+
+#[test]
+fn a_slot_waits_for_running_jobs_to_free_the_pool() {
+    let p = policy(8192, 8);
+    let busy = running(entry_with("x", "agent", 0, req(1024, 1, 600)), "r1", 0);
+    let queue = [slot_entry("ci", req(8192, 8, 600))];
+    let runners = [runner("r1"), slots_only_runner("ci")];
+    let out = plan(&p, &queue, &runners, &[busy], 10 * SEC);
+    assert!(out.assignments.is_empty());
+    assert_eq!(
+        wait_of(&out, "slot:ci"),
+        Some(&Wait::Memory {
+            needed: 8192,
+            free: 7168
+        })
+    );
+    let out = plan(&p, &queue, &runners, &[], 20 * SEC);
+    assert_eq!(started(&out), [pair("slot:ci", "ci")]);
+}
+
+#[test]
+fn exclusive_tags_hold_for_a_slot() {
+    let mut p = policy(8192, 8);
+    p.pool.exclusive_tags = set(&["android-emulator"]);
+    let mut held = req(1024, 1, 600);
+    held.tags = set(&["android-emulator"]);
+    let busy = running(entry_with("emu", "agent", 0, held), "r1", 0);
+    let mut want = req(1024, 1, 600);
+    want.exclusive = set(&["android-emulator"]);
+    let mut ci = slots_only_runner("ci");
+    ci.caps.tags = set(&["android-emulator"]);
+    let queue = [slot_entry("ci", want)];
+    let out = plan(&p, &queue, &[runner("r1"), ci], &[busy], 10 * SEC);
+    assert!(out.assignments.is_empty());
+    assert_eq!(
+        wait_of(&out, "slot:ci"),
+        Some(&Wait::Exclusive {
+            tag: "android-emulator".into(),
+            holder: job("emu")
+        })
+    );
 }

@@ -482,3 +482,85 @@ fn heartbeat_has_no_payload_and_drain_is_a_runner_message() {
     assert!(RunnerToBroker::TYPES.contains(&"drain"));
     assert!(!HubToBroker::TYPES.contains(&"drain"));
 }
+
+#[test]
+fn slot_and_unmanaged_messages_round_trip() {
+    let to_broker: Vec<HubToBroker> = hub_to_broker()
+        .into_iter()
+        .filter(|m| {
+            matches!(
+                m,
+                HubToBroker::SlotAcquire(_)
+                    | HubToBroker::SlotRelease(_)
+                    | HubToBroker::UnmanagedAdd(_)
+                    | HubToBroker::UnmanagedRemove(_)
+            )
+        })
+        .collect();
+    let to_hub: Vec<BrokerToHub> = broker_to_hub()
+        .into_iter()
+        .filter(|m| {
+            matches!(
+                m,
+                BrokerToHub::SlotGranted(_)
+                    | BrokerToHub::SlotDenied(_)
+                    | BrokerToHub::SlotReleased(_)
+                    | BrokerToHub::UnmanagedDone(_)
+            )
+        })
+        .collect();
+    let tags: Vec<String> = to_broker
+        .iter()
+        .map(tag_of)
+        .chain(to_hub.iter().map(tag_of))
+        .collect();
+    assert_eq!(
+        tags,
+        [
+            "slot_acquire",
+            "slot_release",
+            "unmanaged_add",
+            "unmanaged_remove",
+            "slot_granted",
+            "slot_denied",
+            "slot_released",
+            "unmanaged_done"
+        ]
+    );
+    for m in to_broker {
+        let back: HubToBroker = serde_json::from_slice(&serde_json::to_vec(&m).unwrap()).unwrap();
+        assert_eq!(back, m);
+    }
+    for m in to_hub {
+        let back: BrokerToHub = serde_json::from_slice(&serde_json::to_vec(&m).unwrap()).unwrap();
+        assert_eq!(back, m);
+    }
+}
+
+#[test]
+fn a_slot_only_hello_round_trips_and_a_plain_one_leaves_the_field_out() {
+    let mut h = hello();
+    h.capabilities = None;
+    let plain = serde_json::to_value(HubToBroker::Hello(h.clone())).unwrap();
+    assert!(plain.get("slot_only").is_none(), "{plain}");
+    h.slot_only = true;
+    let msg = HubToBroker::Hello(h);
+    let v = serde_json::to_value(&msg).unwrap();
+    assert_eq!(v["slot_only"], json!(true));
+    let back: HubToBroker = decode(v.to_string().as_bytes()).unwrap();
+    assert_eq!(back, msg);
+}
+
+#[test]
+fn an_unmanaged_done_without_a_directory_leaves_the_field_out_and_reads_an_old_one() {
+    let done = UnmanagedDone {
+        name: "ci".into(),
+        warnings: Vec::new(),
+        dir: None,
+    };
+    let v = serde_json::to_value(BrokerToHub::UnmanagedDone(done.clone())).unwrap();
+    assert!(v.get("dir").is_none(), "{v}");
+    let old = json!({"type": "unmanaged_done", "name": "ci", "warnings": []});
+    let back: BrokerToHub = decode(old.to_string().as_bytes()).unwrap();
+    assert_eq!(back, BrokerToHub::UnmanagedDone(done));
+}

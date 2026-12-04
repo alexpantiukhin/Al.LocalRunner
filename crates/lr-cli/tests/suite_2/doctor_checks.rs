@@ -474,6 +474,7 @@ fn runners_on_another_version_are_named_per_broker() {
         pool: None,
         can_start_now: None,
         busy: None,
+        unmanaged: None,
     };
     let per = vec![
         ("a".to_string(), vec![runner("r1", Some("1.2.0"))]),
@@ -539,6 +540,7 @@ fn doctor_warns_about_runners_of_a_broker_that_miss_programs_but_not_about_its_o
         pool: None,
         can_start_now: None,
         busy: None,
+        unmanaged: None,
     };
     let per = vec![(
         "office".to_string(),
@@ -707,4 +709,282 @@ fn the_disk_warning_comes_before_the_runner_stops_taking_orders() {
         .unwrap()
         .contains("no [accept] min_free_disk_mb"));
     assert!(disk_note(100_000, None).is_none());
+}
+
+mod unmanaged_doctor {
+    use lr_cli::doctor::{unmanaged_checks, HookFacts, Status};
+    use lr_cli::os_service::Os;
+    use lr_core::{Timestamp, Zone};
+    use lr_proto::{
+        RunnerInfo, RunnerKind, UnmanagedInfo, UnmanagedKind, UnmanagedState, WireCapabilities,
+    };
+    use std::collections::BTreeSet;
+    use std::path::{Path, PathBuf};
+
+    const NOW: u64 = 1_700_000_000_000;
+    const DIR: &str = "/opt/runner";
+
+    struct Facts {
+        files: BTreeSet<PathBuf>,
+        env: bool,
+        log: Vec<String>,
+        log_error: Option<std::io::ErrorKind>,
+    }
+
+    impl Facts {
+        fn complete() -> Facts {
+            Facts {
+                files: [
+                    "/opt/runner/hooks/job-started.sh",
+                    "/opt/runner/hooks/job-completed.sh",
+                ]
+                .iter()
+                .map(PathBuf::from)
+                .collect(),
+                env: true,
+                log: Vec::new(),
+                log_error: None,
+            }
+        }
+    }
+
+    impl HookFacts for Facts {
+        fn os(&self) -> Os {
+            Os::Linux
+        }
+        fn now(&self) -> Timestamp {
+            Timestamp(NOW)
+        }
+        fn exists(&self, path: &Path) -> bool {
+            self.files.contains(path)
+        }
+        fn env_sets_both_hooks(&self, _: &Path) -> bool {
+            self.env
+        }
+        fn log_lines(&self, _: &Path) -> std::io::Result<Vec<String>> {
+            match &self.log_error {
+                Some(kind) => Err(std::io::Error::new(*kind, "denied")),
+                None => Ok(self.log.clone()),
+            }
+        }
+    }
+
+    fn runner(seen: Option<u64>) -> RunnerInfo {
+        RunnerInfo {
+            zone: Some(Zone::Local),
+            name: "gh".into(),
+            online: true,
+            caps: WireCapabilities {
+                environment: None,
+                os: None,
+                secrets: Default::default(),
+                job_env: Default::default(),
+                platforms: Default::default(),
+                mem_mb: 1,
+                cpu: 1,
+                disk_mb: 0,
+                programs: Default::default(),
+                tags: Default::default(),
+                max_job_timeout_s: None,
+                services: Default::default(),
+                machine: None,
+                accept_min_mem_mb: None,
+                accept_min_free_disk_mb: None,
+                cache_max_mb: None,
+                cache_used_mb: None,
+                service_mem_mb: Default::default(),
+                commands: Default::default(),
+                enforcement: None,
+                version: None,
+                enforce_limit: false,
+                programs_missing: Default::default(),
+            },
+            last_seen: None,
+            free_mem_mb: 0,
+            free_cpu: 0,
+            held_tags: Vec::new(),
+            services: Vec::new(),
+            unmet: Vec::new(),
+            liveness: None,
+            silent_for_s: None,
+            kind: Some(RunnerKind::Unmanaged),
+            pool: None,
+            can_start_now: None,
+            busy: None,
+            unmanaged: Some(UnmanagedInfo {
+                kind: UnmanagedKind::Actions,
+                dir: Some(DIR.into()),
+                ttl_s: 7200,
+                state: UnmanagedState::Idle,
+                held_since: None,
+                hooks_seen_at: seen.map(Timestamp),
+                last_hook: None,
+            }),
+        }
+    }
+
+    #[test]
+    fn doctor_warns_when_no_hook_was_seen() {
+        let found = unmanaged_checks(&[runner(None)], &Facts::complete());
+        let warn: Vec<_> = found.iter().filter(|c| c.status == Status::Warn).collect();
+        assert_eq!(warn.len(), 1, "{found:?}");
+        assert_eq!(
+            warn[0].detail,
+            "gh: no hook has reached the broker yet; run: localrunner unmanaged add gh --kind actions --dir /opt/runner"
+        );
+    }
+
+    #[test]
+    fn doctor_warns_when_hook_files_are_missing() {
+        let mut facts = Facts::complete();
+        facts
+            .files
+            .remove(Path::new("/opt/runner/hooks/job-started.sh"));
+        facts.env = false;
+        let found = unmanaged_checks(&[runner(Some(NOW))], &facts);
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert_eq!(found[0].status, Status::Warn);
+        let d = &found[0].detail;
+        let at = |p: &[&str]| {
+            p.iter()
+                .fold(Path::new(DIR).to_path_buf(), |a, s| a.join(s))
+                .display()
+                .to_string()
+        };
+        assert!(d.contains(&at(&["hooks", "job-started.sh"])), "{d}");
+        assert!(!d.contains("job-completed"), "{d}");
+        assert!(d.contains(&at(&[".env"])), "{d}");
+        assert!(
+            d.contains("localrunner unmanaged add gh --kind actions --dir /opt/runner"),
+            "{d}"
+        );
+    }
+
+    fn line(ago_ms: u64, what: &str) -> String {
+        format!(
+            "{} slot acquire gh: {what}",
+            lr_cli::commands::timefmt::format_time(Timestamp(NOW - ago_ms))
+        )
+    }
+
+    #[test]
+    fn doctor_quotes_the_oldest_line_of_the_last_day_as_the_cause() {
+        let mut facts = Facts::complete();
+        facts.log = vec![
+            line(30 * 3_600_000, "too old to count"),
+            line(3_600_000, "the broker cannot be reached"),
+            line(1_800_000, "the release was not sent"),
+        ];
+        let found = unmanaged_checks(&[runner(Some(NOW))], &facts);
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert_eq!(found[0].status, Status::Warn);
+        let d = &found[0].detail;
+        assert!(d.contains("the broker cannot be reached"), "{d}");
+        assert!(!d.contains("the release was not sent"), "{d}");
+        assert!(!d.contains("too old"), "{d}");
+    }
+
+    #[test]
+    fn doctor_warns_when_the_hook_log_cannot_be_read() {
+        let mut facts = Facts::complete();
+        facts.log_error = Some(std::io::ErrorKind::PermissionDenied);
+        let found = unmanaged_checks(&[runner(Some(NOW))], &facts);
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert_eq!(found[0].status, Status::Warn);
+        let d = &found[0].detail;
+        assert!(
+            d.contains("cannot read the hook log") && d.contains("denied"),
+            "{d}"
+        );
+        assert!(d.contains("check that the file can be read"), "{d}");
+    }
+
+    #[test]
+    fn the_host_reads_a_log_of_any_length_and_tells_a_missing_file_from_an_unreadable_one() {
+        use lr_cli::doctor::HostHookFacts;
+        let dir = crate::common::TempDir::new("hook-log");
+        let log = dir.path().join("localrunner-hook.log");
+        assert!(HostHookFacts.log_lines(&log).unwrap().is_empty());
+        let body: String = (0..450).map(|i| format!("line {i}\n")).collect();
+        std::fs::write(&log, body).unwrap();
+        let lines = HostHookFacts.log_lines(&log).unwrap();
+        assert_eq!(lines.len(), 450);
+        assert_eq!(lines[0], "line 0");
+        let folder = dir.path().join("a-folder");
+        std::fs::create_dir(&folder).unwrap();
+        assert!(HostHookFacts.log_lines(&folder).is_err());
+    }
+
+    #[test]
+    fn doctor_ignores_a_log_that_holds_only_old_lines() {
+        let mut facts = Facts::complete();
+        facts.log = vec![line(25 * 3_600_000, "old"), "no time here".into()];
+        let found = unmanaged_checks(&[runner(Some(NOW))], &facts);
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert_eq!(found[0].status, Status::Ok);
+    }
+
+    #[test]
+    fn doctor_says_a_broker_is_unreachable_for_its_unmanaged_runners() {
+        use lr_cli::doctor::unmanaged_unreachable_checks;
+        let problems = vec![
+            "broker local unreachable since 2026-12-04 10:00:00Z (the hub retries on its own)"
+                .to_string(),
+            "broker x is not known to this hub".to_string(),
+        ];
+        let found = unmanaged_unreachable_checks(&problems);
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert_eq!(found[0].status, Status::Warn);
+        assert!(
+            found[0].detail.contains("broker local unreachable since"),
+            "{:?}",
+            found[0]
+        );
+        assert!(
+            found[0].detail.contains("unmanaged runners"),
+            "{:?}",
+            found[0]
+        );
+        assert!(unmanaged_unreachable_checks(&[]).is_empty());
+    }
+
+    #[test]
+    fn doctor_does_not_warn_when_the_hook_log_has_not_been_written() {
+        let facts = Facts::complete();
+        assert!(facts.log.is_empty());
+        let found = unmanaged_checks(&[runner(Some(NOW))], &facts);
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert_eq!(found[0].status, Status::Ok);
+    }
+
+    #[test]
+    fn doctor_is_ok_when_hooks_were_seen_and_files_exist() {
+        let found = unmanaged_checks(&[runner(Some(NOW))], &Facts::complete());
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert_eq!(found[0].status, Status::Ok);
+        assert!(found[0].name.contains("gh"), "{:?}", found[0]);
+        let mut managed = runner(None);
+        managed.kind = Some(RunnerKind::Local);
+        managed.unmanaged = None;
+        assert!(unmanaged_checks(&[managed], &Facts::complete()).is_empty());
+    }
+
+    #[test]
+    fn doctor_does_not_claim_files_in_place_for_a_runner_in_another_zone() {
+        let mut remote = runner(Some(NOW));
+        remote.zone = Some(Zone::Remote);
+        let mut facts = Facts::complete();
+        facts.files.clear();
+        let found = unmanaged_checks(&[remote], &facts);
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert_eq!(found[0].status, Status::Ok);
+        assert!(
+            found[0]
+                .detail
+                .contains("local files not checked (runner is remote)")
+                && !found[0].detail.contains("in place"),
+            "{:?}",
+            found[0]
+        );
+    }
 }

@@ -215,3 +215,34 @@ fn the_snapshot_carries_the_nodes_tab_and_the_graph_code() {
     assert!(html.contains("function buildGraph(") && html.contains("function layoutGraph("));
     assert!(html.contains("function renderNodes("));
 }
+
+#[test]
+fn the_nodes_tab_lists_an_unmanaged_runner_with_a_state_and_the_pool_share() {
+    let mut snap = common::snapshot();
+    snap.runners = vec![serde_json::from_value(serde_json::json!({
+        "broker": "home", "stale": false,
+        "pool": {"used_mem_mb": 16384, "total_mem_mb": 16384, "used_cpu": 8, "total_cpu": 8},
+        "runners": [{"name": "gh-held", "online": true, "last_seen": null, "kind": "unmanaged",
+            "caps": {"platforms": [], "mem_mb": 16384, "cpu": 8, "disk_mb": 0,
+                "programs": [], "tags": [], "services": {}},
+            "free_mem_mb": 0, "free_cpu": 0, "held_tags": [], "services": [], "unmet": [],
+            "unmanaged": {"kind": "actions", "dir": "/opt/runner", "ttl_s": 7200, "state": "held",
+                "held_since": 1700000000000u64, "hooks_seen_at": 1700000000000u64, "last_hook": "job-started"}}]
+    }))
+    .unwrap()];
+    let html = render_snapshot(&snap, &[]);
+    assert!(
+        html.contains("\"name\":\"gh-held\""),
+        "the runner is in the page data"
+    );
+    assert!(html.contains("\"kind\":\"unmanaged\"") && html.contains("\"state\":\"held\""));
+    let graph = &html[html.find("function graphRunner(").unwrap()..];
+    let graph = &graph[..graph.find("function graphMachine(").unwrap()];
+    assert!(graph.contains("unmanaged"));
+    let runner = &html[html.find("function nodeRunner(").unwrap()..];
+    let runner = &runner[..runner.find("function nodeColumn(").unwrap()];
+    for want in ["unmanaged", "unmanagedWord(", "pool fully held"] {
+        assert!(runner.contains(want), "{want}");
+    }
+    assert!(html.contains("\"holds the pool\""));
+}

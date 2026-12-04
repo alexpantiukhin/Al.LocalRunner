@@ -3,7 +3,7 @@ use crate::store::{
     compute_stats, Admission, Applied, BrokerStore, Inbound, Intake, JobFilter, JobKey, JobRecord,
     JobSpecRow, Join, JoinCodeRow, LogAppend, MachineKind, MachineRow, OrderRow, OutboxBacklog,
     OutboxEntry, OutboxKind, Placement, PruneLimits, PruneReport, ReserveRow, Revoked, RunnerRow,
-    RunnerState, Stats, StatsQuery, StepUpdate, StoreError, Transition,
+    RunnerState, Stats, StatsQuery, StepUpdate, StoreError, Transition, UnmanagedRow,
 };
 use async_trait::async_trait;
 use lr_core::{JobId, Timestamp};
@@ -253,6 +253,34 @@ impl BrokerStore for MemoryBrokerStore {
 
     async fn reserves(&self) -> Result<Vec<ReserveRow>, StoreError> {
         Ok(self.lock().reserves.values().cloned().collect())
+    }
+
+    async fn put_unmanaged(&self, row: UnmanagedRow) -> Result<(), StoreError> {
+        self.lock().unmanaged.insert(row.name.clone(), row);
+        Ok(())
+    }
+
+    async fn drop_unmanaged(&self, name: &str) -> Result<bool, StoreError> {
+        Ok(self.lock().unmanaged.remove(name).is_some())
+    }
+
+    async fn unmanaged(&self) -> Result<Vec<UnmanagedRow>, StoreError> {
+        Ok(self.lock().unmanaged.values().cloned().collect())
+    }
+
+    async fn touch_unmanaged(
+        &self,
+        name: &str,
+        at: Timestamp,
+        event: &str,
+    ) -> Result<bool, StoreError> {
+        let mut state = self.lock();
+        let Some(row) = state.unmanaged.get_mut(name) else {
+            return Ok(false);
+        };
+        row.last_hook_at = Some(at);
+        row.last_hook = Some(event.to_string());
+        Ok(true)
     }
 
     async fn redeem(&self, join: Join) -> Result<MachineRow, StoreError> {
