@@ -853,13 +853,13 @@ async fn remove_names_the_env_lines_it_left_when_the_hook_cleanup_fails() {
 #[tokio::test]
 async fn remove_says_what_it_removed_and_what_it_left_and_why() {
     let dir = TempDir::new("remove-prints-left");
-    let layout = layout(&dir);
+    let first_layout = layout(&dir);
     let runner = spaced_runner_dir(&dir);
     let files = write_hooks(Os::current(), &runner, &exe(), "ci").unwrap();
     std::fs::write(&files.completed, "echo mine\n").unwrap();
-    let listener = broker(&layout).await;
+    let listener = broker(&first_layout).await;
     let (out, _) = tokio::join!(
-        remove_with(&layout, Os::current(), "ci"),
+        remove_with(&first_layout, Os::current(), "ci"),
         serve(&listener, done("ci", Some(&runner)))
     );
     assert_eq!(out.code, 0, "{out:?}");
