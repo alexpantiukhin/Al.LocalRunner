@@ -224,7 +224,8 @@ fn the_nodes_tab_lists_an_unmanaged_runner_with_a_state_and_the_pool_share() {
     assert!(graph.contains("unmanaged"));
     let runner = &html[html.find("function nodeRunner(").unwrap()..];
     let runner = &runner[..runner.find("function nodeColumn(").unwrap()];
-    for want in ["unmanaged", "holds the pool", "pool fully held"] {
+    for want in ["unmanaged", "unmanagedWord(", "pool fully held"] {
         assert!(runner.contains(want), "{want}");
     }
+    assert!(html.contains("\"holds the pool\""));
 }

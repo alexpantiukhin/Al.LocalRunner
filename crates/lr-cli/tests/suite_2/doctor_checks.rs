@@ -840,9 +840,15 @@ mod unmanaged_doctor {
         assert_eq!(found.len(), 1, "{found:?}");
         assert_eq!(found[0].status, Status::Warn);
         let d = &found[0].detail;
-        assert!(d.contains("/opt/runner/hooks/job-started.sh"), "{d}");
+        let at = |p: &[&str]| {
+            p.iter()
+                .fold(Path::new(DIR).to_path_buf(), |a, s| a.join(s))
+                .display()
+                .to_string()
+        };
+        assert!(d.contains(&at(&["hooks", "job-started.sh"])), "{d}");
         assert!(!d.contains("job-completed"), "{d}");
-        assert!(d.contains("/opt/runner/.env"), "{d}");
+        assert!(d.contains(&at(&[".env"])), "{d}");
         assert!(
             d.contains("localrunner unmanaged add gh --kind actions --dir /opt/runner"),
             "{d}"
