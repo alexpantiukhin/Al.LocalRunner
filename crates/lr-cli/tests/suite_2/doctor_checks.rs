@@ -710,3 +710,163 @@ fn the_disk_warning_comes_before_the_runner_stops_taking_orders() {
         .contains("no [accept] min_free_disk_mb"));
     assert!(disk_note(100_000, None).is_none());
 }
+
+mod unmanaged_doctor {
+    use lr_cli::doctor::{unmanaged_checks, HookFacts, Status};
+    use lr_cli::os_service::Os;
+    use lr_core::{Timestamp, Zone};
+    use lr_proto::{
+        RunnerInfo, RunnerKind, UnmanagedInfo, UnmanagedKind, UnmanagedState, WireCapabilities,
+    };
+    use std::collections::BTreeSet;
+    use std::path::{Path, PathBuf};
+
+    const NOW: u64 = 1_700_000_000_000;
+    const DIR: &str = "/opt/runner";
+
+    struct Facts {
+        files: BTreeSet<PathBuf>,
+        env: bool,
+        log: Option<(String, Timestamp)>,
+    }
+
+    impl Facts {
+        fn complete() -> Facts {
+            Facts {
+                files: [
+                    "/opt/runner/hooks/job-started.sh",
+                    "/opt/runner/hooks/job-completed.sh",
+                ]
+                .iter()
+                .map(PathBuf::from)
+                .collect(),
+                env: true,
+                log: None,
+            }
+        }
+    }
+
+    impl HookFacts for Facts {
+        fn os(&self) -> Os {
+            Os::Linux
+        }
+        fn now(&self) -> Timestamp {
+            Timestamp(NOW)
+        }
+        fn exists(&self, path: &Path) -> bool {
+            self.files.contains(path)
+        }
+        fn env_sets_both_hooks(&self, _: &Path) -> bool {
+            self.env
+        }
+        fn last_log_line(&self, _: &Path) -> Option<(String, Timestamp)> {
+            self.log.clone()
+        }
+    }
+
+    fn runner(seen: Option<u64>) -> RunnerInfo {
+        RunnerInfo {
+            zone: Some(Zone::Local),
+            name: "gh".into(),
+            online: true,
+            caps: WireCapabilities {
+                environment: None,
+                os: None,
+                secrets: Default::default(),
+                job_env: Default::default(),
+                platforms: Default::default(),
+                mem_mb: 1,
+                cpu: 1,
+                disk_mb: 0,
+                programs: Default::default(),
+                tags: Default::default(),
+                max_job_timeout_s: None,
+                services: Default::default(),
+                machine: None,
+                accept_min_mem_mb: None,
+                accept_min_free_disk_mb: None,
+                cache_max_mb: None,
+                cache_used_mb: None,
+                service_mem_mb: Default::default(),
+                commands: Default::default(),
+                enforcement: None,
+                version: None,
+                enforce_limit: false,
+                programs_missing: Default::default(),
+            },
+            last_seen: None,
+            free_mem_mb: 0,
+            free_cpu: 0,
+            held_tags: Vec::new(),
+            services: Vec::new(),
+            unmet: Vec::new(),
+            liveness: None,
+            silent_for_s: None,
+            kind: Some(RunnerKind::Unmanaged),
+            pool: None,
+            can_start_now: None,
+            busy: None,
+            unmanaged: Some(UnmanagedInfo {
+                kind: UnmanagedKind::Actions,
+                dir: Some(DIR.into()),
+                ttl_s: 7200,
+                state: UnmanagedState::Idle,
+                held_since: None,
+                hooks_seen_at: seen.map(Timestamp),
+                last_hook: None,
+            }),
+        }
+    }
+
+    #[test]
+    fn doctor_warns_when_no_hook_was_seen() {
+        let found = unmanaged_checks(&[runner(None)], &Facts::complete());
+        let warn: Vec<_> = found.iter().filter(|c| c.status == Status::Warn).collect();
+        assert_eq!(warn.len(), 1, "{found:?}");
+        assert_eq!(
+            warn[0].detail,
+            "gh: no hook has reached the broker yet; run: localrunner unmanaged add gh --kind actions --dir /opt/runner"
+        );
+    }
+
+    #[test]
+    fn doctor_warns_when_hook_files_are_missing() {
+        let mut facts = Facts::complete();
+        facts.files.remove(Path::new("/opt/runner/hooks/job-started.sh"));
+        facts.env = false;
+        let found = unmanaged_checks(&[runner(Some(NOW))], &facts);
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert_eq!(found[0].status, Status::Warn);
+        let d = &found[0].detail;
+        assert!(d.contains("/opt/runner/hooks/job-started.sh"), "{d}");
+        assert!(!d.contains("job-completed"), "{d}");
+        assert!(d.contains("/opt/runner/.env"), "{d}");
+        assert!(d.contains("localrunner unmanaged add gh --kind actions --dir /opt/runner"), "{d}");
+    }
+
+    #[test]
+    fn doctor_warns_about_a_refusal_in_the_log_of_the_last_day_only() {
+        let mut facts = Facts::complete();
+        facts.log = Some(("x slot acquire gh: broker unreachable".into(), Timestamp(NOW - 3_600_000)));
+        let found = unmanaged_checks(&[runner(Some(NOW))], &facts);
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert_eq!(found[0].status, Status::Warn);
+        assert!(found[0].detail.contains("broker unreachable"), "{:?}", found[0]);
+        facts.log = Some(("old".into(), Timestamp(NOW - 25 * 3_600_000)));
+        let found = unmanaged_checks(&[runner(Some(NOW))], &facts);
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert_eq!(found[0].status, Status::Ok);
+    }
+
+    #[test]
+    fn doctor_is_ok_when_hooks_were_seen_and_files_exist() {
+        let found = unmanaged_checks(&[runner(Some(NOW))], &Facts::complete());
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert_eq!(found[0].status, Status::Ok);
+        assert!(found[0].name.contains("gh"), "{:?}", found[0]);
+        let mut managed = runner(None);
+        managed.kind = Some(RunnerKind::Local);
+        managed.unmanaged = None;
+        assert!(unmanaged_checks(&[managed], &Facts::complete()).is_empty());
+    }
+}

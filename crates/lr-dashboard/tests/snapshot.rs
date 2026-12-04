@@ -215,3 +215,16 @@ fn the_snapshot_carries_the_nodes_tab_and_the_graph_code() {
     assert!(html.contains("function buildGraph(") && html.contains("function layoutGraph("));
     assert!(html.contains("function renderNodes("));
 }
+
+#[test]
+fn the_nodes_tab_lists_an_unmanaged_runner_with_a_state_and_the_pool_share() {
+    let html = render_snapshot(&common::snapshot(), &[]);
+    let graph = &html[html.find("function graphRunner(").unwrap()..];
+    let graph = &graph[..graph.find("function graphMachine(").unwrap()];
+    assert!(graph.contains("unmanaged"));
+    let runner = &html[html.find("function nodeRunner(").unwrap()..];
+    let runner = &runner[..runner.find("function nodeColumn(").unwrap()];
+    for want in ["unmanaged", "holds the pool", "pool fully held"] {
+        assert!(runner.contains(want), "{want}");
+    }
+}

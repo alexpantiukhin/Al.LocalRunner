@@ -17,7 +17,8 @@ use lr_cli::render::Out;
 use lr_core::{JobId, JobState, StepState, Timestamp};
 use lr_proto::{
     HistoryFilter, JobDetail, JobSummary, PoolInfo, ProfileStatsView, ReadReply, RunnerInfo,
-    RunnerKind, RunnerLiveness, SpreadView, StatsView, StepView, WireCapabilities, WireSource,
+    RunnerKind, RunnerLiveness, SpreadView, StatsView, StepView, UnmanagedInfo, UnmanagedKind,
+    UnmanagedState, WireCapabilities, WireSource,
 };
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -1777,4 +1778,115 @@ fn the_pool_line_names_the_reservations_for_load_outside_the_broker() {
         header.ends_with(", reserved for load outside the broker: actions-ci-1 (4096 MB, 2 cpu)"),
         "{header}"
     );
+}
+
+const SEEN: u64 = 1_700_000_000_000;
+
+fn unmanaged(name: &str, state: UnmanagedState, seen: Option<u64>) -> RunnerInfo {
+    let mut r = runner_info(name, RunnerLiveness::Online, 0);
+    r.kind = Some(RunnerKind::Unmanaged);
+    r.pool = Some("default".into());
+    r.busy = Some(state == UnmanagedState::Held);
+    r.can_start_now = Some(false);
+    r.caps.disk_mb = 0;
+    r.unmanaged = Some(UnmanagedInfo {
+        kind: UnmanagedKind::Actions,
+        dir: Some("/opt/runner".into()),
+        ttl_s: 7200,
+        state,
+        held_since: (state == UnmanagedState::Held).then_some(Timestamp(SEEN)),
+        hooks_seen_at: seen.map(Timestamp),
+        last_hook: seen.map(|_| "job-started".to_string()),
+    });
+    r
+}
+
+#[test]
+fn runners_table_shows_an_unmanaged_runner_with_its_state() {
+    let view = vec![(
+        "office".to_string(),
+        vec![
+            unmanaged("gh-idle", UnmanagedState::Idle, Some(SEEN)),
+            unmanaged("gh-wait", UnmanagedState::Waiting, Some(SEEN)),
+            unmanaged("gh-held", UnmanagedState::Held, Some(SEEN)),
+            unmanaged("gh-new", UnmanagedState::Idle, None),
+            unmanaged("gh-odd", UnmanagedState::Unknown, Some(SEEN)),
+        ],
+        vec![default_pool()],
+    )];
+    let text = pool_runner_lines(&view).join("\n");
+    assert!(has_cells(&text, &["gh-idle", "idle", "unmanaged"]), "{text}");
+    assert!(has_cells(&text, &["gh-wait", "waiting", "unmanaged"]), "{text}");
+    assert!(
+        has_cells(&text, &["gh-held", "holds the pool", "unmanaged"]),
+        "{text}"
+    );
+    assert!(has_cells(&text, &["gh-new", "unknown", "unmanaged"]), "{text}");
+    assert!(has_cells(&text, &["gh-odd", "unknown", "unmanaged"]), "{text}");
+    assert!(!text.contains("behind"), "{text}");
+    assert!(!text.contains("online"), "{text}");
+}
+
+#[test]
+fn runners_card_shows_slot_dir_ttl_and_hooks_seen() {
+    let held = unmanaged("gh", UnmanagedState::Held, Some(SEEN));
+    let text = runner_card(&held).lines(&Out::plain()).join("\n");
+    assert!(has_words(&text, &["state", "holds", "the", "pool"]), "{text}");
+    assert!(has_words(&text, &["dir", "/opt/runner"]), "{text}");
+    assert!(has_words(&text, &["ttl", "7200", "s"]), "{text}");
+    assert!(
+        text.contains(&format!("held since {}", format_time(Timestamp(SEEN)))),
+        "{text}"
+    );
+    assert!(
+        text.contains(&format!("hooks seen  {}", format_time(Timestamp(SEEN)))),
+        "{text}"
+    );
+    assert!(has_words(&text, &["last", "hook", "job-started"]), "{text}");
+    assert!(!text.contains("upgrade it"), "{text}");
+    assert!(!text.contains("this binary"), "{text}");
+
+    let fresh = unmanaged("gh", UnmanagedState::Idle, None);
+    let text = runner_card(&fresh).lines(&Out::plain()).join("\n");
+    assert!(has_words(&text, &["hooks", "seen", "never"]), "{text}");
+    assert!(has_words(&text, &["slot", "free"]), "{text}");
+    assert!(!text.contains("last hook"), "{text}");
+}
+
+#[test]
+fn runners_json_has_the_unmanaged_object() {
+    let view = vec![(
+        "office".to_string(),
+        vec![unmanaged("gh", UnmanagedState::Held, Some(SEEN))],
+        vec![default_pool()],
+    )];
+    let doc = runners_document(&view, &[]);
+    let runner = &doc["brokers"][0]["runners"][0];
+    assert_eq!(runner["kind"], "unmanaged");
+    let u = &runner["unmanaged"];
+    assert_eq!(u["kind"], "actions");
+    assert_eq!(u["dir"], "/opt/runner");
+    assert_eq!(u["ttl_s"], 7200);
+    assert_eq!(u["state"], "held");
+    assert_eq!(u["hooks_seen_at"], SEEN);
+    assert_eq!(u["last_hook"], "job-started");
+}
+
+#[test]
+fn status_names_unmanaged_runners_and_does_not_count_them_as_serving() {
+    use lr_cli::commands::view::{runner_note_lines_for, runners_up_lines, unmanaged_lines};
+    let per = vec![(
+        "office".to_string(),
+        vec![
+            unmanaged("gh-held", UnmanagedState::Held, Some(SEEN)),
+            unmanaged("gh-idle", UnmanagedState::Idle, Some(SEEN)),
+        ],
+    )];
+    let text = unmanaged_lines(&per).join("\n");
+    assert!(text.contains("broker office: unmanaged runners"), "{text}");
+    assert!(text.contains("gh-held  holds the pool"), "{text}");
+    assert!(text.contains("gh-idle  idle"), "{text}");
+    assert!(runner_note_lines_for(&per, "9.9.9").is_empty());
+    let up = runners_up_lines(&per);
+    assert!(up.is_empty(), "{up:?}");
 }

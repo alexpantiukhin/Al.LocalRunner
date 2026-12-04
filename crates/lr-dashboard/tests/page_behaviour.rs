@@ -785,6 +785,54 @@ fn the_nodes_tab_draws_the_machine_with_its_runners_and_the_totals() {
     }
 }
 
+fn unmanaged_runner(name: &str, state: &str, seen: bool) -> Value {
+    serde_json::json!({
+        "name": name, "online": true, "liveness": "online", "busy": state == "held",
+        "last_seen": null, "kind": "unmanaged", "can_start_now": false,
+        "caps": {"platforms": [], "mem_mb": 16384, "cpu": 8, "tags": []},
+        "free_mem_mb": 0, "free_cpu": 0, "held_tags": [], "services": [], "unmet": [],
+        "unmanaged": {
+            "kind": "actions", "dir": "/opt/runner", "ttl_s": 7200, "state": state,
+            "held_since": null, "hooks_seen_at": if seen { Value::from(1_700_000_000_000u64) } else { Value::Null },
+            "last_hook": null
+        }
+    })
+}
+
+#[test]
+fn the_nodes_tab_lists_an_unmanaged_runner_with_a_state_and_the_pool_share() {
+    let mut v: Value = serde_json::from_str(&nodes_snapshot()).unwrap();
+    let runners = v["runners"][0]["runners"].as_array_mut().unwrap();
+    runners.push(unmanaged_runner("gh-held", "held", true));
+    runners.push(unmanaged_runner("gh-idle", "idle", true));
+    runners.push(unmanaged_runner("gh-new", "idle", false));
+    let scenario = r##"
+  location.hash = "#tab=nodes";
+  handlers.hashchange();
+  out.text = $("tab-nodes").text();
+  var rows = [];
+  (function walk(n) { if (n.attrs && n.attrs["data-runner"]) rows.push(n); (n.children || []).forEach(walk); })($("tab-nodes"));
+  out.rows = {};
+  rows.forEach(function (r) { out.rows[r.attrs["data-runner"]] = r.text(); });
+"##;
+    let out = run_snapshot(
+        "{ live: true, logs: {} }",
+        &v.to_string(),
+        scenario,
+        "the_nodes_tab_lists_an_unmanaged",
+    );
+    let held = out["rows"]["gh-held"].as_str().unwrap();
+    assert!(held.contains("unmanaged"), "{held}");
+    assert!(held.contains("holds the pool"), "{held}");
+    assert!(held.contains("pool fully held"), "{held}");
+    let idle = out["rows"]["gh-idle"].as_str().unwrap();
+    assert!(idle.contains("unmanaged") && idle.contains("idle"), "{idle}");
+    assert!(!idle.contains("pool fully held") && !idle.contains("cores"), "{idle}");
+    let new = out["rows"]["gh-new"].as_str().unwrap();
+    assert!(new.contains("unknown"), "{new}");
+    assert!(!new.contains("no tags"), "{new}");
+}
+
 #[test]
 fn a_click_on_a_machine_opens_its_card_and_escape_closes_it() {
     let scenario = r##"
