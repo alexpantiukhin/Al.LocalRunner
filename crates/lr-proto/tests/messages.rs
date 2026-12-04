@@ -527,6 +527,12 @@ fn slot_and_unmanaged_messages_round_trip() {
             "unmanaged_done"
         ]
     );
-    round_trip_all(to_broker);
-    round_trip_all(to_hub);
+    for m in to_broker {
+        let back: HubToBroker = serde_json::from_slice(&serde_json::to_vec(&m).unwrap()).unwrap();
+        assert_eq!(back, m);
+    }
+    for m in to_hub {
+        let back: BrokerToHub = serde_json::from_slice(&serde_json::to_vec(&m).unwrap()).unwrap();
+        assert_eq!(back, m);
+    }
 }
