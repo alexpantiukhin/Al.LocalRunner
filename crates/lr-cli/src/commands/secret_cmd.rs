@@ -205,10 +205,7 @@ pub async fn list_lines(
 
 /// What each runner the hub can see says about its own secrets: the runner knows what its
 /// process (or its container) sees, which this machine's view of `runner.toml` does not.
-async fn reported_states(
-    layout: &Layout,
-    broker: Option<&str>,
-) -> (ReportedSecrets, Vec<String>) {
+async fn reported_states(layout: &Layout, broker: Option<&str>) -> (ReportedSecrets, Vec<String>) {
     let Ok(client) = super::jobs::hub(layout).await else {
         return (BTreeMap::new(), Vec::new());
     };

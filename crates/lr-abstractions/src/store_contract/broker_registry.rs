@@ -365,7 +365,10 @@ pub async fn runner_environment_and_os_stored(store: &dyn BrokerStore) {
     let mut row = runner("alpine", "box");
     store.upsert_runner(row.clone()).await.unwrap();
     let stored = store.runners().await.unwrap();
-    assert_eq!((stored[0].environment.clone(), stored[0].os.clone()), (None, None));
+    assert_eq!(
+        (stored[0].environment.clone(), stored[0].os.clone()),
+        (None, None)
+    );
     row.environment = Some("container".into());
     row.os = Some("Alpine Linux v3.20".into());
     store.upsert_runner(row.clone()).await.unwrap();

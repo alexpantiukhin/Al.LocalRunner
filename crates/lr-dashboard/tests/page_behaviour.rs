@@ -1271,10 +1271,7 @@ fn the_card_has_a_needs_block_and_an_older_snapshot_has_none() {
             .map(|c| c[1].as_str().unwrap().to_string())
             .collect()
     };
-    assert!(
-        !texts(&older).contains(&"Requested".to_string()),
-        "{older}"
-    );
+    assert!(!texts(&older).contains(&"Requested".to_string()), "{older}");
     let found = texts(&newer);
     let at = found
         .iter()
@@ -1887,7 +1884,10 @@ fn a_runner_card_and_a_job_card_list_capabilities_and_requests_in_one_order() {
             .iter()
             .map(|l| l.as_str().unwrap().to_string())
             .collect();
-        let at = all.iter().position(|l| l == head).unwrap_or_else(|| panic!("{out}"));
+        let at = all
+            .iter()
+            .position(|l| l == head)
+            .unwrap_or_else(|| panic!("{out}"));
         all[at + 1..].to_vec()
     };
     assert_eq!(
@@ -1897,7 +1897,13 @@ fn a_runner_card_and_a_job_card_list_capabilities_and_requests_in_one_order() {
     );
     assert_eq!(
         tail("runner", "Provided capabilities"),
-        ["platforms", "max_job_timeout_s", "mem_mb", "cpu", "programs"],
+        [
+            "platforms",
+            "max_job_timeout_s",
+            "mem_mb",
+            "cpu",
+            "programs"
+        ],
         "{out}"
     );
     assert_eq!(out["job"][0], "Description", "{out}");
@@ -1910,7 +1916,10 @@ fn a_long_wait_stays_short_in_the_grid_and_whole_in_the_card() {
     let reason = "no runner of any broker fits: the runner box-1 is busy with a job, the runner mac-1 is offline since yesterday";
     v["jobs"][1]["detail"]["wait_reason"] = reason.into();
     v["jobs"][1]["detail"]["summary"]["queued_at"] = 1_700_000_000_000u64.into();
-    let id = v["jobs"][1]["detail"]["summary"]["job"].as_str().unwrap().to_string();
+    let id = v["jobs"][1]["detail"]["summary"]["job"]
+        .as_str()
+        .unwrap()
+        .to_string();
     let out = run_snapshot(
         "{ live: true, logs: {} }",
         &v.to_string(),
@@ -1932,7 +1941,10 @@ fn a_long_wait_stays_short_in_the_grid_and_whole_in_the_card() {
     assert!(cell.contains('…'), "{cell}");
     let age = cell.rsplit('(').next().unwrap();
     assert!(
-        age.trim_end_matches(')').chars().all(|c| c.is_ascii_alphanumeric()) && age.contains('d'),
+        age.trim_end_matches(')')
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric())
+            && age.contains('d'),
         "a wait of years shows days and hours only: {cell}"
     );
     assert_eq!(out["title"], reason, "{out}");

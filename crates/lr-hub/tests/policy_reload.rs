@@ -96,7 +96,11 @@ async fn a_broker_joined_while_the_hub_runs_is_connected_by_the_reload() {
     let file = Arc::new(Mutex::new(
         "[brokers]\norder = [\"lan-a\", \"lan-b\"]\n".to_string(),
     ));
-    tokio::spawn(Hub::new(rig.deps()).with_policy_reload(reloader(&file)).run());
+    tokio::spawn(
+        Hub::new(rig.deps())
+            .with_policy_reload(reloader(&file))
+            .run(),
+    );
     until(&a, "first broker connected", || a.resumed()).await;
     settle().await;
     assert!(!b.resumed(), "the hub does not know the second broker yet");
@@ -104,5 +108,8 @@ async fn a_broker_joined_while_the_hub_runs_is_connected_by_the_reload() {
     let cli = rig.cli().await;
     cli.send(CliRequest::PolicyReload).await;
     assert_eq!(cli.reply().await, CliReply::Reloaded);
-    until(&b, "the joined broker connected without a restart", || b.resumed()).await;
+    until(&b, "the joined broker connected without a restart", || {
+        b.resumed()
+    })
+    .await;
 }

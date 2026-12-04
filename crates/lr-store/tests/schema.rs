@@ -606,7 +606,13 @@ fn a_version_8_file_gets_the_environment_and_os_columns_of_its_runners() {
     SqliteBrokerStore::open(&path).unwrap();
     assert_eq!(version_of(&path), schema::BROKER.version);
     let runner_columns = &columns(&path)["runner"];
-    assert!(runner_columns.contains(&"environment".to_string()), "{runner_columns:?}");
-    assert!(runner_columns.contains(&"os".to_string()), "{runner_columns:?}");
+    assert!(
+        runner_columns.contains(&"environment".to_string()),
+        "{runner_columns:?}"
+    );
+    assert!(
+        runner_columns.contains(&"os".to_string()),
+        "{runner_columns:?}"
+    );
     assert!(path.with_file_name("broker.db.bak-8").is_file());
 }

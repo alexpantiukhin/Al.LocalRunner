@@ -276,7 +276,10 @@ pub fn start_service(os: Os) -> Vec<Action> {
         Os::Windows => {
             vec![Action::run("sc.exe", &["start", name]).tolerating(Tolerate::Codes(vec![1056]))]
         }
-        Os::Linux => vec![Action::run("systemctl", &["start", &format!("{name}.service")])],
+        Os::Linux => vec![Action::run(
+            "systemctl",
+            &["start", &format!("{name}.service")],
+        )],
         Os::MacOs => vec![Action::run(
             "launchctl",
             &[

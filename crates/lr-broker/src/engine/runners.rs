@@ -5,8 +5,8 @@ use lr_abstractions::{Level, RunnerRow, RunnerState, StoreError};
 use lr_core::{Capabilities, Endpoint, MachineRef, RunnerView, Timestamp, Zone};
 use lr_proto::{
     DrainReason, ProtocolError, ProtocolErrorCode, QueueEvent, ReasonCode, RunnerEnvironment,
-    RunnerLiveness, ServiceReport, WireCapabilities, WireLoad, WireServiceStatus, HEARTBEAT_INTERVAL_S,
-    MISSED_HEARTBEATS_OFFLINE, STALE_AFTER_MISSED,
+    RunnerLiveness, ServiceReport, WireCapabilities, WireLoad, WireServiceStatus,
+    HEARTBEAT_INTERVAL_S, MISSED_HEARTBEATS_OFFLINE, STALE_AFTER_MISSED,
 };
 use std::collections::BTreeSet;
 

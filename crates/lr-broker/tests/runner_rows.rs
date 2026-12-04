@@ -173,8 +173,14 @@ async fn a_restored_runner_keeps_where_it_runs_and_its_operating_system() {
     let ReadReply::Runners { runners, .. } = root.read(ReadRequest::Runners).await else {
         panic!("runners")
     };
-    let restored = runners.iter().find(|x| x.name == "in-box").expect("restored");
+    let restored = runners
+        .iter()
+        .find(|x| x.name == "in-box")
+        .expect("restored");
     assert!(!restored.online);
-    assert_eq!(restored.caps.environment, Some(RunnerEnvironment::Container));
+    assert_eq!(
+        restored.caps.environment,
+        Some(RunnerEnvironment::Container)
+    );
     assert_eq!(restored.caps.os.as_deref(), Some("Alpine Linux v3.20"));
 }

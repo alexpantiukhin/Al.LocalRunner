@@ -497,7 +497,8 @@ impl Roles for IpcRoles<'_> {
 
     async fn job_outcome(&self, job: &str) -> Option<String> {
         let client = super::jobs::hub(self.layout).await.ok()?;
-        let found = super::view::find_job(&client, &lr_core::JobId(job.to_string()), None, None).await;
+        let found =
+            super::view::find_job(&client, &lr_core::JobId(job.to_string()), None, None).await;
         client.close().await;
         let summary = found.ok()?.2?.summary;
         Some(format!(

@@ -605,7 +605,9 @@ async fn a_job_still_listed_as_running_after_its_runner_went_keeps_the_hub_and_t
     assert_eq!((o.hub_stops, o.broker_stops), (0, 0));
     assert!(o.copies.is_empty(), "nothing is replaced: {:?}", o.copies);
     assert!(
-        o.said_err.iter().any(|l| l.contains("j1 still listed as running")),
+        o.said_err
+            .iter()
+            .any(|l| l.contains("j1 still listed as running")),
         "{:?}",
         o.said_err
     );

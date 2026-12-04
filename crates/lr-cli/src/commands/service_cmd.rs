@@ -112,7 +112,11 @@ pub fn install_service_opts(layout: &Layout, dry_run: bool, no_start: bool) -> R
 /// `broker start-service [--dry-run]`: starts the installed broker service. Without
 /// administrator rights it is refused before any change.
 pub fn start_service(dry_run: bool) -> Result<i32, String> {
-    start_service_with(dry_run, crate::host::is_elevated(), service_installed(Os::current()))
+    start_service_with(
+        dry_run,
+        crate::host::is_elevated(),
+        service_installed(Os::current()),
+    )
 }
 
 /// `broker start-service` in a process whose rights are `elevated`, on a machine where the

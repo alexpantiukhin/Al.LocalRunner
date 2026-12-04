@@ -2343,8 +2343,14 @@ fn install_service_without_start_registers_the_service_and_leaves_it_stopped() {
         let held = runs(&install_service_no_start(&inputs(os)));
         match os {
             Os::Windows => {
-                assert!(full.last().unwrap().starts_with("sc.exe start "), "{full:?}");
-                assert!(held.iter().all(|r| !r.starts_with("sc.exe start ")), "{held:?}");
+                assert!(
+                    full.last().unwrap().starts_with("sc.exe start "),
+                    "{full:?}"
+                );
+                assert!(
+                    held.iter().all(|r| !r.starts_with("sc.exe start ")),
+                    "{held:?}"
+                );
                 assert!(
                     held.iter().any(|r| r.contains("start= auto")),
                     "{os:?}: still started at boot: {held:?}"
@@ -2353,7 +2359,10 @@ fn install_service_without_start_registers_the_service_and_leaves_it_stopped() {
             Os::Linux => {
                 assert!(full.last().unwrap().contains("enable --now"), "{full:?}");
                 let last = held.last().unwrap();
-                assert!(last.starts_with("systemctl enable ") && !last.contains("--now"), "{held:?}");
+                assert!(
+                    last.starts_with("systemctl enable ") && !last.contains("--now"),
+                    "{held:?}"
+                );
             }
             Os::MacOs => {
                 assert!(full.last().unwrap().contains("bootstrap"), "{full:?}");
@@ -2361,8 +2370,12 @@ fn install_service_without_start_registers_the_service_and_leaves_it_stopped() {
             }
         }
         assert_eq!(
-            held.iter().filter(|r| r.starts_with("chown") || r.starts_with("useradd")).count(),
-            full.iter().filter(|r| r.starts_with("chown") || r.starts_with("useradd")).count(),
+            held.iter()
+                .filter(|r| r.starts_with("chown") || r.starts_with("useradd"))
+                .count(),
+            full.iter()
+                .filter(|r| r.starts_with("chown") || r.starts_with("useradd"))
+                .count(),
             "{os:?}: the rest of the installation is the same"
         );
     }
@@ -2374,8 +2387,14 @@ fn start_service_starts_only_the_broker_service() {
     assert_eq!(windows.len(), 1);
     assert!(windows[0].starts_with("sc.exe start "), "{windows:?}");
     let linux = runs(&start_service(Os::Linux));
-    assert_eq!(linux, vec!["systemctl start al-localrunner-broker.service".to_string()]);
+    assert_eq!(
+        linux,
+        vec!["systemctl start al-localrunner-broker.service".to_string()]
+    );
     let mac = runs(&start_service(Os::MacOs));
     assert_eq!(mac.len(), 1);
-    assert!(mac[0].starts_with("launchctl bootstrap system /Library/LaunchDaemons/"), "{mac:?}");
+    assert!(
+        mac[0].starts_with("launchctl bootstrap system /Library/LaunchDaemons/"),
+        "{mac:?}"
+    );
 }

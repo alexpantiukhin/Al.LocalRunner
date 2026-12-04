@@ -919,7 +919,11 @@ impl Job<'_> {
             }
             tokio::time::sleep(RECONNECT_POLL).await;
         };
-        for job in blocking.running_jobs.iter().filter(|j| !left.contains(&j.job)) {
+        for job in blocking
+            .running_jobs
+            .iter()
+            .filter(|j| !left.contains(&j.job))
+        {
             match roles.job_outcome(&job.job).await {
                 Some(outcome) => roles.say(&format!("{}: {outcome}", job.job)),
                 None => roles.say(&format!("{}: no longer running", job.job)),
