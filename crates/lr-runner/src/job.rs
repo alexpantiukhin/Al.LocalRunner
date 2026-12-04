@@ -302,7 +302,7 @@ pub(crate) async fn on_cancel(s: &mut Session<'_>, c: RunnerCancel) {
             let f = Final {
                 state: JobState::Cancelled,
                 exit_code: None,
-                reason: Some(c.code),
+                reason: Some(c.code.clone()),
                 detail: Some("the order was received and never ran".into()),
                 peak_mem_mb: None,
                 peak_disk_mb: None,
