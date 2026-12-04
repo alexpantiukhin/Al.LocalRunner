@@ -672,3 +672,42 @@ async fn adding_a_registration_again_keeps_its_held_slot() {
     assert_eq!(state_of(&mut hook, "ci").await, UnmanagedState::Held);
     assert!(h.store.reserves().await.unwrap()[0].slot);
 }
+
+#[tokio::test]
+async fn a_held_slot_holds_the_pool_grown_by_a_reload() {
+    let h = Harness::start("");
+    let _r = h
+        .member_runner("r1", "10.0.0.7", caps(&["linux"], 32768, 16))
+        .await;
+    let mut hook = h.local_hub("alex").await;
+    added(&mut hook, "ci", 3600).await;
+    hook.send(&acquire("ci")).await;
+    granted(&mut hook).await;
+    h.handle
+        .reload_policy(&format!("[pool]\nmem_mb = 32768\ncpu = 16\n{USERS}"))
+        .await
+        .unwrap();
+    let mut agent = h.member_hub("laptop", "agent", "10.0.0.20").await;
+    agent.send(&order("j1", req(4096, 2, 600))).await;
+    assert!(agent.accepted().await.waiting.is_some());
+    let (_, pools) = listing(&mut hook).await;
+    assert_eq!((pools[0].mem_free_mb, pools[0].cpu_free), (0, 0));
+}
+
+#[tokio::test]
+async fn a_failed_remove_without_a_held_slot_says_only_that_the_registration_remains() {
+    let h = Harness::start("");
+    let mut alex = h.local_hub("alex").await;
+    added(&mut alex, "ci", 3600).await;
+    FaultyStore::set(&h.faults.fail_unmanaged);
+    let e = refused(&mut alex, &remove("ci")).await;
+    FaultyStore::clear(&h.faults.fail_unmanaged);
+    assert_eq!(e.code, ProtocolErrorCode::Unavailable);
+    assert!(
+        e.message.contains("the registration of ci remains"),
+        "{}",
+        e.message
+    );
+    assert!(!e.message.contains("released"), "{}", e.message);
+    assert!(unmanaged_of(&mut alex, "ci").await.is_some());
+}

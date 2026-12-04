@@ -48,7 +48,8 @@ pub(crate) fn view_of(row: &ReserveRow) -> ReserveView {
 impl Engine {
     /// The reservations as running jobs on no runner: the planner counts their memory and cores
     /// against the pool and refuses the tags they hold until they end, which is the moment the
-    /// reservation lapses. A held slot runs on its virtual runner, so that runner is busy.
+    /// reservation lapses. A held slot runs on its virtual runner, so that runner is busy, and
+    /// holds the whole pool as the policy sets it now, also after a reload resized the pool.
     pub(crate) fn reserve_jobs(&self) -> Vec<RunningJob> {
         let now = self.now();
         self.reserves
@@ -56,6 +57,12 @@ impl Engine {
             .map(|row| {
                 let left = row.expires_at.millis_since(now) / 1000;
                 let slot = self.is_slot_row(&row.name);
+                let mut requirements = requirements_of(row, left.max(1));
+                if slot {
+                    let pool = self.policy.policy().pool();
+                    requirements.mem_mb = pool.mem_mb;
+                    requirements.cpu = pool.cpu;
+                }
                 let entry = QueueEntry {
                     order: Order {
                         job: if slot {
@@ -63,7 +70,7 @@ impl Engine {
                         } else {
                             holder_id(&row.name)
                         },
-                        requirements: requirements_of(row, left.max(1)),
+                        requirements,
                         enqueued_at: row.taken_at,
                         declared: Declared::default(),
                         wanted_priority: None,

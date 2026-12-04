@@ -227,8 +227,8 @@ impl Engine {
 
     /// Removes the registration `name` with its waiting or held slot: the reservation of the
     /// name first, then the registration, each in the store before memory. A failure of the
-    /// first step changes nothing; a failure of the second leaves the reservation released and
-    /// the registration in place, and the error says so.
+    /// first step changes nothing; a failure of the second leaves the registration in place and
+    /// the error says whether a reservation was released before it.
     pub(crate) async fn unmanaged_remove(&mut self, name: &str) -> Result<(), ProtocolError> {
         if !self.unmanaged.contains_key(name) {
             return Err(refusal(
@@ -236,19 +236,22 @@ impl Engine {
                 format!("no unmanaged runner {name} is registered"),
             ));
         }
-        if self.reserves.contains_key(name) {
+        let released = self.reserves.contains_key(name);
+        if released {
             self.store.drop_reserve(name).await.map_err(storage_error)?;
             self.reserves.remove(name);
         }
         let dropped = self.store.drop_unmanaged(name).await;
         if let Err(e) = dropped {
-            self.plan().await;
-            return Err(refusal(
-                ProtocolErrorCode::Unavailable,
+            let message = if released {
+                self.plan().await;
                 format!(
                     "storage failed: {e}; the reservation of {name} was released but the registration remains"
-                ),
-            ));
+                )
+            } else {
+                format!("storage failed: {e}; the registration of {name} remains")
+            };
+            return Err(refusal(ProtocolErrorCode::Unavailable, message));
         }
         self.unmanaged.remove(name);
         self.end_wait(name, None, &format!("unmanaged runner {name} was removed"));
