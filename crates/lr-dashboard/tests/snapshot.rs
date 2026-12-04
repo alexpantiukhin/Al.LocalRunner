@@ -223,7 +223,7 @@ fn the_nodes_tab_lists_an_unmanaged_runner_with_a_state_and_the_pool_share() {
         "broker": "home", "stale": false,
         "pool": {"used_mem_mb": 16384, "total_mem_mb": 16384, "used_cpu": 8, "total_cpu": 8},
         "runners": [{"name": "gh-held", "online": true, "last_seen": null, "kind": "unmanaged",
-            "caps": {"platforms": [], "mem_mb": 16384, "cpu": 8},
+            "caps": {"platforms": [], "mem_mb": 16384, "cpu": 8, "disk_mb": 0},
             "free_mem_mb": 0, "free_cpu": 0,
             "unmanaged": {"kind": "actions", "dir": "/opt/runner", "ttl_s": 7200, "state": "held",
                 "held_since": 1700000000000u64, "hooks_seen_at": 1700000000000u64, "last_hook": "job-started"}}]

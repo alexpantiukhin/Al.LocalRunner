@@ -1867,10 +1867,10 @@ fn runners_card_shows_slot_dir_ttl_and_hooks_seen() {
     assert!(has_words(&text, &["state", "unknown"]), "{text}");
     assert!(has_words(&text, &["slot", "unknown"]), "{text}");
     assert!(!text.contains("free"), "{text}");
+    assert!(!text.contains("last hook"), "{text}");
     let seen = unmanaged("gh", UnmanagedState::Idle, Some(SEEN));
     let text = runner_card(&seen).lines(&Out::plain()).join("\n");
     assert!(has_words(&text, &["slot", "free"]), "{text}");
-    assert!(!text.contains("last hook"), "{text}");
 }
 
 #[test]
