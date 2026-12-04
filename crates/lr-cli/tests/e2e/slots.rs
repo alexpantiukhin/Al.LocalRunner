@@ -16,18 +16,11 @@ async fn slot_state(layout: &Layout) -> Option<UnmanagedState> {
     Some(ci.unmanaged?.state)
 }
 
-async fn until_slot_state(layout: &Layout, want: UnmanagedState) {
-    let reached = async {
-        loop {
-            if slot_state(layout).await == Some(want) {
-                return;
-            }
-            tokio::task::yield_now().await;
-        }
-    };
-    if tokio::time::timeout(HANG, reached).await.is_err() {
-        panic!("the slot did not reach {want:?}");
-    }
+async fn slot_reaches(layout: &Layout, want: UnmanagedState) {
+    until_hub(layout, &format!("the slot is {want:?}"), || async {
+        (slot_state(layout).await == Some(want)).then_some(())
+    })
+    .await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -75,7 +68,7 @@ async fn a_workflow_slot_waits_for_a_running_order_and_the_order_after_it_waits_
             slot_cmd::acquire_with(&lr_exec::SystemClock, &layout, "ci", None, &log).await
         })
     };
-    until_slot_state(&main, UnmanagedState::Waiting).await;
+    slot_reaches(&main, UnmanagedState::Waiting).await;
     assert!(!acquiring.is_finished(), "the slot waits for the running order");
 
     gate.open();
@@ -90,7 +83,7 @@ async fn a_workflow_slot_waits_for_a_running_order_and_the_order_after_it_waits_
         hooked.stdout.iter().any(|l| l.starts_with("slot granted until")),
         "{hooked:?}"
     );
-    assert_eq!(slot_state(&main).await, Some(UnmanagedState::Held));
+    slot_reaches(&main, UnmanagedState::Held).await;
 
     let (after_client, after) = submit(&main, &repo, "after", None).await;
     let waits = queued(&main, &after).await;
@@ -105,7 +98,7 @@ async fn a_workflow_slot_waits_for_a_running_order_and_the_order_after_it_waits_
         "{}",
         second.output
     );
-    assert_eq!(slot_state(&main).await, Some(UnmanagedState::Idle));
+    slot_reaches(&main, UnmanagedState::Idle).await;
 
     roles.stopped().await;
     drop(release);

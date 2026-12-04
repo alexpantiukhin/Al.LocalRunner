@@ -858,3 +858,118 @@ async fn a_lapsed_legacy_reservation_row_is_dropped_at_start() {
     again.poke().await;
     assert!(again.store.reserves().await.unwrap().is_empty());
 }
+
+fn changed(h: &mut Harness) -> Vec<String> {
+    let mut names = Vec::new();
+    while let Ok(e) = h.events.try_recv() {
+        if let QueueEvent::RunnerChanged { name } = e.event {
+            names.push(name);
+        }
+    }
+    names
+}
+
+#[tokio::test]
+async fn adding_and_removing_a_registration_announce_a_runner_change() {
+    let mut h = Harness::start("");
+    let mut alex = h.local_hub("alex").await;
+    added(&mut alex, "ci", 3600).await;
+    alex.sync().await;
+    assert_eq!(changed(&mut h), ["ci"]);
+    alex.send(&remove("ci")).await;
+    assert!(matches!(alex.hub().await, BrokerToHub::UnmanagedDone(_)));
+    alex.sync().await;
+    assert_eq!(changed(&mut h), ["ci"]);
+}
+
+#[tokio::test]
+async fn a_waiting_a_granted_and_a_released_slot_each_announce_a_runner_change() {
+    let mut h = Harness::start("");
+    let (r, _agent) = busy_runner(&h).await;
+    let mut hook = h.local_hub("alex").await;
+    added(&mut hook, "ci", 3600).await;
+    hook.sync().await;
+    changed(&mut h);
+    hook.send(&acquire("ci")).await;
+    assert!(hook.sync().await.is_empty());
+    assert_eq!(changed(&mut h), ["ci"], "the slot starts waiting");
+    end_j1(&r).await;
+    granted(&mut hook).await;
+    hook.sync().await;
+    assert_eq!(changed(&mut h), ["ci"], "the slot is granted");
+    assert!(released(&mut hook, "ci").await);
+    hook.sync().await;
+    assert_eq!(changed(&mut h), ["ci"], "the slot is released");
+}
+
+#[tokio::test]
+async fn the_lapse_of_a_held_slot_announces_a_runner_change() {
+    let mut h = Harness::start("");
+    let mut hook = h.local_hub("alex").await;
+    added(&mut hook, "ci", 30).await;
+    hook.send(&acquire("ci")).await;
+    granted(&mut hook).await;
+    hook.sync().await;
+    changed(&mut h);
+    h.clock.advance(Duration::from_secs(30));
+    h.poke().await;
+    hook.sync().await;
+    assert_eq!(changed(&mut h), ["ci"]);
+}
+
+#[tokio::test]
+async fn a_waiting_slot_dropped_with_its_connection_announces_a_runner_change() {
+    let mut h = Harness::start("");
+    let (_r, _agent) = busy_runner(&h).await;
+    let mut alex = h.local_hub("alex").await;
+    added(&mut alex, "ci", 3600).await;
+    let mut hook = h.local_hub("alex").await;
+    hook.send(&acquire("ci")).await;
+    assert!(hook.sync().await.is_empty());
+    changed(&mut h);
+    hook.close().await;
+    until_log(&h.log, "the waiting slot is dropped", || {
+        h.log.records().iter().any(|r| r.message == DROPPED)
+    })
+    .await;
+    alex.sync().await;
+    assert_eq!(changed(&mut h), ["ci"]);
+}
+
+#[tokio::test]
+async fn removing_a_registration_with_a_waiting_slot_announces_one_runner_change() {
+    let mut h = Harness::start("");
+    let (_r, _agent) = busy_runner(&h).await;
+    let mut alex = h.local_hub("alex").await;
+    added(&mut alex, "ci", 3600).await;
+    let mut hook = h.local_hub("alex").await;
+    hook.send(&acquire("ci")).await;
+    assert!(hook.sync().await.is_empty());
+    changed(&mut h);
+    alex.send(&remove("ci")).await;
+    assert!(matches!(alex.hub().await, BrokerToHub::UnmanagedDone(_)));
+    alex.sync().await;
+    assert_eq!(changed(&mut h), ["ci"]);
+}
+
+#[tokio::test]
+async fn an_exclusive_tag_of_a_legacy_reservation_row_keeps_orders_with_that_tag_waiting() {
+    let mut row = held("ci-runner-1", 1024, 1);
+    row.exclusive = vec!["android-emulator".into()];
+    let h = legacy(&Harness::start(""), row, 60).await;
+    let mut tagged = caps(&["linux"], 16384, 8);
+    tagged.tags.insert("android-emulator".into());
+    let mut r = h.member_runner("r1", "10.0.0.7", tagged).await;
+    let mut agent = h.member_hub("laptop", "agent", "10.0.0.20").await;
+    let mut needs = req(512, 1, 600);
+    needs.tags.insert("android-emulator".into());
+    agent.send(&order("emu", needs)).await;
+    assert!(agent.accepted().await.waiting.is_some());
+    r.quiet().await;
+    for _ in 0..3 {
+        h.clock.advance(Duration::from_secs(21));
+        h.heartbeat(&r, "r1").await;
+    }
+    h.poke().await;
+    assert_eq!(r.assign().await.job, JobId("emu".into()));
+}

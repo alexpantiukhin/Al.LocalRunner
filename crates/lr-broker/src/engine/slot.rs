@@ -13,7 +13,7 @@ use lr_core::{
     Declared, Endpoint, JobId, Order, QueueEntry, RunnerView, Timestamp, Zone, SLOT_PREFIX,
 };
 use lr_proto::{
-    BlockingJob, BrokerToHub, ProtocolError, ProtocolErrorCode, RunnerInfo, RunnerKind,
+    BlockingJob, BrokerToHub, ProtocolError, ProtocolErrorCode, QueueEvent, RunnerInfo, RunnerKind,
     RunnerLiveness, SlotDenied, SlotGranted, SlotReleased, UnmanagedAdd, UnmanagedInfo,
     UnmanagedKind, UnmanagedState, WireCapabilities,
 };
@@ -102,6 +102,15 @@ fn virtual_caps(mem_mb: u64, cpu: u32) -> WireCapabilities {
 }
 
 impl Engine {
+    pub(crate) fn unmanaged_changed(&self, name: &str) {
+        self.publish(
+            None,
+            QueueEvent::RunnerChanged {
+                name: name.to_string(),
+            },
+        );
+    }
+
     fn slot_row(&self, name: &str, ttl_s: u64, now: Timestamp) -> ReserveRow {
         let pool = self.policy.policy().pool();
         ReserveRow {
@@ -208,6 +217,7 @@ impl Engine {
             &[("runner", &name), ("kind", &row.kind)],
         );
         self.unmanaged.insert(name.clone(), row);
+        self.unmanaged_changed(&name);
         if keep_slot {
             return Ok(Vec::new());
         }
@@ -248,6 +258,7 @@ impl Engine {
         let dropped = self.store.drop_unmanaged(name).await;
         if let Err(e) = dropped {
             let message = if released {
+                self.unmanaged_changed(name);
                 self.plan().await;
                 format!(
                     "storage failed: {e}; the reservation of {name} was released but the registration remains"
@@ -259,6 +270,7 @@ impl Engine {
         }
         self.unmanaged.remove(name);
         self.end_wait(name, None, &format!("unmanaged runner {name} was removed"));
+        self.unmanaged_changed(name);
         self.diag(Level::Info, "unmanaged runner removed", &[("runner", name)]);
         self.plan().await;
         Ok(dir)
@@ -340,6 +352,7 @@ impl Engine {
         );
         self.slot_waits
             .insert(name.to_string(), SlotWait { conn, since: now });
+        self.unmanaged_changed(name);
         self.plan().await;
     }
 
@@ -380,6 +393,7 @@ impl Engine {
             }),
         );
         if held || waited {
+            self.unmanaged_changed(name);
             self.plan().await;
         }
     }
@@ -402,6 +416,7 @@ impl Engine {
                 "a waiting slot is dropped: its connection closed",
                 &[("runner", name)],
             );
+            self.unmanaged_changed(name);
         }
         self.plan().await;
     }
@@ -432,6 +447,7 @@ impl Engine {
             self.served.record(&group, now);
         }
         self.diag(Level::Info, "slot granted", &[("runner", name)]);
+        self.unmanaged_changed(name);
         self.send(
             conn,
             &BrokerToHub::SlotGranted(SlotGranted {
