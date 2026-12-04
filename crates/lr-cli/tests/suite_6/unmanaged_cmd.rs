@@ -78,8 +78,9 @@ fn done(name: &str, dir: Option<&Path>) -> BrokerToHub {
 
 async fn added(layout: &Layout, runner: &Path, kind: UnmanagedKindArg) -> (Reported, HubToBroker) {
     let listener = broker(layout).await;
+    let exe = exe();
     let (out, msg) = tokio::join!(
-        add_with(layout, &exe(), Os::current(), "ci", kind, Some(runner), TTL),
+        add_with(layout, &exe, Os::current(), "ci", kind, Some(runner), TTL),
         serve(&listener, done("ci", None))
     );
     (out, msg)
@@ -286,11 +287,13 @@ async fn add_reports_a_refusal_of_the_broker_and_writes_nothing() {
     let refusal = lr_proto::ProtocolError {
         code: lr_proto::ProtocolErrorCode::NameTaken,
         message: "runner name ci belongs to a runner of the broker".into(),
+        supported: None,
     };
+    let exe = exe();
     let (out, _) = tokio::join!(
         add_with(
             &layout,
-            &exe(),
+            &exe,
             Os::current(),
             "ci",
             UnmanagedKindArg::Actions,
