@@ -189,30 +189,65 @@ fn describe(from: &SecretFrom) -> String {
 
 /// `secret list`: one line per secret of the runner (all runners of the installation without a
 /// name) with its source and whether the source gives a value now; never a value.
-pub async fn list_lines(layout: &Layout, runner: Option<&str>) -> Result<Vec<String>, String> {
-    let reported = reported_states(layout).await;
-    list_lines_with(layout, runner, &reported).await
+pub async fn list_lines(
+    layout: &Layout,
+    runner: Option<&str>,
+    broker: Option<&str>,
+) -> Result<Vec<String>, String> {
+    let (reported, notes) = reported_states(layout, broker).await;
+    let mut lines = list_lines_with(layout, runner, &reported).await?;
+    lines.extend(notes);
+    Ok(lines)
 }
 
 /// What each runner the hub can see says about its own secrets: the runner knows what its
 /// process (or its container) sees, which this machine's view of `runner.toml` does not.
-async fn reported_states(layout: &Layout) -> BTreeMap<String, BTreeMap<String, WireSecret>> {
+async fn reported_states(
+    layout: &Layout,
+    broker: Option<&str>,
+) -> (BTreeMap<String, BTreeMap<String, WireSecret>>, Vec<String>) {
     let Ok(client) = super::jobs::hub(layout).await else {
-        return BTreeMap::new();
+        return (BTreeMap::new(), Vec::new());
     };
-    let Ok((per, _)) = super::read_cmd::fetch_runners(&client, None).await else {
-        return BTreeMap::new();
-    };
-    per.into_iter()
-        .flat_map(|(_, runners)| runners)
-        .filter(|r| r.online && !r.caps.secrets.is_empty())
-        .map(|r| {
-            (
-                r.name.trim_start_matches("local:").to_string(),
-                r.caps.secrets,
-            )
-        })
-        .collect()
+    let fetched = super::read_cmd::fetch_runners(&client, broker).await;
+    client.close().await;
+    match fetched {
+        Ok((per, _)) => reported_by_runner(per),
+        Err(_) => (BTreeMap::new(), Vec::new()),
+    }
+}
+
+/// The secrets the online runners report, by runner name. A name that runners of several
+/// brokers share is left out, with a note that names the brokers: one broker's answer must not
+/// be shown as the answer of the other.
+pub fn reported_by_runner(
+    per: Vec<(String, Vec<lr_proto::RunnerInfo>)>,
+) -> (BTreeMap<String, BTreeMap<String, WireSecret>>, Vec<String>) {
+    let mut seen: BTreeMap<String, Vec<(String, BTreeMap<String, WireSecret>)>> = BTreeMap::new();
+    for (broker, runners) in per {
+        for r in runners
+            .into_iter()
+            .filter(|r| r.online && !r.caps.secrets.is_empty())
+        {
+            seen.entry(r.name.trim_start_matches("local:").to_string())
+                .or_default()
+                .push((broker.clone(), r.caps.secrets));
+        }
+    }
+    let mut reported = BTreeMap::new();
+    let mut notes = Vec::new();
+    for (name, mut answers) in seen {
+        if answers.len() == 1 {
+            reported.insert(name, answers.remove(0).1);
+        } else {
+            let brokers: Vec<String> = answers.into_iter().map(|(b, _)| b).collect();
+            notes.push(format!(
+                "runner {name} exists on several brokers ({}): its state is not shown from here; pass --broker to see what one of them reports",
+                brokers.join(", ")
+            ));
+        }
+    }
+    (reported, notes)
 }
 
 /// [`list_lines`] with the states the runners `reported` (by runner name, then secret name):

@@ -370,7 +370,7 @@ async fn a_refusal_for_drain_the_broker_already_holds_is_forgotten_when_the_resu
     b2.assign("job-2", 1, spec).await;
     let r = loop {
         let r = result_of(&b2.until_result().await);
-        if r.job.0 == "job-2" {
+        if r.job.0 == "job-2" && r.reason != Some(ReasonCode::RunnerDraining) {
             break r;
         }
     };

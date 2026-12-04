@@ -265,6 +265,7 @@ impl Session<'_> {
     }
 
     async fn on_resume(&self, r: &Resume) {
+        self.shared.outbox.mark_stored_refusals().await;
         for p in r.points.iter().filter(|p| p.last_seq > 0) {
             if let Err(e) = self.shared.deps.store.ack_outbox(&p.job, p.last_seq).await {
                 self.shared.diag.event(

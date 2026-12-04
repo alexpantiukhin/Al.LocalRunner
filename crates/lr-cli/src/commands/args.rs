@@ -225,6 +225,10 @@ pub enum SecretAction {
     List {
         /// The runner; every runner of the installation when omitted.
         runner: Option<String>,
+        /// Show what the runners of this broker report; needed when runners of several brokers
+        /// share a name.
+        #[arg(long)]
+        broker: Option<String>,
     },
     /// Remove a secret from a runner and delete the value file `secret set` made for it.
     Remove {

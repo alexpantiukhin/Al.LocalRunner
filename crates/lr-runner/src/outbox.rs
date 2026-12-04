@@ -61,6 +61,20 @@ fn refused_for_drain(msg: &RunnerToBroker) -> bool {
 }
 
 impl Outbox {
+    pub(crate) async fn mark_stored_refusals(&self) {
+        let Ok(pending) = self.store.pending_outbox().await else {
+            return;
+        };
+        for e in pending {
+            if e.kind == OutboxKind::JobResult
+                && serde_json::from_str::<RunnerToBroker>(&e.payload)
+                    .is_ok_and(|m| refused_for_drain(&m))
+            {
+                self.mark_refused(&e.job, e.seq);
+            }
+        }
+    }
+
     fn mark_refused(&self, job: &JobId, seq: u64) {
         self.refused
             .lock()

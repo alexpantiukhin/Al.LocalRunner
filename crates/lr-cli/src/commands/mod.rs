@@ -215,7 +215,7 @@ pub enum Command {
         /// All own active jobs.
         #[arg(long)]
         mine: bool,
-        /// Cancel a job of another label.
+        /// Cancel a job of another label; with one named job `--as` may be left out.
         #[arg(long)]
         force: bool,
         /// Reason written to the log.
@@ -505,8 +505,8 @@ async fn secret(
         crate::config_edit::LiveRoles,
     );
     match action {
-        SecretAction::List { runner } => {
-            for line in list_lines(layout, runner.as_deref()).await? {
+        SecretAction::List { runner, broker } => {
+            for line in list_lines(layout, runner.as_deref(), broker.as_deref()).await? {
                 println!("{line}");
             }
             Ok(0)
