@@ -24,6 +24,8 @@ async fn stored_runner(h: &Harness, name: &str) {
             accept_min_free_disk_mb: None,
             enforcement: None,
             version: None,
+            environment: None,
+            os: None,
             last_seen: Some(Timestamp(START)),
             state: RunnerState::Offline,
         })

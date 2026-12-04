@@ -54,7 +54,7 @@ fn broker_db_has_the_tables_and_columns_of_the_er_diagram() {
         ("machine", "name, machine_id, kind, label, public_key, registered_at, last_seen, revoked_at"),
         ("join_code", "code_hash, kind, name, label, uses_left, issued_at, expires_at, redeemed_at, machine_name"),
         ("reserve", "name, mem_mb, cpu, tags, exclusive, taken_at, expires_at"),
-        ("runner", "name, machine_name, programs, platforms, tags, max_timeout_s, cache_max_mb, cache_used_mb, free_disk_mb, services, accept, last_seen, state, enforcement, version"),
+        ("runner", "name, machine_name, programs, platforms, tags, max_timeout_s, cache_max_mb, cache_used_mb, free_disk_mb, services, accept, last_seen, state, enforcement, version, environment, os"),
         ("result_outbox", "client_machine, job_id, seq, kind, payload_json, created_at, acked_at"),
         ("order", "client_key, job_id, client_machine, spec_json, platform, priority_hint, enqueued_at, state"),
     ]);
@@ -565,7 +565,7 @@ async fn a_version_6_file_is_migrated_without_the_branch_column_and_keeps_its_jo
     .unwrap();
     drop(conn);
     let store = SqliteBrokerStore::open(&path).unwrap();
-    assert_eq!(version_of(&path), 8);
+    assert_eq!(version_of(&path), schema::BROKER.version);
     assert!(!columns(&path)["job"].contains(&"branch".to_string()));
     let record = store.job(&key).await.unwrap().unwrap();
     assert_eq!(record.job.key, key);
@@ -588,4 +588,25 @@ async fn a_version_6_file_is_migrated_without_the_branch_column_and_keeps_its_jo
     for ix in ["job_queued_at", "job_state_finished", "job_finished_at"] {
         assert!(indexes.contains(&ix.to_string()), "{indexes:?}");
     }
+}
+
+#[test]
+fn a_version_8_file_gets_the_environment_and_os_columns_of_its_runners() {
+    let d = common::dir();
+    let path = d.path().join("broker.db");
+    SqliteBrokerStore::open(&path).unwrap();
+    let conn = Connection::open(&path).unwrap();
+    conn.execute_batch(
+        "ALTER TABLE runner DROP COLUMN environment;
+         ALTER TABLE runner DROP COLUMN os;
+         PRAGMA user_version = 8;",
+    )
+    .unwrap();
+    drop(conn);
+    SqliteBrokerStore::open(&path).unwrap();
+    assert_eq!(version_of(&path), schema::BROKER.version);
+    let runner_columns = &columns(&path)["runner"];
+    assert!(runner_columns.contains(&"environment".to_string()), "{runner_columns:?}");
+    assert!(runner_columns.contains(&"os".to_string()), "{runner_columns:?}");
+    assert!(path.with_file_name("broker.db.bak-8").is_file());
 }

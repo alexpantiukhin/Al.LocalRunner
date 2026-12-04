@@ -129,6 +129,8 @@ pub fn runner(name: &str, machine_name: &str) -> RunnerRow {
         accept_min_free_disk_mb: None,
         enforcement: None,
         version: Some("0.2.0".to_string()),
+        environment: None,
+        os: None,
         last_seen: None,
         state: RunnerState::Registered,
     }

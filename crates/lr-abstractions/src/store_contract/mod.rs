@@ -111,6 +111,7 @@ macro_rules! broker_store_contract {
             broker_registry::runner_needs_machine_and_unique_name,
             broker_registry::runner_state_and_last_seen_stored,
             broker_registry::runner_enforcement_stored,
+            broker_registry::runner_environment_and_os_stored,
             broker_registry::result_outbox_seq_per_client_and_job_and_ack_removes,
             broker_registry::chunks_over_limit_dropped_results_kept,
             broker_registry::expired_results_removed,

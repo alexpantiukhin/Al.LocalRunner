@@ -19,7 +19,7 @@ const CODE: &str = "code_hash, kind, name, label, uses_left, issued_at, expires_
                     machine_name";
 const RUNNER: &str = "name, machine_name, programs, platforms, tags, max_timeout_s, cache_max_mb, \
                       cache_used_mb, free_disk_mb, services, accept, last_seen, state, enforcement, \
-                      version";
+                      version, environment, os";
 
 fn machine_row(r: &Row<'_>) -> rusqlite::Result<MachineRow> {
     Ok(MachineRow {
@@ -121,6 +121,8 @@ fn runner_row(r: &Row<'_>) -> rusqlite::Result<RunnerRow> {
         state: col_enum(r, 12)?,
         enforcement: r.get(13)?,
         version: r.get(14)?,
+        environment: r.get(15)?,
+        os: r.get(16)?,
     })
 }
 
@@ -365,14 +367,15 @@ pub(crate) fn upsert_runner(conn: &mut Connection, r: RunnerRow) -> R<()> {
             });
         tx.execute(
             &format!(
-                "INSERT INTO runner ({RUNNER}) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15) \
+                "INSERT INTO runner ({RUNNER}) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17) \
                  ON CONFLICT (name) DO UPDATE SET machine_name = excluded.machine_name, \
                  programs = excluded.programs, platforms = excluded.platforms, \
                  tags = excluded.tags, max_timeout_s = excluded.max_timeout_s, \
                  cache_max_mb = excluded.cache_max_mb, cache_used_mb = excluded.cache_used_mb, \
                  free_disk_mb = excluded.free_disk_mb, services = excluded.services, \
                  accept = excluded.accept, last_seen = excluded.last_seen, state = excluded.state, \
-                 enforcement = excluded.enforcement, version = excluded.version"
+                 enforcement = excluded.enforcement, version = excluded.version, \
+                 environment = excluded.environment, os = excluded.os"
             ),
             params![
                 r.name,
@@ -389,7 +392,9 @@ pub(crate) fn upsert_runner(conn: &mut Connection, r: RunnerRow) -> R<()> {
                 opt_time(r.last_seen),
                 r.state.text(),
                 r.enforcement,
-                r.version
+                r.version,
+                r.environment,
+                r.os
             ],
         )?;
         Ok(())

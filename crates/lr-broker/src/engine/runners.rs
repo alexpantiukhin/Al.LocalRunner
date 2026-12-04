@@ -4,8 +4,8 @@ use super::{Engine, Job, Role};
 use lr_abstractions::{Level, RunnerRow, RunnerState, StoreError};
 use lr_core::{Capabilities, Endpoint, MachineRef, RunnerView, Timestamp, Zone};
 use lr_proto::{
-    DrainReason, ProtocolError, ProtocolErrorCode, QueueEvent, ReasonCode, RunnerLiveness,
-    ServiceReport, WireCapabilities, WireLoad, WireServiceStatus, HEARTBEAT_INTERVAL_S,
+    DrainReason, ProtocolError, ProtocolErrorCode, QueueEvent, ReasonCode, RunnerEnvironment,
+    RunnerLiveness, ServiceReport, WireCapabilities, WireLoad, WireServiceStatus, HEARTBEAT_INTERVAL_S,
     MISSED_HEARTBEATS_OFFLINE, STALE_AFTER_MISSED,
 };
 use std::collections::BTreeSet;
@@ -92,6 +92,22 @@ impl RunnerSlot {
     }
 }
 
+fn environment_text(environment: RunnerEnvironment) -> &'static str {
+    match environment {
+        RunnerEnvironment::Host => "host",
+        RunnerEnvironment::Container => "container",
+        RunnerEnvironment::Unknown => "unknown",
+    }
+}
+
+pub(crate) fn environment_of(text: &str) -> RunnerEnvironment {
+    match text {
+        "host" => RunnerEnvironment::Host,
+        "container" => RunnerEnvironment::Container,
+        _ => RunnerEnvironment::Unknown,
+    }
+}
+
 pub(crate) fn row_of(name: &str, owner: &str, wire: &WireCapabilities, at: Timestamp) -> RunnerRow {
     RunnerRow {
         name: name.to_string(),
@@ -112,6 +128,8 @@ pub(crate) fn row_of(name: &str, owner: &str, wire: &WireCapabilities, at: Times
         accept_min_free_disk_mb: wire.accept_min_free_disk_mb,
         enforcement: wire.enforcement.clone(),
         version: wire.version.clone(),
+        environment: wire.environment.map(|e| environment_text(e).to_string()),
+        os: wire.os.clone(),
         last_seen: Some(at),
         state: RunnerState::Online,
     }
