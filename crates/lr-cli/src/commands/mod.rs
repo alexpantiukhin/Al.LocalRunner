@@ -726,6 +726,9 @@ pub async fn run(cli: Cli) -> i32 {
     let layout = match Layout::resolve(cli.state_dir, cli.config_dir) {
         Ok(l) => l,
         Err(e) => {
+            if let Command::Slot { action } = &cli.command {
+                return slot_cmd::without_layout(action, &e.to_string());
+            }
             eprintln!("error: {e}");
             return 2;
         }
