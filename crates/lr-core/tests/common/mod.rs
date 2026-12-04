@@ -116,6 +116,7 @@ pub fn runner_at(name: &str, addr: &str) -> RunnerView {
         online: true,
         draining: false,
         load: None,
+        slots_only: false,
     }
 }
 
@@ -136,6 +137,7 @@ pub fn ipc_runner(name: &str, os_user: &str) -> RunnerView {
         online: true,
         draining: false,
         load: None,
+        slots_only: false,
     }
 }
 

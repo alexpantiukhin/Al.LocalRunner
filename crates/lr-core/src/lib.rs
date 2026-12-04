@@ -48,7 +48,7 @@ pub use profile_parse::{
 };
 pub use queue::{
     Assignment, ClientView, Declared, GroupUsage, Order, QueueEntry, Reservation, RunnerView,
-    RunningJob, ServeLog,
+    RunningJob, ServeLog, SLOT_PREFIX,
 };
 pub use requirements::{cache_env_var, MachineRef, Requirements};
 pub use routing::{check_runners, sort_by_preference, suitable, suitable_for};
