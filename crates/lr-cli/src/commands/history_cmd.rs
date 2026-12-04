@@ -80,6 +80,12 @@ pub fn shown_state(s: &JobSummary) -> String {
 /// for a cancelled run whose canceller is known, the reason code otherwise (a refusal is
 /// already `rejected` in the state), `-` without one.
 pub fn reason_text(s: &JobSummary) -> String {
+    if is_moved(s) {
+        return format!(
+            "moved: not cancelled, it continues at another broker (localrunner status {})",
+            s.job
+        );
+    }
     let by = s.cancelled_by.as_ref().filter(|b| !b.is_empty());
     match (&s.reason, by) {
         (Some(code), Some(by)) if s.state == JobState::Cancelled && !is_rejected(s) => {
@@ -223,7 +229,10 @@ pub fn history_lines_for(rows: &[(String, JobSummary)], out: &Out) -> Vec<String
             Cell::plain(mb(s.peak_mem_mb)),
             Cell::plain(mb(s.peak_disk_mb)),
             Cell::plain(b.clone()),
-            Cell::plain(reason_text(s)),
+            Cell::plain(match continues_at(rows, b, s) {
+                Some(to) => format!("moved to {to}, job {}", s.job),
+                None => reason_text(s),
+            }),
         ]);
     }
     table.lines(out)

@@ -90,6 +90,25 @@ fn the_table_says_moved_in_the_state_column() {
 }
 
 #[test]
+fn the_table_says_where_a_moved_order_continues_and_never_calls_it_lost() {
+    let rows = vec![
+        (
+            "local".to_string(),
+            summary("j1", JobState::Cancelled, Some(ReasonCode::Moved)),
+        ),
+        ("vps".to_string(), summary("j1", JobState::Passed, None)),
+    ];
+    let text = history_lines_for(&rows, &Out::plain()).join("\n");
+    assert!(text.contains("moved to vps, job j1"), "{text}");
+    let alone = vec![rows[0].clone()];
+    let text = history_lines_for(&alone, &Out::plain()).join("\n");
+    assert!(
+        text.contains("it continues at another broker (localrunner status j1)"),
+        "{text}"
+    );
+}
+
+#[test]
 fn history_takes_wide_and_json() {
     use clap::Parser;
     assert!(
