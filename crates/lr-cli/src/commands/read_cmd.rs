@@ -12,7 +12,8 @@ use crate::runner_rows::{runner_jobs, runner_rows, RunnerJob};
 use lr_core::JobId;
 use lr_proto::{
     CardTone, HistoryFilter, JobSummary, PoolInfo, ReadReply, ReadRequest, RunnerInfo, RunnerKind,
-    RunnerLiveness, SpreadView, StatsFilter, StatsView, StatusFilter, WaitDetail,
+    RunnerLiveness, SpreadView, StatsFilter, StatsView, StatusFilter, UnmanagedInfo,
+    UnmanagedState, WaitDetail,
 };
 use serde_json::json;
 
@@ -420,7 +421,33 @@ pub(crate) fn kind_text(r: &RunnerInfo) -> Option<&'static str> {
     }
 }
 
+pub(crate) fn is_unmanaged(r: &RunnerInfo) -> bool {
+    r.kind == Some(RunnerKind::Unmanaged)
+}
+
+/// The state word of an unmanaged runner: what it does with the slot of the pool, or `unknown`
+/// while no hook of it has reached the broker.
+pub(crate) fn unmanaged_state_text(u: &UnmanagedInfo) -> &'static str {
+    match u.state {
+        UnmanagedState::Held => "holds the pool",
+        UnmanagedState::Waiting => "waiting",
+        UnmanagedState::Idle if u.hooks_seen_at.is_some() => "idle",
+        UnmanagedState::Idle | UnmanagedState::Unknown => "unknown",
+    }
+}
+
+pub(crate) fn unmanaged_tone(u: &UnmanagedInfo) -> Tone {
+    match unmanaged_state_text(u) {
+        "unknown" => Tone::Warn,
+        "holds the pool" => Tone::Plain,
+        _ => Tone::Ok,
+    }
+}
+
 fn state_cell(r: &RunnerInfo) -> Cell {
+    if let Some(u) = r.unmanaged.as_ref().filter(|_| is_unmanaged(r)) {
+        return Cell::new(unmanaged_state_text(u), unmanaged_tone(u));
+    }
     let tone = match (r.liveness, r.online) {
         (Some(RunnerLiveness::Stale), _) => Tone::Warn,
         (Some(RunnerLiveness::Online), _) | (None, true) => Tone::Ok,
@@ -451,6 +478,35 @@ fn has_details(r: &RunnerInfo) -> bool {
         || !r.caps.programs_missing.is_empty()
 }
 
+fn unmanaged_row(r: &RunnerInfo, u: &UnmanagedInfo, wide: bool) -> Vec<Cell> {
+    let held = u.state == UnmanagedState::Held;
+    let share = |text: String| {
+        if held {
+            Cell::plain(text)
+        } else {
+            Cell::dim("-")
+        }
+    };
+    let mut row = vec![
+        Cell::plain(r.name.clone()),
+        state_cell(r),
+        Cell::plain("unmanaged"),
+        r.zone
+            .map_or_else(|| Cell::dim("-"), |z| Cell::plain(z.as_str())),
+        Cell::dim("-"),
+        Cell::dim("-"),
+        share(memory_pair(r.free_mem_mb, r.caps.mem_mb)),
+        share(format!("{}/{}", r.free_cpu, r.caps.cpu)),
+        Cell::dim("-"),
+        Cell::dim("-"),
+        Cell::dim("-"),
+    ];
+    if wide {
+        row.extend([Cell::dim("-"), Cell::dim("-"), Cell::dim("-")]);
+    }
+    row
+}
+
 /// The table of the runners of one pool or broker; `wide` adds programs, enforcement and cache.
 pub fn runner_table(runners: &[&RunnerInfo], wide: bool) -> Table {
     let mine = env!("CARGO_PKG_VERSION");
@@ -473,6 +529,10 @@ pub fn runner_table(runners: &[&RunnerInfo], wide: bool) -> Table {
         .fixed(10);
     for r in runners {
         let c = &r.caps;
+        if let Some(u) = r.unmanaged.as_ref().filter(|_| is_unmanaged(r)) {
+            table.row(unmanaged_row(r, u, wide));
+            continue;
+        }
         let mut row = vec![
             Cell::plain(r.name.clone()),
             state_cell(r),
@@ -620,7 +680,7 @@ pub fn runner_listing(per: &[RunnerView], out: &Out, wide: bool) -> Vec<String> 
             .collect();
         lines.extend(indented(runner_table(&rest, wide).lines(out)));
         for r in runners {
-            if version_behind(r.caps.version.as_deref(), mine) {
+            if !is_unmanaged(r) && version_behind(r.caps.version.as_deref(), mine) {
                 let note = format!(
                     "{}: {}",
                     r.name,

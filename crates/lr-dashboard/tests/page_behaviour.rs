@@ -826,8 +826,14 @@ fn the_nodes_tab_lists_an_unmanaged_runner_with_a_state_and_the_pool_share() {
     assert!(held.contains("holds the pool"), "{held}");
     assert!(held.contains("pool fully held"), "{held}");
     let idle = out["rows"]["gh-idle"].as_str().unwrap();
-    assert!(idle.contains("unmanaged") && idle.contains("idle"), "{idle}");
-    assert!(!idle.contains("pool fully held") && !idle.contains("cores"), "{idle}");
+    assert!(
+        idle.contains("unmanaged") && idle.contains("idle"),
+        "{idle}"
+    );
+    assert!(
+        !idle.contains("pool fully held") && !idle.contains("cores"),
+        "{idle}"
+    );
     let new = out["rows"]["gh-new"].as_str().unwrap();
     assert!(new.contains("unknown"), "{new}");
     assert!(!new.contains("no tags"), "{new}");

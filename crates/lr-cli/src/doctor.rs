@@ -3,10 +3,12 @@
 //! with their programs, and the reachability and certificate of every joined broker.
 
 use crate::build::{BROKER_FILE, KEY_FILE};
+use crate::os_service::Os;
 use crate::paths::Layout;
 use crate::render::{Level, Out, Report};
 use crate::runner_config::RunnerConfig;
-use lr_abstractions::{Dialer, HubStore};
+use lr_abstractions::{Clock, Dialer, HubStore};
+use lr_core::Timestamp;
 use lr_net::TlsDialer;
 use serde::Serialize;
 use std::path::Path;
@@ -683,6 +685,7 @@ pub fn runner_version_checks(
         .filter_map(|(broker, runners)| {
             let off: Vec<String> = runners
                 .iter()
+                .filter(|r| !crate::commands::read_cmd::is_unmanaged(r))
                 .filter(|r| r.caps.version.as_deref() != Some(mine))
                 .map(|r| {
                     format!(
@@ -755,17 +758,137 @@ pub fn disk_note(free_mb: u64, floor_mb: Option<u64>) -> Option<String> {
 pub fn runner_disk_checks(per: &[(String, Vec<lr_proto::RunnerInfo>)]) -> Vec<Check> {
     per.iter()
         .flat_map(|(broker, runners)| {
-            runners.iter().filter(|r| r.online).filter_map(move |r| {
-                disk_note(r.caps.disk_mb, r.caps.accept_min_free_disk_mb).map(|note| {
-                    check(
-                        format!("broker {broker} runner {} disk", r.name),
-                        Status::Warn,
-                        note,
-                    )
+            runners
+                .iter()
+                .filter(|r| r.online && !crate::commands::read_cmd::is_unmanaged(r))
+                .filter_map(move |r| {
+                    disk_note(r.caps.disk_mb, r.caps.accept_min_free_disk_mb).map(|note| {
+                        check(
+                            format!("broker {broker} runner {} disk", r.name),
+                            Status::Warn,
+                            note,
+                        )
+                    })
                 })
-            })
         })
         .collect()
+}
+
+/// What `doctor` needs to know about the machine to judge the hook files of unmanaged runners.
+pub trait HookFacts {
+    /// The OS whose hook file names apply.
+    fn os(&self) -> Os;
+    /// The time now.
+    fn now(&self) -> Timestamp;
+    /// Whether the file `path` exists.
+    fn exists(&self, path: &Path) -> bool;
+    /// Whether `<dir>/.env` sets both hook variables.
+    fn env_sets_both_hooks(&self, dir: &Path) -> bool;
+    /// The last line of the file `path` and the time it was last written; `None` when the file
+    /// is missing or empty.
+    fn last_log_line(&self, path: &Path) -> Option<(String, Timestamp)>;
+}
+
+/// The facts of this machine.
+pub struct HostHookFacts;
+
+impl HookFacts for HostHookFacts {
+    fn os(&self) -> Os {
+        Os::current()
+    }
+    fn now(&self) -> Timestamp {
+        lr_exec::SystemClock.now()
+    }
+    fn exists(&self, path: &Path) -> bool {
+        path.exists()
+    }
+    fn env_sets_both_hooks(&self, dir: &Path) -> bool {
+        crate::unmanaged_hooks::env_sets_both_hooks(dir)
+    }
+    fn last_log_line(&self, path: &Path) -> Option<(String, Timestamp)> {
+        let text = std::fs::read_to_string(path).ok()?;
+        let line = text
+            .lines()
+            .rev()
+            .find(|l| !l.trim().is_empty())?
+            .to_string();
+        let at = std::fs::metadata(path).ok()?.modified().ok()?;
+        let ms = at.duration_since(std::time::UNIX_EPOCH).ok()?.as_millis();
+        Some((line, Timestamp(u64::try_from(ms).ok()?)))
+    }
+}
+
+const HOOK_LOG_WINDOW_MS: u64 = 24 * 3600 * 1000;
+
+/// One check per unmanaged runner in `infos`: whether a hook has reached the broker, whether the
+/// hook files and the `.env` lines are in place (for the runners of this machine), and whether
+/// the hook log holds a refusal of the last 24 hours; `ok` when all is in place.
+pub fn unmanaged_checks(infos: &[lr_proto::RunnerInfo], facts: &dyn HookFacts) -> Vec<Check> {
+    let mut out = Vec::new();
+    for r in infos {
+        let Some(u) = r
+            .unmanaged
+            .as_ref()
+            .filter(|_| crate::commands::read_cmd::is_unmanaged(r))
+        else {
+            continue;
+        };
+        let label = format!("unmanaged runner {}", r.name);
+        let dir_text = u.dir.as_deref().unwrap_or("<dir>");
+        let fix = format!(
+            "run: localrunner unmanaged add {} --kind actions --dir {dir_text}",
+            r.name
+        );
+        let mut found = Vec::new();
+        if u.hooks_seen_at.is_none() {
+            found.push(format!(
+                "{}: no hook has reached the broker yet; {fix}",
+                r.name
+            ));
+        }
+        let here = r.zone.is_none_or(|z| z == lr_core::Zone::Local);
+        if let (Some(dir), true) = (u.dir.as_deref(), here) {
+            let dir = Path::new(dir);
+            let files = crate::unmanaged_hooks::HookFiles::of(facts.os(), dir);
+            let mut missing: Vec<String> = [&files.started, &files.completed]
+                .iter()
+                .filter(|p| !facts.exists(p))
+                .map(|p| p.display().to_string())
+                .collect();
+            if !facts.env_sets_both_hooks(dir) {
+                missing.push(format!("the hook lines of {}", dir.join(".env").display()));
+            }
+            if !missing.is_empty() {
+                found.push(format!("{}: missing {}; {fix}", r.name, missing.join(", ")));
+            }
+            if let Some((line, at)) = facts.last_log_line(&files.log) {
+                if facts.now().millis_since(at) < HOOK_LOG_WINDOW_MS {
+                    found.push(format!(
+                        "{}: the hook log {} says: {line}",
+                        r.name,
+                        files.log.display()
+                    ));
+                }
+            }
+        }
+        if found.is_empty() {
+            let seen = u.hooks_seen_at.map_or(String::new(), |t| {
+                format!("hooks seen {}, ", crate::commands::timefmt::format_time(t))
+            });
+            out.push(check(
+                label,
+                Status::Ok,
+                format!("{seen}hook files in place"),
+            ));
+        } else {
+            out.extend(
+                found
+                    .into_iter()
+                    .map(|d| check(label.clone(), Status::Warn, d)),
+            );
+        }
+    }
+    out
 }
 
 async fn runner_versions(layout: &Layout, out: &mut Vec<Check>) {
@@ -776,6 +899,8 @@ async fn runner_versions(layout: &Layout, out: &mut Vec<Check>) {
         out.extend(runner_version_checks(&per, env!("CARGO_PKG_VERSION")));
         out.extend(runner_program_checks(&per, &layout.runner_names()));
         out.extend(runner_disk_checks(&per));
+        let all: Vec<lr_proto::RunnerInfo> = per.into_iter().flat_map(|(_, r)| r).collect();
+        out.extend(unmanaged_checks(&all, &HostHookFacts));
     }
     client.close().await;
 }

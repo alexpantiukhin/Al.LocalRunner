@@ -56,7 +56,7 @@ function graphRunner(r, reachable) {
     working: state === "busy",
     version: caps.version || null,
     tags: (caps.tags || []).slice().sort(),
-    tagsText: (caps.tags || []).length ? graphTags((caps.tags || []).slice().sort(), GRAPH_TAGS_SHOWN) : "no tags",
+    tagsText: r.kind === "unmanaged" ? "" : (caps.tags || []).length ? graphTags((caps.tags || []).slice().sort(), GRAPH_TAGS_SHOWN) : "no tags",
     warn: (caps.programs_missing || []).length > 0 || (r.unmet || []).length > 0,
     secrets: graphSecrets(caps.secrets),
     jobEnv: (caps.job_env || []).slice().sort(),
@@ -69,6 +69,7 @@ function graphRunner(r, reachable) {
     caps_os: caps.os || null,
     zone: r.zone || null,
     kind: r.kind || null,
+    unmanaged: r.kind === "unmanaged" && r.unmanaged ? { state: r.unmanaged.state, seen: !!r.unmanaged.hooks_seen_at } : null,
     longOffline: reachable && graphLongOffline(r)
   };
 }

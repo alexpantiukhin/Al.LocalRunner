@@ -832,7 +832,9 @@ mod unmanaged_doctor {
     #[test]
     fn doctor_warns_when_hook_files_are_missing() {
         let mut facts = Facts::complete();
-        facts.files.remove(Path::new("/opt/runner/hooks/job-started.sh"));
+        facts
+            .files
+            .remove(Path::new("/opt/runner/hooks/job-started.sh"));
         facts.env = false;
         let found = unmanaged_checks(&[runner(Some(NOW))], &facts);
         assert_eq!(found.len(), 1, "{found:?}");
@@ -841,17 +843,27 @@ mod unmanaged_doctor {
         assert!(d.contains("/opt/runner/hooks/job-started.sh"), "{d}");
         assert!(!d.contains("job-completed"), "{d}");
         assert!(d.contains("/opt/runner/.env"), "{d}");
-        assert!(d.contains("localrunner unmanaged add gh --kind actions --dir /opt/runner"), "{d}");
+        assert!(
+            d.contains("localrunner unmanaged add gh --kind actions --dir /opt/runner"),
+            "{d}"
+        );
     }
 
     #[test]
     fn doctor_warns_about_a_refusal_in_the_log_of_the_last_day_only() {
         let mut facts = Facts::complete();
-        facts.log = Some(("x slot acquire gh: broker unreachable".into(), Timestamp(NOW - 3_600_000)));
+        facts.log = Some((
+            "x slot acquire gh: broker unreachable".into(),
+            Timestamp(NOW - 3_600_000),
+        ));
         let found = unmanaged_checks(&[runner(Some(NOW))], &facts);
         assert_eq!(found.len(), 1, "{found:?}");
         assert_eq!(found[0].status, Status::Warn);
-        assert!(found[0].detail.contains("broker unreachable"), "{:?}", found[0]);
+        assert!(
+            found[0].detail.contains("broker unreachable"),
+            "{:?}",
+            found[0]
+        );
         facts.log = Some(("old".into(), Timestamp(NOW - 25 * 3_600_000)));
         let found = unmanaged_checks(&[runner(Some(NOW))], &facts);
         assert_eq!(found.len(), 1, "{found:?}");

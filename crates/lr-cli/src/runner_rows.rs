@@ -1,10 +1,14 @@
 use crate::commands::history_cmd::shown_state;
 use crate::commands::read_cmd::{
-    behind_text, kind_text, liveness_text, missing_programs_text, version_behind,
+    behind_text, is_unmanaged, kind_text, liveness_text, missing_programs_text,
+    unmanaged_state_text, version_behind,
 };
 use crate::commands::timefmt::format_time;
 use lr_core::{JobId, JobState};
-use lr_proto::{CardRow, CardTone, JobSummary, RunnerInfo, ServiceState, WireServiceStatus};
+use lr_proto::{
+    CardRow, CardTone, JobSummary, RunnerInfo, ServiceState, UnmanagedInfo, UnmanagedKind,
+    UnmanagedState, WireServiceStatus,
+};
 use std::collections::BTreeSet;
 
 /// How many finished jobs the `jobs` row of a runner card names, newest first.
@@ -130,10 +134,73 @@ fn enforcement_text(r: &RunnerInfo) -> String {
     format!("{}{older}", c.enforcement.as_deref().unwrap_or("unknown"))
 }
 
+fn unmanaged_rows(r: &RunnerInfo, u: &UnmanagedInfo, jobs: &[RunnerJob]) -> Vec<CardRow> {
+    let state = unmanaged_state_text(u);
+    let tone = match state {
+        "unknown" => CardTone::Warn,
+        "holds the pool" => CardTone::Plain,
+        _ => CardTone::Ok,
+    };
+    let kind = match u.kind {
+        UnmanagedKind::Actions => "unmanaged (actions)",
+        UnmanagedKind::Unknown => "unmanaged (?)",
+    };
+    let slot = match (u.state, u.held_since) {
+        (UnmanagedState::Held, Some(at)) => format!("held since {}", format_time(at)),
+        (UnmanagedState::Held, None) => "held".to_string(),
+        (UnmanagedState::Waiting, _) => "waiting for the pool".to_string(),
+        (UnmanagedState::Idle, _) => "free".to_string(),
+        (UnmanagedState::Unknown, _) => "unknown".to_string(),
+    };
+    let mut rows = vec![
+        CardRow::new("name", r.name.clone(), CardTone::Plain),
+        CardRow::new("state", state, tone),
+        CardRow::new("kind", kind, CardTone::Plain),
+    ];
+    if let Some(z) = r.zone {
+        rows.push(CardRow::new("zone", z.as_str(), CardTone::Plain));
+    }
+    rows.push(CardRow::new(
+        "dir",
+        u.dir.clone().unwrap_or_else(|| "not set".into()),
+        CardTone::Plain,
+    ));
+    rows.push(CardRow::new(
+        "ttl",
+        format!("{} s (a held slot is taken back after it)", u.ttl_s),
+        CardTone::Plain,
+    ));
+    rows.push(CardRow::new("slot", slot, CardTone::Plain));
+    rows.push(match u.hooks_seen_at {
+        Some(at) => CardRow::new("hooks seen", format_time(at), CardTone::Plain),
+        None => CardRow::new("hooks seen", "never", CardTone::Warn),
+    });
+    if let Some(hook) = &u.last_hook {
+        rows.push(CardRow::new("last hook", hook.clone(), CardTone::Plain));
+    }
+    if !jobs.is_empty() {
+        rows.insert(
+            1,
+            CardRow::new(
+                "jobs",
+                jobs.iter()
+                    .map(|j| format!("{} {}", j.job, j.state))
+                    .collect::<Vec<_>>()
+                    .join(", "),
+                CardTone::Plain,
+            ),
+        );
+    }
+    rows
+}
+
 /// Everything known about one runner as rows, in the order of the card: the CLI prints them and
 /// the dashboard shows the same rows. A row with an empty value is left out; `jobs` are the
 /// jobs on the runner.
 pub fn runner_rows(r: &RunnerInfo, jobs: &[RunnerJob]) -> Vec<CardRow> {
+    if let Some(u) = r.unmanaged.as_ref().filter(|_| is_unmanaged(r)) {
+        return unmanaged_rows(r, u, jobs);
+    }
     let c = &r.caps;
     let mine = env!("CARGO_PKG_VERSION");
     let mut rows: Vec<CardRow> = Vec::new();

@@ -198,6 +198,20 @@ pub fn write_env(dir: &Path, files: &HookFiles) -> io::Result<EnvChange> {
     Ok(EnvChange::Changed)
 }
 
+/// Whether `<dir>/.env` has a line for each of the two hook variables.
+pub fn env_sets_both_hooks(dir: &Path) -> bool {
+    let Ok(Some(text)) = read_env(&dir.join(".env")) else {
+        return false;
+    };
+    let mut seen = [false; 2];
+    for segment in text.split_inclusive(|b| *b == b'\n') {
+        if let Some(at) = our_var(body(segment).0) {
+            seen[at] = true;
+        }
+    }
+    seen == [true, true]
+}
+
 /// Removes the lines of the two hook variables from `<dir>/.env` and keeps every other byte;
 /// the file stays even when it ends up empty.
 pub fn remove_env(dir: &Path) -> io::Result<EnvChange> {

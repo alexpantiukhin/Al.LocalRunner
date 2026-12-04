@@ -1815,14 +1815,26 @@ fn runners_table_shows_an_unmanaged_runner_with_its_state() {
         vec![default_pool()],
     )];
     let text = pool_runner_lines(&view).join("\n");
-    assert!(has_cells(&text, &["gh-idle", "idle", "unmanaged"]), "{text}");
-    assert!(has_cells(&text, &["gh-wait", "waiting", "unmanaged"]), "{text}");
+    assert!(
+        has_cells(&text, &["gh-idle", "idle", "unmanaged"]),
+        "{text}"
+    );
+    assert!(
+        has_cells(&text, &["gh-wait", "waiting", "unmanaged"]),
+        "{text}"
+    );
     assert!(
         has_cells(&text, &["gh-held", "holds the pool", "unmanaged"]),
         "{text}"
     );
-    assert!(has_cells(&text, &["gh-new", "unknown", "unmanaged"]), "{text}");
-    assert!(has_cells(&text, &["gh-odd", "unknown", "unmanaged"]), "{text}");
+    assert!(
+        has_cells(&text, &["gh-new", "unknown", "unmanaged"]),
+        "{text}"
+    );
+    assert!(
+        has_cells(&text, &["gh-odd", "unknown", "unmanaged"]),
+        "{text}"
+    );
     assert!(!text.contains("behind"), "{text}");
     assert!(!text.contains("online"), "{text}");
 }
@@ -1831,7 +1843,10 @@ fn runners_table_shows_an_unmanaged_runner_with_its_state() {
 fn runners_card_shows_slot_dir_ttl_and_hooks_seen() {
     let held = unmanaged("gh", UnmanagedState::Held, Some(SEEN));
     let text = runner_card(&held).lines(&Out::plain()).join("\n");
-    assert!(has_words(&text, &["state", "holds", "the", "pool"]), "{text}");
+    assert!(
+        has_words(&text, &["state", "holds", "the", "pool"]),
+        "{text}"
+    );
     assert!(has_words(&text, &["dir", "/opt/runner"]), "{text}");
     assert!(has_words(&text, &["ttl", "7200", "s"]), "{text}");
     assert!(

@@ -250,13 +250,21 @@
   function gb(mb) { return mb == null ? "—" : (Math.round(mb / 102.4) / 10) + " GB"; }
   function capacity(r) { return (r.cpu == null ? "?" : r.cpu) + " cores · " + gb(r.memMb); }
   function poolText(p) { return p ? "pool free " + p.freeCpu + "/" + p.totalCpu + " cores · " + gb(p.freeMemMb) + "/" + gb(p.totalMemMb) : "pool unknown"; }
+  function unmanagedWord(u) {
+    if (u.state === "held") return "holds the pool";
+    if (u.state === "waiting") return "waiting";
+    return u.state === "idle" && u.seen ? "idle" : "unknown";
+  }
   function nodeRunner(m, r) {
     var idle = r.state === "online" ? "idle" : r.state;
-    var row = el("div", { cls: "rn " + r.state, title: r.name + " · " + capacity(r) + (r.tags.length ? " · " + r.tags.join(", ") : ""), "data-runner": r.name }, [
+    var u = r.unmanaged;
+    var word = u ? unmanagedWord(u) : (r.working ? "working" : idle);
+    var cap = u ? (u.state === "held" ? "pool fully held · " + capacity(r) : "") : capacity(r) + (r.version ? " · " + r.version : "");
+    var row = el("div", { cls: "rn " + r.state + (u ? " unmanaged" : ""), title: r.name + (u ? " · unmanaged" : " · " + capacity(r) + (r.tags.length ? " · " + r.tags.join(", ") : "")), "data-runner": r.name }, [
       el("span", { cls: "dot " + r.state }),
-      el("span", { cls: "rn-name" }, [r.name, r.warn ? el("span", { cls: "rn-warn", title: "programs not found or unmet", text: " ⚠" }) : null]),
-      el("span", { cls: "rn-state", text: r.working ? "working" : idle }),
-      el("span", { cls: "rn-cap", text: capacity(r) + (r.version ? " · " + r.version : "") }),
+      el("span", { cls: "rn-name" }, [r.name, u ? el("span", { cls: "chip", text: "unmanaged" }) : null, r.warn ? el("span", { cls: "rn-warn", title: "programs not found or unmet", text: " ⚠" }) : null]),
+      el("span", { cls: "rn-state", text: word }),
+      el("span", { cls: "rn-cap", text: cap }),
       el("span", { cls: "rn-tags", text: r.tagsText })
     ]);
     row.setAttribute("tabindex", "0");
@@ -484,7 +492,8 @@
     var runnerField = function (where) {
       return function (r) {
         dl.appendChild(el("dt", { text: "Runner" }));
-        dl.appendChild(el("dd", {}, [link(r.name, function () { openRunner(m.broker, r.name, true); }), " · " + where + " · " + r.state + " · " + capacity(r)]));
+        var tail = r.unmanaged ? " · " + where + " · unmanaged · " + unmanagedWord(r.unmanaged) : " · " + where + " · " + r.state + " · " + capacity(r);
+        dl.appendChild(el("dd", {}, [link(r.name, function () { openRunner(m.broker, r.name, true); }), tail]));
       };
     };
     m.host.forEach(runnerField("on the machine"));
