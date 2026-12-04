@@ -839,7 +839,11 @@ impl Job<'_> {
                 any
             };
             match wait_for_runners(any_answers, cancel, self.wait_timeout, interrupt).await {
-                Waited::Gone => {}
+                Waited::Gone => {
+                    if watching && !self.jobs_ended(roles, blocking).await {
+                        return Ok(false);
+                    }
+                }
                 Waited::WaitTimedOut => {
                     eprintln!(
                         "waiting stopped by --wait-timeout: nothing replaced; {} keep draining and exit when their jobs finish; the hub and the broker keep running; run `upgrade` again later",
@@ -882,6 +886,53 @@ impl Job<'_> {
             return Err("the hub or the broker did not stop: nothing replaced; start them with `localrunner up`".into());
         }
         Ok(true)
+    }
+}
+
+/// How long a job may stay listed as running after its runner has gone before `upgrade` stops
+/// waiting: the runner hands its result over before it exits, the broker records it a moment
+/// later.
+const LISTED_AFTER_EXIT: Duration = Duration::from_secs(10);
+
+impl Job<'_> {
+    /// Prints how each job that was awaited ended and tells whether none of them is still
+    /// listed as running on a runner of this installation. A job that is, with its runner
+    /// gone, is not finished: the hub and the broker stay up so its state is not lost, and
+    /// nothing is replaced.
+    async fn jobs_ended(
+        &self,
+        roles: &dyn Roles,
+        blocking: &super::upgrade_jobs::Activity,
+    ) -> bool {
+        let local = &self.running.runners;
+        let deadline = tokio::time::Instant::now() + LISTED_AFTER_EXIT;
+        let left = loop {
+            let listed = roles.running_job_list().await;
+            let still: Vec<String> = listed
+                .map(|jobs| super::upgrade_jobs::own(jobs, local))
+                .unwrap_or_default()
+                .into_iter()
+                .map(|j| j.job)
+                .collect();
+            if still.is_empty() || tokio::time::Instant::now() >= deadline {
+                break still;
+            }
+            tokio::time::sleep(RECONNECT_POLL).await;
+        };
+        for job in blocking.running_jobs.iter().filter(|j| !left.contains(&j.job)) {
+            match roles.job_outcome(&job.job).await {
+                Some(outcome) => println!("{}: {outcome}", job.job),
+                None => println!("{}: no longer running", job.job),
+            }
+        }
+        if left.is_empty() {
+            return true;
+        }
+        eprintln!(
+            "{} still listed as running although the runners that ran them have stopped: the hub and the broker keep running, nothing replaced; see `localrunner status`, cancel them (`localrunner cancel <job> --as <label>`) or run `upgrade --cancel`, then run `upgrade` again",
+            left.join(", ")
+        );
+        false
     }
 }
 

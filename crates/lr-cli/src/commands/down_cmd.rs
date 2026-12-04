@@ -344,6 +344,11 @@ pub trait Roles: Send + Sync {
     async fn running_job_list(&self) -> Option<Vec<super::upgrade_jobs::RunningJob>> {
         None
     }
+    /// How job `job` ended or where it stands, as `state, reason`; `None` when the brokers do
+    /// not say.
+    async fn job_outcome(&self, _job: &str) -> Option<String> {
+        None
+    }
     /// Whether runner `name` runs a job, from [`Roles::running_jobs`]; `None` when not known.
     async fn runner_has_job(&self, name: &str) -> Option<bool> {
         let on = format!(" on {name} (");
@@ -488,6 +493,18 @@ impl Roles for IpcRoles<'_> {
         seen.note
             .is_none()
             .then_some(seen.running.len() + seen.queued.len())
+    }
+
+    async fn job_outcome(&self, job: &str) -> Option<String> {
+        let client = super::jobs::hub(self.layout).await.ok()?;
+        let found = super::view::find_job(&client, &lr_core::JobId(job.to_string()), None, None).await;
+        client.close().await;
+        let summary = found.ok()?.2?.summary;
+        Some(format!(
+            "{}, {}",
+            super::history_cmd::shown_state(&summary),
+            super::history_cmd::reason_text(&summary)
+        ))
     }
 
     async fn runner_answers(&self, name: &str) -> bool {
