@@ -29,7 +29,8 @@ CREATE TABLE reserve (
     tags       TEXT NOT NULL,
     exclusive  TEXT NOT NULL,
     taken_at   INTEGER NOT NULL,
-    expires_at INTEGER NOT NULL
+    expires_at INTEGER NOT NULL,
+    slot       INTEGER NOT NULL DEFAULT 0
 );
 
 CREATE TABLE unmanaged (

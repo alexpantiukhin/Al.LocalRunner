@@ -15,6 +15,7 @@ fn hold(name: &str, mem_mb: u64, cpu: u32) -> ReserveRow {
         exclusive: Vec::new(),
         taken_at: Timestamp(0),
         expires_at: Timestamp(0),
+        slot: false,
     }
 }
 

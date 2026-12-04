@@ -68,6 +68,7 @@ fn partial(name: &str) -> ReserveRow {
         exclusive: Vec::new(),
         taken_at: Timestamp(0),
         expires_at: Timestamp(0),
+        slot: false,
     }
 }
 
@@ -480,19 +481,23 @@ async fn add_takes_over_an_old_reservation_of_the_same_name() {
 }
 
 #[tokio::test]
-async fn acquire_replaces_a_partial_row_by_a_whole_pool_slot() {
+async fn acquire_leaves_a_plain_reservation_of_the_name_alone_and_waits_for_it() {
     let h = Harness::start("");
     let mut hook = h.local_hub("alex").await;
     added(&mut hook, "ci", 3600).await;
     h.handle.reserve_take(partial("ci"), 60).await.unwrap();
     hook.send(&acquire("ci")).await;
+    assert!(hook.sync().await.is_empty());
+    let rows = h.store.reserves().await.unwrap();
+    assert_eq!((rows[0].mem_mb, rows[0].slot), (1000, false));
+    assert!(h.handle.reserve_release("ci").await.unwrap());
     assert_eq!(
         granted(&mut hook).await.expires_at,
         Timestamp(START).plus_secs(3600)
     );
     let rows = h.store.reserves().await.unwrap();
     assert_eq!(rows.len(), 1);
-    assert_eq!((rows[0].mem_mb, rows[0].cpu), (16384, 8));
+    assert_eq!((rows[0].mem_mb, rows[0].cpu, rows[0].slot), (16384, 8, true));
 }
 
 #[tokio::test]
@@ -630,4 +635,37 @@ async fn a_failed_add_says_what_was_done() {
     assert_eq!(h.store.reserves().await.unwrap().len(), 1);
     let (_, pools) = listing(&mut alex).await;
     assert_eq!(pools[0].reserves.len(), 1);
+}
+
+#[tokio::test]
+async fn a_held_slot_is_released_after_the_pool_was_resized() {
+    let h = Harness::start("");
+    let mut r = h.member_runner("r1", "10.0.0.7", linux()).await;
+    let mut hook = h.local_hub("alex").await;
+    added(&mut hook, "ci", 3600).await;
+    hook.send(&acquire("ci")).await;
+    granted(&mut hook).await;
+    h.handle
+        .reload_policy(&format!("[pool]\nmem_mb = 8192\ncpu = 4\n{USERS}"))
+        .await
+        .unwrap();
+    let mut agent = h.member_hub("laptop", "agent", "10.0.0.20").await;
+    agent.send(&order("j1", req(512, 1, 600))).await;
+    assert!(agent.accepted().await.waiting.is_some());
+    assert_eq!(state_of(&mut hook, "ci").await, UnmanagedState::Held);
+    assert!(released(&mut hook, "ci").await);
+    assert_eq!(r.assign().await.job, JobId("j1".into()));
+    assert!(h.store.reserves().await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn adding_a_registration_again_keeps_its_held_slot() {
+    let h = Harness::start("");
+    let mut hook = h.local_hub("alex").await;
+    added(&mut hook, "ci", 3600).await;
+    hook.send(&acquire("ci")).await;
+    granted(&mut hook).await;
+    added(&mut hook, "ci", 7200).await;
+    assert_eq!(state_of(&mut hook, "ci").await, UnmanagedState::Held);
+    assert!(h.store.reserves().await.unwrap()[0].slot);
 }

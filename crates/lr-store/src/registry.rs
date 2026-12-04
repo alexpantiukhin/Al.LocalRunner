@@ -48,7 +48,7 @@ fn code_row(r: &Row<'_>) -> rusqlite::Result<JoinCodeRow> {
     })
 }
 
-const RESERVE: &str = "name, mem_mb, cpu, tags, exclusive, taken_at, expires_at";
+const RESERVE: &str = "name, mem_mb, cpu, tags, exclusive, taken_at, expires_at, slot";
 
 fn reserve_row(r: &Row<'_>) -> rusqlite::Result<ReserveRow> {
     Ok(ReserveRow {
@@ -59,13 +59,14 @@ fn reserve_row(r: &Row<'_>) -> rusqlite::Result<ReserveRow> {
         exclusive: col_json(r, 4)?,
         taken_at: col_time(r, 5)?,
         expires_at: col_time(r, 6)?,
+        slot: r.get(7)?,
     })
 }
 
 pub(crate) fn put_reserve(conn: &mut Connection, row: ReserveRow) -> R<()> {
     write(conn, |tx| {
         tx.execute(
-            &format!("INSERT OR REPLACE INTO reserve ({RESERVE}) VALUES (?1,?2,?3,?4,?5,?6,?7)"),
+            &format!("INSERT OR REPLACE INTO reserve ({RESERVE}) VALUES (?1,?2,?3,?4,?5,?6,?7,?8)"),
             params![
                 row.name,
                 int(row.mem_mb),
@@ -73,7 +74,8 @@ pub(crate) fn put_reserve(conn: &mut Connection, row: ReserveRow) -> R<()> {
                 json(&row.tags),
                 json(&row.exclusive),
                 time(row.taken_at),
-                time(row.expires_at)
+                time(row.expires_at),
+                row.slot
             ],
         )?;
         Ok(())

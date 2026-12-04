@@ -376,6 +376,9 @@ pub struct ReserveRow {
     pub taken_at: Timestamp,
     /// When it lapses unless released.
     pub expires_at: Timestamp,
+    /// Whether it is the slot granted to an unmanaged runner of the same name; `false` for any
+    /// other reservation.
+    pub slot: bool,
 }
 
 /// Row of `unmanaged`: a runner started outside the broker that registered for lifecycle hooks.

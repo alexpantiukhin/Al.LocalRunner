@@ -112,6 +112,7 @@ impl Engine {
             exclusive: Vec::new(),
             taken_at: now,
             expires_at: now.plus_secs(ttl_s),
+            slot: true,
         }
     }
 
@@ -120,13 +121,13 @@ impl Engine {
         self.held_slot(name).is_some()
     }
 
-    /// The held slot of the registration `name`: its reservation, when it holds the whole pool
-    /// as a grant writes it.
+    /// The held slot of the registration `name`: its reservation, when the grant marked it as a
+    /// slot.
     pub(crate) fn held_slot(&self, name: &str) -> Option<&ReserveRow> {
         if !self.unmanaged.contains_key(name) {
             return None;
         }
-        self.reserves.get(name).filter(|r| self.holds_whole_pool(r))
+        self.reserves.get(name).filter(|r| r.slot)
     }
 
     pub(crate) async fn load_unmanaged(&mut self) {
@@ -143,7 +144,8 @@ impl Engine {
     }
 
     /// Registers the unmanaged runner of `req`, replacing a registration of the same name and
-    /// kind; the answer lists what the user should know.
+    /// kind; the answer lists what the user should know. It takes the name over: a reservation
+    /// of the name is dropped, except the held slot of the registration it replaces.
     pub(crate) async fn unmanaged_add(
         &mut self,
         req: UnmanagedAdd,
@@ -195,6 +197,7 @@ impl Engine {
             last_hook_at: None,
             last_hook: None,
         };
+        let keep_slot = self.held_slot(&name).is_some();
         self.store
             .put_unmanaged(row.clone())
             .await
@@ -205,6 +208,9 @@ impl Engine {
             &[("runner", &name), ("kind", &row.kind)],
         );
         self.unmanaged.insert(name.clone(), row);
+        if keep_slot {
+            return Ok(Vec::new());
+        }
         if let Err(e) = self.store.drop_reserve(&name).await {
             return Err(refusal(
                 ProtocolErrorCode::Unavailable,
@@ -273,16 +279,6 @@ impl Engine {
         );
     }
 
-    /// Whether `row` holds the whole pool as a grant does; any other row of the name is not a
-    /// held slot.
-    fn holds_whole_pool(&self, row: &ReserveRow) -> bool {
-        let pool = self.policy.policy().pool();
-        row.mem_mb == pool.mem_mb
-            && row.cpu == pool.cpu
-            && row.tags.is_empty()
-            && row.exclusive.is_empty()
-    }
-
     async fn touch_unmanaged(&mut self, name: &str, event: &str) {
         let now = self.now();
         if let Some(row) = self.unmanaged.get_mut(name) {
@@ -317,28 +313,18 @@ impl Engine {
         };
         self.touch_unmanaged(name, "acquire").await;
         let now = self.now();
-        if let Some(mut row) = self.reserves.get(name).cloned() {
-            if self.holds_whole_pool(&row) {
-                row.expires_at = now.plus_secs(ttl_s);
-                return match self.reserve_put(row.clone()).await {
-                    Ok(()) => self.send(
-                        conn,
-                        &BrokerToHub::SlotGranted(SlotGranted {
-                            name: name.to_string(),
-                            expires_at: row.expires_at,
-                        }),
-                    ),
-                    Err(e) => self.deny(conn, name, format!("{e}; the slot was not renewed")),
-                };
-            }
-            if let Err(e) = self.store.drop_reserve(name).await {
-                return self.deny(
+        if let Some(mut row) = self.held_slot(name).cloned() {
+            row.expires_at = now.plus_secs(ttl_s);
+            return match self.reserve_put(row.clone()).await {
+                Ok(()) => self.send(
                     conn,
-                    name,
-                    format!("storage failed: {e}; no slot was asked for"),
-                );
-            }
-            self.reserves.remove(name);
+                    &BrokerToHub::SlotGranted(SlotGranted {
+                        name: name.to_string(),
+                        expires_at: row.expires_at,
+                    }),
+                ),
+                Err(e) => self.deny(conn, name, format!("{e}; the slot was not renewed")),
+            };
         }
         self.end_wait(
             name,
@@ -352,7 +338,7 @@ impl Engine {
 
     /// A hook gives the slot of `name` back or stops waiting for it. The store is changed
     /// first: when it fails, the slot stays held and the answer is a denial. A reservation of the
-    /// name that does not hold the whole pool is no slot: it is left alone and not held.
+    /// name that is not marked as a slot is left alone and not held.
     ///
     /// On one connection, a wait that a later request of the same connection replaces or
     /// withdraws is answered only by the reply to that later request; a wait of another

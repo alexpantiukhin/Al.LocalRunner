@@ -172,6 +172,7 @@ fn reserve(name: &str, mem_mb: u64) -> ReserveRow {
         exclusive: vec!["emulator".into()],
         taken_at: at(1),
         expires_at: at(100),
+        slot: false,
     }
 }
 
@@ -188,6 +189,15 @@ pub async fn reserves_are_stored_replaced_and_dropped(store: &dyn BrokerStore) {
     assert!(store.drop_reserve("a").await.unwrap());
     assert!(!store.drop_reserve("a").await.unwrap());
     assert_eq!(store.reserves().await.unwrap(), vec![reserve("b", 1024)]);
+    let slot = ReserveRow {
+        slot: true,
+        ..reserve("c", 4096)
+    };
+    store.put_reserve(slot.clone()).await.unwrap();
+    assert_eq!(
+        store.reserves().await.unwrap(),
+        vec![reserve("b", 1024), slot]
+    );
 }
 
 fn unmanaged_row(name: &str, ttl_s: u64) -> UnmanagedRow {

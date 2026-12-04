@@ -143,7 +143,11 @@ fn broker_v10(tx: &Transaction<'_>) -> rusqlite::Result<()> {
             last_hook_at  INTEGER,
             last_hook     TEXT
         );",
-    )
+    )?;
+    if !has_column(tx, "reserve", "slot")? {
+        tx.execute_batch("ALTER TABLE reserve ADD COLUMN slot INTEGER NOT NULL DEFAULT 0;")?;
+    }
+    Ok(())
 }
 
 /// Schema of `hub.db`.

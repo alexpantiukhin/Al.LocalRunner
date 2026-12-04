@@ -470,6 +470,7 @@ impl BrokerAdmin {
             exclusive,
             taken_at: epoch,
             expires_at: epoch,
+            slot: false,
         };
         match self.handle.reserve_take(row, ttl_s).await {
             Ok(()) => AdminReply::Ok {
