@@ -1,7 +1,7 @@
-**Added:** `localrunner reserve take|release|list`: a reservation holds memory, cores and tags of the pool like a running job, so the broker no longer starts its own orders on top of load it does not run, such as the jobs of the GitHub Actions runner on the same machine (#292). The hooks `ACTIONS_RUNNER_HOOK_JOB_STARTED` and `ACTIONS_RUNNER_HOOK_JOB_COMPLETED` take and release it; `install-runner` writes them. A reservation lapses after `--ttl` (6 hours by default) if it is never released, is kept in `broker.db` (schema 8) and is shown on the pool line of `runners` and in the pool use of `status`.
+**Fixed:** an order the runner refused while it drained for an upgrade no longer stays stuck on the restarted runner: the refusal is replayed once and forgotten in one transaction, and a cancel of an order the runner received and never ran frees the broker (#303). Restored runners keep their environment and OS, so the dashboard keeps the split into machine and container runners (broker schema 9).
 
-**Changed:** `explain` and the capabilities probe name an intake refusal of a broker instead of reporting that the order fits (#295). When every broker refuses an order at intake, the hub rejects it with their code and figures.
+**Changed:** `upgrade` prints how each awaited job ended; a job still listed as running after its runner went keeps the hub and the broker up, nothing is replaced and the exit code is 1 (#303). `reload hub` connects brokers joined with `hub join` without a restart (#298). `history` and `status --recent` say where an order moved (#302). `cancel <job> --force` needs no `--as`, and `secret list` takes `--broker` (#299).
 
-**Fixed:** a broker that refused an order at intake stayed excluded for that order forever; it is now offered the order again after 300 s (#296).
+**Added:** `broker install-service --no-start` and `broker start-service` (#297). The dashboard cards of a runner and a job have comparable Description and Provided capabilities / Requested sections, one runner name everywhere and a short waiting cell in the grid (#304).
 
-**Changed:** the plugin is at 0.24.0.
+**Changed:** the plugin is at 0.25.0.
