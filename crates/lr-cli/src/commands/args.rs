@@ -580,6 +580,35 @@ pub enum ReserveAction {
     List,
 }
 
+/// `slot ...`: the job hooks of an unmanaged runner.
+#[derive(Subcommand, Debug)]
+pub enum SlotAction {
+    /// Wait until the broker grants the slot of unmanaged runner NAME: the whole pool, held until
+    /// `slot release` or the TTL of the registration. Exits 0 when the slot is granted and also
+    /// when the broker cannot be reached or denies it (the job then starts at once, the reason is
+    /// in the log); exits 1 only when `--max-wait` runs out.
+    Acquire {
+        /// Name the runner is registered with (`unmanaged add`).
+        name: String,
+        /// Give up after this long (`90s`, `15m`, `2h`) and exit 1; without it the hook waits as
+        /// long as the job lets it.
+        #[arg(long, value_name = "TIME", value_parser = super::upgrade_cmd::parse_duration)]
+        max_wait: Option<std::time::Duration>,
+        /// The file the reason of a failure is appended to.
+        #[arg(long, value_name = "FILE")]
+        log: PathBuf,
+    },
+    /// Give the slot of unmanaged runner NAME back, or stop waiting for it; always exits 0, a
+    /// failure is written to the log.
+    Release {
+        /// Name the runner is registered with.
+        name: String,
+        /// The file the reason of a failure is appended to.
+        #[arg(long, value_name = "FILE")]
+        log: PathBuf,
+    },
+}
+
 /// A role for `init`, `install` and `autostart`.
 #[derive(ValueEnum, Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RoleArg {

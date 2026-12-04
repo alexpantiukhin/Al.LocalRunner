@@ -3,6 +3,7 @@
 
 pub mod admin;
 pub mod broker_admin;
+pub mod broker_local;
 pub mod build;
 pub mod commands;
 pub mod config_drift;

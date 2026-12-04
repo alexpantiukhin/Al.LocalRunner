@@ -26,6 +26,7 @@ pub mod runner_outbox_cmd;
 pub mod secret_cmd;
 pub mod service_cmd;
 pub mod setup;
+pub mod slot_cmd;
 pub mod snapshot_cmd;
 pub mod timefmt;
 pub mod up_cmd;
@@ -389,6 +390,13 @@ pub enum Command {
         /// What to do.
         #[command(subcommand)]
         action: ReserveAction,
+    },
+    /// The job hooks of an unmanaged runner: take the slot (the whole pool) before a job and
+    /// give it back after; run by the hook scripts `unmanaged add` writes.
+    Slot {
+        /// What to do.
+        #[command(subcommand)]
+        action: SlotAction,
     },
     /// Clients (hubs) of the broker.
     Client {
@@ -1100,6 +1108,14 @@ pub async fn run(cli: Cli) -> i32 {
             let result = admin_cmd::simple(&layout, req).await;
             broker_admin_retry(result, label, &layout, &tail, no_elevate, elevated_child)
         }
+        Command::Slot { action } => Ok(match action {
+            SlotAction::Acquire {
+                name,
+                max_wait,
+                log,
+            } => slot_cmd::acquire(&layout, &name, max_wait, &log).await,
+            SlotAction::Release { name, log } => slot_cmd::release(&layout, &name, &log).await,
+        }),
         Command::Client { action } => match action {
             ClientAction::List => {
                 let result = admin_cmd::simple(&layout, lr_proto::AdminRequest::ClientList).await;
