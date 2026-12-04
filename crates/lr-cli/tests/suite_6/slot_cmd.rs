@@ -1,7 +1,7 @@
 use crate::common::loopback::layout;
 use crate::common::TempDir;
 use lr_abstractions::fakes::ManualClock;
-use lr_abstractions::{Frame, Listener, Transport};
+use lr_abstractions::{Clock, Frame, Listener, Transport};
 use lr_cli::commands::slot_cmd::{acquire_with, release_with, Hooked};
 use lr_cli::commands::timefmt::format_time;
 use lr_cli::paths::Layout;
