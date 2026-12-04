@@ -973,3 +973,112 @@ async fn an_exclusive_tag_of_a_legacy_reservation_row_keeps_orders_with_that_tag
     h.poke().await;
     assert_eq!(r.assign().await.job, JobId("emu".into()));
 }
+
+#[tokio::test]
+async fn registering_an_existing_name_again_announces_a_runner_change() {
+    let mut h = Harness::start("");
+    let mut alex = h.local_hub("alex").await;
+    added(&mut alex, "ci", 3600).await;
+    alex.sync().await;
+    changed(&mut h);
+    added(&mut alex, "ci", 7200).await;
+    alex.sync().await;
+    assert_eq!(changed(&mut h), ["ci"]);
+}
+
+#[tokio::test]
+async fn releasing_a_waiting_slot_announces_a_runner_change_when_the_wait_ends() {
+    let mut h = Harness::start("");
+    let (_r, _agent) = busy_runner(&h).await;
+    let mut hook = h.local_hub("alex").await;
+    added(&mut hook, "ci", 3600).await;
+    hook.send(&acquire("ci")).await;
+    assert!(hook.sync().await.is_empty());
+    changed(&mut h);
+    assert!(!released(&mut hook, "ci").await);
+    hook.sync().await;
+    assert_eq!(changed(&mut h), ["ci"]);
+}
+
+#[tokio::test]
+async fn a_store_failure_that_leaves_the_state_unchanged_announces_nothing() {
+    let mut h = Harness::start("");
+    let mut hook = h.local_hub("alex").await;
+    FaultyStore::set(&h.faults.fail_unmanaged);
+    refused(&mut hook, &add("ci", 3600)).await;
+    hook.sync().await;
+    assert!(changed(&mut h).is_empty(), "a failed add");
+    FaultyStore::clear(&h.faults.fail_unmanaged);
+    added(&mut hook, "ci", 3600).await;
+    hook.sync().await;
+    changed(&mut h);
+    FaultyStore::set(&h.faults.fail_unmanaged);
+    refused(&mut hook, &remove("ci")).await;
+    hook.sync().await;
+    FaultyStore::clear(&h.faults.fail_unmanaged);
+    assert!(changed(&mut h).is_empty(), "a failed remove");
+    hook.send(&acquire("ci")).await;
+    granted(&mut hook).await;
+    hook.sync().await;
+    changed(&mut h);
+    FaultyStore::set(&h.faults.fail_reserve);
+    hook.send(&release("ci")).await;
+    denied(&mut hook).await;
+    hook.sync().await;
+    FaultyStore::clear(&h.faults.fail_reserve);
+    assert!(changed(&mut h).is_empty(), "a failed release");
+}
+
+#[tokio::test]
+async fn a_failed_grant_announces_nothing() {
+    let mut h = Harness::start("");
+    let (r, _agent) = busy_runner(&h).await;
+    let mut hook = h.local_hub("alex").await;
+    added(&mut hook, "ci", 3600).await;
+    hook.send(&acquire("ci")).await;
+    assert!(hook.sync().await.is_empty());
+    changed(&mut h);
+    FaultyStore::set(&h.faults.fail_reserve);
+    end_j1(&r).await;
+    hook.sync().await;
+    FaultyStore::clear(&h.faults.fail_reserve);
+    assert!(changed(&mut h).is_empty());
+}
+
+#[tokio::test]
+async fn the_lapse_of_an_old_reservation_row_announces_nothing() {
+    let h = Harness::start("");
+    added(&mut h.local_hub("alex").await, "ci", 3600).await;
+    let mut h = legacy(&h, partial("ci"), 30).await;
+    let mut hook = h.local_hub("alex").await;
+    hook.sync().await;
+    changed(&mut h);
+    h.clock.advance(Duration::from_secs(30));
+    h.poke().await;
+    hook.sync().await;
+    assert!(h.store.reserves().await.unwrap().is_empty());
+    assert!(changed(&mut h).is_empty());
+}
+
+#[tokio::test]
+async fn a_lapsed_slot_announces_its_change_also_when_the_store_drop_fails() {
+    let mut h = Harness::start("");
+    let mut hook = h.local_hub("alex").await;
+    added(&mut hook, "ci", 30).await;
+    hook.send(&acquire("ci")).await;
+    granted(&mut hook).await;
+    hook.sync().await;
+    changed(&mut h);
+    FaultyStore::set(&h.faults.fail_reserve);
+    h.clock.advance(Duration::from_secs(30));
+    h.poke().await;
+    hook.sync().await;
+    FaultyStore::clear(&h.faults.fail_reserve);
+    assert!(h
+        .log
+        .records()
+        .iter()
+        .any(|r| r.message == "storage failed: lapsed reservation stays in broker.db"));
+    assert_eq!(changed(&mut h), ["ci"]);
+    assert_eq!(state_of(&mut hook, "ci").await, UnmanagedState::Idle);
+}
