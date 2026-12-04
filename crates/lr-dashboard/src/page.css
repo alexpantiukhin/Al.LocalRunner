@@ -52,7 +52,7 @@ tr.stale, .stale { opacity: 0.6; font-style: italic; }
   background: var(--bg); border-left: 1px solid var(--line); box-shadow: -4px 0 12px rgba(0,0,0,.2); }
 .card dl { display: grid; grid-template-columns: max-content 1fr; gap: 2px 12px; padding: 0 12px; margin: 0; }
 .card dt { color: var(--muted); }
-.card dt.needs-head { color: var(--fg); font-weight: 600; }
+.card dt.section-head { color: var(--fg); font-weight: 600; }
 .card dd { margin: 0; overflow-wrap: anywhere; }
 .card .bar:has(> .back[hidden]) { display: none; }
 .card .tabs { margin-bottom: 8px; }
