@@ -193,4 +193,8 @@ async fn dead_sender_stays_active_until_the_confirmation_and_is_then_cancelled_a
 fn the_production_schedule_is_five_seconds_and_two_seconds() {
     assert_eq!(lr_hub::reaper::CHECK_PERIOD_S, 5);
     assert_eq!(lr_hub::reaper::CONFIRM_AFTER_S, 2);
+    let production = lr_hub::reaper::Timing::default();
+    assert_eq!(production.check, std::time::Duration::from_secs(5));
+    assert_eq!(production.confirm, std::time::Duration::from_secs(2));
+    assert_eq!(production.tick, std::time::Duration::from_secs(1));
 }

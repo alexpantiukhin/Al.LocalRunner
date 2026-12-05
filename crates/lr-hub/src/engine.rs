@@ -3,7 +3,7 @@ use crate::deps::HubDeps;
 use crate::limits::{Overflow, Overflows};
 use crate::orders::JobIds;
 use crate::policy::HubPolicy;
-use crate::reaper::{Reaper, Watched};
+use crate::reaper::{Reaper, Timing, Watched};
 use crate::select::Decision;
 use crate::track::{Finished, Link, Stage, Track};
 use lr_abstractions::{
@@ -32,7 +32,6 @@ pub type ReloadLogging = Arc<dyn Fn() -> Result<(), String> + Send + Sync>;
 pub type ReloadPolicy = Arc<dyn Fn() -> Result<HubPolicy, String> + Send + Sync>;
 
 const EVENT_QUEUE: usize = 1024;
-const TICK: Duration = Duration::from_secs(1);
 pub(crate) const MOVE_CHECK_S: u64 = 15;
 pub(crate) const MOVE_PAUSE_S: u64 = 60;
 /// How long a broker that refused an order at intake is not offered that order again: the cause
@@ -150,6 +149,7 @@ pub struct Hub {
     deps: HubDeps,
     reload_logging: Option<ReloadLogging>,
     reload_policy: Option<ReloadPolicy>,
+    timing: Timing,
 }
 
 impl Hub {
@@ -159,7 +159,14 @@ impl Hub {
             deps,
             reload_logging: None,
             reload_policy: None,
+            timing: Timing::default(),
         }
+    }
+
+    /// Runs the dead-submitter rule on the given schedule instead of the production one.
+    pub fn with_reaper_timing(mut self, timing: Timing) -> Hub {
+        self.timing = timing;
+        self
     }
 
     /// The hub answers `reload` on its CLI channel by taking the policy `reload` returns; an
@@ -182,6 +189,7 @@ impl Hub {
         let (released_tx, released_rx) = oneshot::channel::<()>();
         let reload_logging = self.reload_logging;
         let reload_policy = self.reload_policy;
+        let timing = self.timing;
         let shared = Arc::new(Shared {
             reload_logging,
             reload_policy,
@@ -209,7 +217,7 @@ impl Hub {
             submitted: BTreeMap::new(),
             watching: BTreeSet::new(),
             ids: JobIds::default(),
-            reaper: Reaper::new(d.clock.now()),
+            reaper: Reaper::with_timing(d.clock.now(), timing),
             tx: tx.clone(),
             clients: Vec::new(),
             next_outbox_sample: d.clock.now(),
@@ -233,7 +241,7 @@ impl Hub {
         let clock = d.clock;
         let ticks = tokio::spawn(async move {
             loop {
-                clock.sleep(TICK).await;
+                clock.sleep(timing.tick).await;
                 if tick_tx.send(Event::Tick).await.is_err() {
                     return;
                 }
