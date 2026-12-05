@@ -310,12 +310,7 @@ pub async fn track(layout: &Layout, jobs: Vec<JobId>, pulse: std::sync::Arc<Puls
 /// The body of [`track`] over what it reads: `explain` gives the text the hub explains an order
 /// with, `next` the next event of the hub or `None` when the stream ends. An order whose
 /// explanation failed stays counted as waiting.
-pub async fn track_with<X, XF, R, RF>(
-    jobs: &[JobId],
-    pulse: &Pulse,
-    explain: X,
-    mut next: R,
-) -> !
+pub async fn track_with<X, XF, R, RF>(jobs: &[JobId], pulse: &Pulse, explain: X, mut next: R) -> !
 where
     X: Fn(JobId) -> XF,
     XF: std::future::Future<Output = Result<String, String>>,

@@ -359,11 +359,12 @@ fn the_return_after_an_hour_names_both_causes() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn track_keeps_an_order_whose_first_explanation_failed_as_waiting_and_the_heartbeat_goes_on() {
+async fn track_keeps_an_order_with_a_failed_first_explanation_as_waiting() {
     let a = JobId("a".into());
     let b = JobId("b".into());
     let pulse = Arc::new(Pulse::default());
-    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<QueueEvent>();
+    let (tx, rx) = tokio::sync::mpsc::unbounded_channel::<QueueEvent>();
+    let rx = Arc::new(tokio::sync::Mutex::new(rx));
     let jobs = vec![a.clone(), b.clone()];
     let tracked = pulse.clone();
     let task = tokio::spawn(async move {
@@ -377,7 +378,10 @@ async fn track_keeps_an_order_whose_first_explanation_failed_as_waiting_and_the_
                     Ok("waits for runner r1".to_string())
                 }
             },
-            || async { rx.recv().await },
+            || {
+                let rx = rx.clone();
+                async move { rx.lock().await.recv().await }
+            },
         )
         .await
     });
