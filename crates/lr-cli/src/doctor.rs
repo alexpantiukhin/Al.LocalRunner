@@ -918,35 +918,63 @@ pub fn unmanaged_checks(infos: &[lr_proto::RunnerInfo], facts: &dyn HookFacts) -
     out
 }
 
-/// Names of the unmanaged runners stored in the `broker.db` of the state directory `root`;
-/// `None` when there is no such database or it cannot be read.
-pub async fn unmanaged_names_in(root: &Path) -> Option<Vec<String>> {
+/// What this machine knows about the unmanaged runners registered in its own broker.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum LocalUnmanaged {
+    /// There is no `broker.db` in the state directory of the broker.
+    NoDb,
+    /// The names stored in `broker.db`.
+    Names(Vec<String>),
+    /// `broker.db` exists and cannot be read; the cause.
+    Unreadable(String),
+}
+
+/// Reads the names of the unmanaged runners stored in the `broker.db` of the state directory
+/// `root`, telling a missing file from one that cannot be opened or read.
+pub async fn unmanaged_names_in(root: &Path) -> LocalUnmanaged {
     use lr_abstractions::BrokerStore;
     let db = root.join("broker.db");
     if !db.exists() {
-        return None;
+        return LocalUnmanaged::NoDb;
     }
-    let store = lr_store::SqliteBrokerStore::open(&db).ok()?;
-    let rows = store.unmanaged().await.ok()?;
-    Some(rows.into_iter().map(|r| r.name).collect())
+    let store = match lr_store::SqliteBrokerStore::open(&db) {
+        Ok(s) => s,
+        Err(e) => return LocalUnmanaged::Unreadable(format!("{}: {e}", db.display())),
+    };
+    match store.unmanaged().await {
+        Ok(rows) => LocalUnmanaged::Names(rows.into_iter().map(|r| r.name).collect()),
+        Err(e) => LocalUnmanaged::Unreadable(format!("{}: {e}", db.display())),
+    }
+}
+
+fn problem_broker(problem: &str) -> Option<&str> {
+    problem.strip_prefix("broker ")?.split(' ').next()
 }
 
 /// One warning per broker problem of the runners listing (a broker that cannot be reached). The
-/// state of its unmanaged runners is unknown from here; `known` is the names stored in the
-/// `broker.db` of this machine (`None`: there is none), which the line lists.
-pub fn unmanaged_unreachable_checks(problems: &[String], known: Option<&[String]>) -> Vec<Check> {
-    let which = match known {
-        None => "which unmanaged runners are registered in it is unknown too (no broker.db on this machine)".to_string(),
-        Some([]) => "none registered in the broker.db of this machine".to_string(),
-        Some(names) => format!(
-            "registered in the broker.db of this machine: {}",
-            names.join(", ")
-        ),
-    };
+/// state of its unmanaged runners is unknown from here. For the broker of this machine
+/// (`local`) the line also says what its `broker.db` holds, as `local` describes; every other
+/// broker lives on another machine and its runners stay unknown.
+pub fn unmanaged_unreachable_checks(problems: &[String], local: &LocalUnmanaged) -> Vec<Check> {
     problems
         .iter()
         .filter(|p| p.contains("unreachable"))
         .map(|p| {
+            let which = if problem_broker(p) != Some(lr_hub::LOCAL_BROKER) {
+                "which unmanaged runners are registered in it is unknown too: it runs on another machine".to_string()
+            } else {
+                match local {
+                    LocalUnmanaged::NoDb => "which unmanaged runners are registered in it is unknown too: no broker.db in the state directory of this machine".to_string(),
+                    LocalUnmanaged::Names(n) if n.is_empty() => "none registered in the broker.db of this machine".to_string(),
+                    LocalUnmanaged::Names(n) => format!(
+                        "registered in the broker.db of this machine: {}",
+                        n.join(", ")
+                    ),
+                    LocalUnmanaged::Unreadable(why) => format!(
+                        "which unmanaged runners are registered in it is unknown too: broker.db cannot be read ({why})"
+                    ),
+                }
+            };
             check(
                 "unmanaged runners",
                 Status::Warn,
@@ -958,17 +986,26 @@ pub fn unmanaged_unreachable_checks(problems: &[String], known: Option<&[String]
         .collect()
 }
 
+/// [`unmanaged_unreachable_checks`] with the `broker.db` of the broker of `layout`: the
+/// service's state directory when the broker runs as the OS service.
+pub async fn unmanaged_unreachable_for(layout: &Layout, problems: &[String]) -> Vec<Check> {
+    if !problems.iter().any(|p| p.contains("unreachable")) {
+        return Vec::new();
+    }
+    let root = if layout.broker_is_service() {
+        crate::paths::service_root()
+    } else {
+        layout.root.clone()
+    };
+    unmanaged_unreachable_checks(problems, &unmanaged_names_in(&root).await)
+}
+
 async fn runner_versions(layout: &Layout, out: &mut Vec<Check>) {
     let Ok(client) = crate::commands::jobs::hub(layout).await else {
         return;
     };
     if let Ok((per, problems)) = crate::commands::read_cmd::fetch_runners(&client, None).await {
-        let known = if problems.iter().any(|p| p.contains("unreachable")) {
-            unmanaged_names_in(&layout.root).await
-        } else {
-            None
-        };
-        out.extend(unmanaged_unreachable_checks(&problems, known.as_deref()));
+        out.extend(unmanaged_unreachable_for(layout, &problems).await);
         out.extend(runner_version_checks(&per, env!("CARGO_PKG_VERSION")));
         out.extend(runner_program_checks(&per, &layout.runner_names()));
         out.extend(runner_disk_checks(&per));
