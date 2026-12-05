@@ -170,6 +170,44 @@ Haiku 5.5 for tasks 1 and 12; Opus 5.5 for tasks 4 and 8; Sonnet 5.5 for every o
 - [ ] **Step 2:** On `alexpantiukhin/lr305-hook-probe` with an Actions runner in Docker (prefix `lr305-`, fresh registration token, never the real `ci` runner): cancel of a waiting hook, `--max-wait`, TTL expiry, broker restart with a held slot, `.sh` hooks, hooks written by hand before `unmanaged add`. Use an isolated state directory, not the live service.
 - [ ] **Step 3:** One comment per item in #318 with what was seen; a deviation from the documented behavior is filed as its own bug and fixed in this branch if small. Remove the container, volume and image by name.
 
+### Task 14: slots in the queue views: waiting slot row, no virtual runner among the unsuitable, slot visible under a filter (tails 1-3 of the review of 2026-12-05)
+
+**Files:** Modify: the broker read side (`crates/lr-broker/src/engine/read.rs` and the slot view code that Task 8 touched), `crates/lr-proto/src/api.rs`, `crates/lr-cli/src/view.rs`, `crates/lr-cli/src/commands/` (status), `crates/lr-dashboard/src/page.js`, tests next to them (`crates/lr-broker/tests/slots.rs`, lr-cli suite_6 view tests, the dashboard test), README pair, architecture pair, `plugin/skills/status-runner/SKILL.md`, `.github/release-notes.md`.
+
+**Interfaces:** Consumes: Task 8 (a held slot is a Running row; the waiting reason names the slot via `detail.blocking`; JSON only gets additive fields).
+
+User decisions (binding): (1) A slot that is WAITING (the hook asked, the pool is busy) is shown as a row in the queue: state Waiting, the unmanaged runner name, how long it waits, what it waits for, marked as a slot, in `status`, `status --json` (additive field) and on the Queue tab of the dashboard; today it appears only as `waiting` in the unmanaged block. (2) `status <job>` must not list the virtual runner of slots under "runners that do not suit it": the reason line naming the slot already says it. (3) Under a filter (project, label, source) of `status`, a held slot is still shown when some order that passes the filter is blocked by it (its `detail.blocking` names the slot); otherwise a slot is hidden as now.
+
+- [ ] **Step 1:** Write failing tests: broker-side (a waiting slot appears among the queue rows with the new additive fields; the filtered status keeps the blocking slot and drops an unrelated one), CLI view (text of the waiting row), dashboard (Queue tab row and its details), status <job> (no virtual runner among the unsuitable).
+- [ ] **Step 2:** Implement; keep every existing JSON field and text.
+- [ ] **Step 3:** Update README pair, architecture pair and the status-runner skill and add a release notes line; commit `fix: ...` per decision.
+
+### Task 15: `unmanaged add` takes `--max-wait` and `--ttl` (tail 4)
+
+**Files:** Modify: the `unmanaged add` command and the hook writers (`crates/lr-cli/src/commands/` unmanaged code and the `write_hooks` module with its tests in `crates/lr-cli/tests/suite_6/`), README pair, architecture pair if they describe the hooks, `plugin/skills/install-runner/SKILL.md` (and `plugin/shared/os/*.md` if hooks are quoted), `.github/release-notes.md`.
+
+**Interfaces:** the generated hooks already accept a max wait and a TTL for `localrunner slot acquire` (read the flags of `localrunner slot acquire --help` in the code): `unmanaged add` gets `--max-wait <duration>` and `--ttl <duration>` (only the one that is missing; `--ttl` may exist already) and writes them into the generated hooks in the same format the commands accept; no flag keeps today's hooks byte for byte.
+
+- [ ] **Step 1:** Failing tests: hooks written with `--max-wait 20s` contain it for both `.cmd`/`.ps1` and `.sh`; without flags the files are unchanged; an invalid duration is refused with the existing duration error text.
+- [ ] **Step 2:** Implement; the owner marker logic of `add`/`remove` is unchanged.
+- [ ] **Step 3:** Docs and skill, release notes line; commit `feat: ...`.
+
+### Task 16: test hook for the reaper period, `sender_gone` fast (tail 6)
+
+**Files:** Modify: the reaper (find `CHECK_PERIOD_S` and `CONFIRM_AFTER_S` in `crates/`), `crates/lr-cli/tests/suite_5/` test `sender_gone`.
+
+- [ ] **Step 1:** The `sender_gone` test takes about 7.3 s because the reaper period (5 s) and the confirm delay (2 s) run in real time. Add a test-only way to set the periods (a constructor parameter or a hook the test passes; production values and the spec 7.3 constants stay the defaults and are not changed) and make the test use short values. The test must synchronize on an event of the reaper (a reaped order, an SSE or queue event), not on sleeps; no from_secs of 30 s or more.
+- [ ] **Step 2:** The same behavior is still checked (the order of a vanished sender is cancelled after the confirm delay); a second test keeps the default periods as constants (the values 5 and 2 are asserted without running them).
+- [ ] **Step 3:** Commit `test: ...`; measure the `sender_gone` duration before and after and put it in the commit message.
+
+### Task 17: a test through `track()` and the doctor message for an unsupported schema (tails 7 and 11)
+
+**Files:** Modify: `crates/lr-cli/src/commands/wait_events.rs` tests / `crates/lr-cli/tests/suite_6/wait_events.rs`; `crates/lr-cli/src/doctor.rs` and `crates/lr-cli/tests/suite_2/doctor_checks.rs`.
+
+- [ ] **Step 1 (tail 7):** Add a paused-clock test that drives `track()` itself with an explanation call that fails for the first request of one job (a fake of the explain call): the job stays in the tracked set as waiting, another job finishing does not make the aggregate finished, the heartbeat keeps printing. If `track()` cannot be driven without a seam, add the smallest seam (a parameter, not a hook in production paths).
+- [ ] **Step 2 (tail 11):** When `doctor` opens `broker.db` read-only and the schema version differs from the build's, the doctor line must say the found version and the expected version and what to do (start the broker once so it migrates, or upgrade/downgrade the binary to match). Check the current text; add the missing parts; the test with the older-schema file asserts the text and that the file bytes are unchanged.
+- [ ] **Step 3:** Commit `test: ...` and `fix: ...`.
+
 ---
 
 ### Final steps
