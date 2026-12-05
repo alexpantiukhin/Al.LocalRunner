@@ -932,7 +932,7 @@ mod unmanaged_doctor {
                 .to_string(),
             "broker x is not known to this hub".to_string(),
         ];
-        let found = unmanaged_unreachable_checks(&problems);
+        let found = unmanaged_unreachable_checks(&problems, None);
         assert_eq!(found.len(), 1, "{found:?}");
         assert_eq!(found[0].status, Status::Warn);
         assert!(
@@ -945,7 +945,71 @@ mod unmanaged_doctor {
             "{:?}",
             found[0]
         );
-        assert!(unmanaged_unreachable_checks(&[]).is_empty());
+        assert!(unmanaged_unreachable_checks(&[], None).is_empty());
+    }
+
+    fn unreachable_problem() -> Vec<String> {
+        vec![
+            "broker local unreachable since 2026-12-04 10:00:00Z (the hub retries on its own)"
+                .to_string(),
+        ]
+    }
+
+    async fn broker_db_with(rows: &[&str]) -> crate::common::TempDir {
+        use lr_abstractions::{BrokerStore, UnmanagedRow};
+        let dir = crate::common::TempDir::new("unmanaged-unreachable");
+        let store = lr_store::SqliteBrokerStore::open(&dir.path().join("broker.db")).unwrap();
+        for name in rows {
+            store
+                .put_unmanaged(UnmanagedRow {
+                    name: (*name).into(),
+                    kind: "github-actions".into(),
+                    dir: None,
+                    ttl_s: 60,
+                    registered_at: Timestamp(NOW),
+                    last_hook_at: None,
+                    last_hook: None,
+                })
+                .await
+                .unwrap();
+        }
+        drop(store);
+        dir
+    }
+
+    #[tokio::test]
+    async fn doctor_names_unmanaged_runners_when_the_broker_is_unreachable() {
+        use lr_cli::doctor::{unmanaged_names_in, unmanaged_unreachable_checks};
+        let dir = broker_db_with(&["ci-a", "ci-b"]).await;
+        let names = unmanaged_names_in(dir.path()).await;
+        let found = unmanaged_unreachable_checks(&unreachable_problem(), names.as_deref());
+        assert_eq!(found.len(), 1, "{found:?}");
+        let d = &found[0].detail;
+        assert!(d.contains("ci-a") && d.contains("ci-b"), "{d}");
+        assert!(d.contains("unknown"), "{d}");
+        assert!(!d.contains("if any"), "{d}");
+    }
+
+    #[tokio::test]
+    async fn doctor_says_none_registered_when_the_unreachable_broker_has_no_unmanaged_rows() {
+        use lr_cli::doctor::{unmanaged_names_in, unmanaged_unreachable_checks};
+        let dir = broker_db_with(&[]).await;
+        let names = unmanaged_names_in(dir.path()).await;
+        let found = unmanaged_unreachable_checks(&unreachable_problem(), names.as_deref());
+        let d = &found[0].detail;
+        assert!(d.contains("none registered"), "{d}");
+        assert!(!d.contains("if any"), "{d}");
+    }
+
+    #[tokio::test]
+    async fn doctor_says_the_names_are_unknown_when_there_is_no_broker_db_here() {
+        use lr_cli::doctor::{unmanaged_names_in, unmanaged_unreachable_checks};
+        let dir = crate::common::TempDir::new("unmanaged-no-db");
+        assert_eq!(unmanaged_names_in(dir.path()).await, None);
+        let found = unmanaged_unreachable_checks(&unreachable_problem(), None);
+        let d = &found[0].detail;
+        assert!(d.contains("unknown"), "{d}");
+        assert!(!d.contains("if any"), "{d}");
     }
 
     #[test]
