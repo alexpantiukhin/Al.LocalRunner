@@ -175,3 +175,40 @@ async fn hub_lines_name_a_broker_that_went_away() {
     broker.stopped().await;
     remove(dir).await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn doctor_names_the_unmanaged_runners_of_a_broker_that_went_away() {
+    let dir = TempDir::new("e2e-unmanaged-unreachable");
+    let layout = layout(&dir, "machine", "");
+    let broker = start_broker(&layout, false).await.expect("broker starts");
+    let hub_role = start_hub(&layout, false).await.expect("hub starts");
+    let actions = dir.path().join("actions-runner");
+    std::fs::create_dir_all(&actions).unwrap();
+    let added = lr_cli::commands::unmanaged_cmd::add_with(
+        &layout,
+        std::path::Path::new(env!("CARGO_BIN_EXE_localrunner")),
+        lr_cli::os_service::Os::current(),
+        "ci-gone",
+        lr_cli::commands::args::UnmanagedKindArg::Actions,
+        Some(&actions),
+        std::time::Duration::from_secs(3600),
+    )
+    .await;
+    assert_eq!(added.code, 0, "{added:?}");
+
+    broker.stopped().await;
+    broker_gone(&layout).await;
+    let detail = until_hub(&layout, "doctor to name the unmanaged runner", || async {
+        lr_cli::doctor::checks_with(&layout, false)
+            .await
+            .into_iter()
+            .find(|c| c.name == "unmanaged runners")
+            .map(|c| c.detail)
+    })
+    .await;
+    assert!(detail.contains("ci-gone"), "{detail}");
+    assert!(detail.contains("unknown"), "{detail}");
+
+    hub_role.stopped().await;
+    remove(dir).await;
+}
