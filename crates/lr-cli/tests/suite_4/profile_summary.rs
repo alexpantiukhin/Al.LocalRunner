@@ -652,7 +652,7 @@ async fn a_profile_refused_for_its_platform_is_not_asked_of_the_hub_again() {
     let profiles = parse_profiles(&format!("{LISTED}{UNLISTED}")).unwrap();
     let shape = Shape {
         platform: Some("bogus".into()),
-        ..Shape::default()
+        ..run(300, 512, 1)
     };
     let list = hub_fits(&client, &profiles, &shape).await.unwrap();
     assert_eq!(list.len(), 1, "{list:?}");
