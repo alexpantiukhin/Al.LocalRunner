@@ -47,6 +47,30 @@ async fn several_platforms_without_platform_flag_ask_to_choose_one() {
 }
 
 #[tokio::test]
+async fn an_unlisted_platform_is_refused_before_any_order_and_names_the_listed_ones() {
+    let mut rig = Rig::new();
+    rig.join("lan1").await;
+    let lan = rig.broker("lan1", Zone::Lan, Script::linux(Zone::Lan));
+    rig.start();
+    until(&lan, "connected", || lan.resumed()).await;
+    let cli = rig.cli().await;
+    cli.send(CliRequest::Submit(submit("remote", Some("bogus")))).await;
+    match cli.reply().await {
+        CliReply::Error(e) => {
+            assert_eq!(e.code, ProtocolErrorCode::Malformed);
+            assert_eq!(
+                e.message,
+                "profile `remote` does not support platform `bogus`: it lists linux"
+            );
+        }
+        other => panic!("{other:?}"),
+    }
+    settle().await;
+    assert!(rig.pending().await.is_empty(), "no order, no JobId");
+    assert!(lan.orders().is_empty());
+}
+
+#[tokio::test]
 async fn trimmed_timeout_line_reaches_the_waiting_cli() {
     let mut rig = Rig::new();
     let local = rig.local_broker(Script::local_runner().on_order(OnOrder::Silent));

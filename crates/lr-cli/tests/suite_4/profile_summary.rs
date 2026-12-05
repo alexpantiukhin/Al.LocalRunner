@@ -642,3 +642,24 @@ fn profile_check_notes_a_platform_on_a_profile_without_platforms() {
         notes[0].1
     );
 }
+
+#[tokio::test]
+async fn a_profile_refused_for_its_platform_is_not_asked_of_the_hub_again() {
+    let (client, seen) = fake_hub(&["home"], two_brokers()).await;
+    let profiles = parse_profiles(&format!("{LISTED}{UNLISTED}")).unwrap();
+    let shape = Shape {
+        platform: Some("bogus".into()),
+        ..Shape::default()
+    };
+    let list = hub_fits(&client, &profiles, &shape).await.unwrap();
+    assert_eq!(list.len(), 1, "{list:?}");
+    assert_eq!(list[0].profile, "q");
+    assert!(list[0].error.is_none());
+    let reads = seen
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|r| matches!(r, CliRequest::Read(_)))
+        .count();
+    assert_eq!(reads, 1);
+}

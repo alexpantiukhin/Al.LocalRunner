@@ -202,3 +202,69 @@ fn the_flags_of_the_run_are_taken_as_submit_takes_them() {
     let zero = check(dir.path(), GOOD, &["--cpu", "0"]);
     assert_eq!(zero.status.code(), Some(2), "{}", err(&zero));
 }
+
+const LISTED: &str = "[profile.p]\ncommand = \"true\"\ntimeout_s = 5\nplatforms = [\"linux\"]\n[profile.p.platform.ios]\ncommand = \"true\"\n";
+
+#[test]
+fn an_unlisted_platform_fails_the_check_and_names_the_listed_ones_once() {
+    let dir = crate::common::TempDir::new("platform-refused");
+    let o = check(dir.path(), LISTED, &["p", "--platform", "bogus"]);
+    assert_eq!(o.status.code(), Some(1), "{}", err(&o));
+    let text = out(&o);
+    let lines: Vec<&str> = text.lines().filter(|l| l.contains("bogus")).collect();
+    assert_eq!(lines.len(), 1, "{text}");
+    assert!(
+        lines[0].contains("does not support platform `bogus`") && lines[0].contains("it lists ios, linux"),
+        "{text}"
+    );
+    let o = check(dir.path(), LISTED, &["p", "--platform", "bogus", "--json"]);
+    assert_eq!(o.status.code(), Some(1));
+    let v: serde_json::Value = serde_json::from_slice(&o.stdout).unwrap();
+    assert_eq!(v["ok"], false);
+    assert!(v["problems"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|p| p["check"] == "platform" && p["message"].as_str().unwrap().contains("ios, linux")));
+}
+
+#[test]
+fn a_listed_platform_passes_without_a_platform_note() {
+    let dir = crate::common::TempDir::new("platform-listed");
+    let o = check(dir.path(), LISTED, &["p", "--platform", "ios"]);
+    assert_eq!(o.status.code(), Some(0), "{}", err(&o));
+    assert!(!out(&o).contains("lists no platforms"), "{}", out(&o));
+}
+
+#[test]
+fn a_platform_on_a_profile_without_platforms_prints_the_note_and_passes() {
+    let dir = crate::common::TempDir::new("platform-note");
+    let o = check(dir.path(), GOOD, &["unit", "--platform", "bogus"]);
+    assert_eq!(o.status.code(), Some(0), "{}", err(&o));
+    assert!(
+        out(&o).contains("note: profile unit lists no platforms: --platform bogus is matched against the platform label of the runners as is"),
+        "{}",
+        out(&o)
+    );
+    let o = check(dir.path(), GOOD, &["unit", "--platform", "bogus", "--json"]);
+    let v: serde_json::Value = serde_json::from_slice(&o.stdout).unwrap();
+    assert_eq!(v["platform_notes"].as_array().unwrap().len(), 1);
+}
+
+#[test]
+fn the_help_of_platform_says_what_it_takes_on_submit_run_and_check() {
+    for args in [["submit", "--help"], ["run", "--help"], ["profile", "check"]] {
+        let mut cmd = std::process::Command::new(env!("CARGO_BIN_EXE_localrunner"));
+        cmd.args(args);
+        if args[1] == "check" {
+            cmd.arg("--help");
+        }
+        let o = cmd.output().unwrap();
+        let text = out(&o);
+        let flat = text.split_whitespace().collect::<Vec<_>>().join(" ");
+        assert!(
+            flat.contains("One of the platforms the profile lists") && flat.contains("the platform label of a runner"),
+            "{args:?}: {text}"
+        );
+    }
+}

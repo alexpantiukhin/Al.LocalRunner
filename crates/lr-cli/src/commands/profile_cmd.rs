@@ -257,6 +257,12 @@ pub async fn hub_fits(
     let (names, unreachable) = super::view::reachable(client, None).await?;
     let mut out = Vec::new();
     for p in profiles {
+        if !platform_findings(std::slice::from_ref(p), shape.platform.as_deref())
+            .0
+            .is_empty()
+        {
+            continue;
+        }
         let derived = lr_hub::order_needs(
             p.clone(),
             shape.platform.as_deref(),
