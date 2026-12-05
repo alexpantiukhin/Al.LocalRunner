@@ -1,5 +1,5 @@
-//! The environment a systemd user unit gives its process: what `doctor` and `secret list`
-//! compare an `env:` secret with for a runner that a unit starts, since the shell that runs
+//! The environment a systemd user unit gives its process: what `doctor`
+//! compares an `env:` secret with for a runner that a unit starts, since the shell that runs
 //! them is not the environment of the runner.
 
 use crate::paths::Layout;

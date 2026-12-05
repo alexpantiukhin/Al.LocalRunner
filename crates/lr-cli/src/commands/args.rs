@@ -220,13 +220,14 @@ pub enum SecretAction {
         #[arg(long)]
         restart: bool,
     },
-    /// List the secrets of a runner (all runners without a name) with their sources and whether
-    /// they give a value now; values are never printed.
+    /// List the secrets that a runner reports (all runners without a name, of every broker) with
+    /// their source kind and whether they give a value now; values are never printed. A runner
+    /// that does not answer is shown as not responding.
     List {
-        /// The runner; every runner of the installation when omitted.
+        /// The runner; every runner the hub sees when omitted.
         runner: Option<String>,
-        /// Show what the runners of this broker report; needed when runners of several brokers
-        /// share a name.
+        /// Show only the runners of this broker; an unknown broker is an error. The broker is
+        /// printed in the row when runners of several brokers share a name.
         #[arg(long)]
         broker: Option<String>,
     },
