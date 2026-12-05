@@ -318,7 +318,10 @@ fn unsupported_platform_rejected() {
 fn unlisted_platform_error_names_the_listed_values_in_every_path() {
     let p = one(MULTI);
     let text = resolve_for_platform(&p, "bogus").unwrap_err().to_string();
-    assert!(text.contains("bogus") && text.contains("android, ios"), "{text}");
+    assert!(
+        text.contains("bogus") && text.contains("android, ios"),
+        "{text}"
+    );
     let derived = lr_core::Requirements::from_profile(&p, Some("bogus")).unwrap_err();
     assert_eq!(derived.to_string(), text);
 }

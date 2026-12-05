@@ -214,13 +214,16 @@ pub struct Shape {
     pub run: lr_hub::RunResources,
 }
 
+/// Pairs of a profile name and a line about it.
+pub type PlatformFindings = Vec<(String, String)>;
+
 /// What `--platform` means for each of `profiles`: the first list holds the profiles that refuse
 /// the value as `submit` does, with the error text, the second the profiles that list no
 /// platforms, for which the value is matched against the platform label of the runners as is.
 pub fn platform_findings(
     profiles: &[Profile],
     platform: Option<&str>,
-) -> (Vec<(String, String)>, Vec<(String, String)>) {
+) -> (PlatformFindings, PlatformFindings) {
     let (mut refused, mut notes) = (Vec::new(), Vec::new());
     let Some(platform) = platform else {
         return (refused, notes);

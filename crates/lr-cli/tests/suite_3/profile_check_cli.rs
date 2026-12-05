@@ -214,18 +214,22 @@ fn an_unlisted_platform_fails_the_check_and_names_the_listed_ones_once() {
     let lines: Vec<&str> = text.lines().filter(|l| l.contains("bogus")).collect();
     assert_eq!(lines.len(), 1, "{text}");
     assert!(
-        lines[0].contains("does not support platform `bogus`") && lines[0].contains("it lists ios, linux"),
+        lines[0].contains("does not support platform `bogus`")
+            && lines[0].contains("it lists ios, linux"),
         "{text}"
     );
     let o = check(dir.path(), LISTED, &["p", "--platform", "bogus", "--json"]);
     assert_eq!(o.status.code(), Some(1));
     let v: serde_json::Value = serde_json::from_slice(&o.stdout).unwrap();
     assert_eq!(v["ok"], false);
-    assert!(v["problems"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .any(|p| p["check"] == "platform" && p["message"].as_str().unwrap().contains("ios, linux")));
+    assert!(
+        v["problems"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|p| p["check"] == "platform"
+                && p["message"].as_str().unwrap().contains("ios, linux"))
+    );
 }
 
 #[test]
@@ -253,7 +257,11 @@ fn a_platform_on_a_profile_without_platforms_prints_the_note_and_passes() {
 
 #[test]
 fn the_help_of_platform_says_what_it_takes_on_submit_run_and_check() {
-    for args in [["submit", "--help"], ["run", "--help"], ["profile", "check"]] {
+    for args in [
+        ["submit", "--help"],
+        ["run", "--help"],
+        ["profile", "check"],
+    ] {
         let mut cmd = std::process::Command::new(env!("CARGO_BIN_EXE_localrunner"));
         cmd.args(args);
         if args[1] == "check" {
@@ -263,7 +271,8 @@ fn the_help_of_platform_says_what_it_takes_on_submit_run_and_check() {
         let text = out(&o);
         let flat = text.split_whitespace().collect::<Vec<_>>().join(" ");
         assert!(
-            flat.contains("One of the platforms the profile lists") && flat.contains("the platform label of a runner"),
+            flat.contains("One of the platforms the profile lists")
+                && flat.contains("the platform label of a runner"),
             "{args:?}: {text}"
         );
     }

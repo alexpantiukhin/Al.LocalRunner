@@ -54,7 +54,8 @@ async fn an_unlisted_platform_is_refused_before_any_order_and_names_the_listed_o
     rig.start();
     until(&lan, "connected", || lan.resumed()).await;
     let cli = rig.cli().await;
-    cli.send(CliRequest::Submit(submit("remote", Some("bogus")))).await;
+    cli.send(CliRequest::Submit(submit("remote", Some("bogus"))))
+        .await;
     match cli.reply().await {
         CliReply::Error(e) => {
             assert_eq!(e.code, ProtocolErrorCode::Malformed);
