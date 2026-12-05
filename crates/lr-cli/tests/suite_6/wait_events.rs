@@ -219,7 +219,13 @@ async fn several_orders_report_running_if_any_runs_and_finished_when_all_are_don
     pulse.set_job_state("b", "waiting");
     let (lines, task) = collected(Duration::from_secs(10), pulse.clone()).await;
     advance(Duration::from_secs(10)).await;
-    pulse.observe(&QueueEvent::JobStarted { job: b.clone(), runner: "r1".into() }, &b);
+    pulse.observe(
+        &QueueEvent::JobStarted {
+            job: b.clone(),
+            runner: "r1".into(),
+        },
+        &b,
+    );
     advance(Duration::from_secs(10)).await;
     let finished = |job: &JobId| QueueEvent::JobFinished {
         job: job.clone(),

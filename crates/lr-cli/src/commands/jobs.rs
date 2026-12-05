@@ -706,38 +706,39 @@ pub async fn wait_jobs(
                 }
             };
             let main = async {
-            let mut set = tokio::task::JoinSet::new();
-            for (client, job, profile) in clients {
-                let redactor = redactor.clone();
-                set.spawn_local(async move {
-                    let ended = match client.send(&CliRequest::Wait { job: job.clone() }).await {
-                        Ok(()) => {
-                            let mut sink = |_: &str| {};
-                            let run =
-                                follow_to_end_with(&client, &job, &redactor, &mut sink, false);
-                            match timeout {
-                                Some(limit) => tokio::time::timeout(limit, run)
-                                    .await
-                                    .unwrap_or(Ok(Ended::TimedOut)),
-                                None => run.await,
+                let mut set = tokio::task::JoinSet::new();
+                for (client, job, profile) in clients {
+                    let redactor = redactor.clone();
+                    set.spawn_local(async move {
+                        let ended = match client.send(&CliRequest::Wait { job: job.clone() }).await
+                        {
+                            Ok(()) => {
+                                let mut sink = |_: &str| {};
+                                let run =
+                                    follow_to_end_with(&client, &job, &redactor, &mut sink, false);
+                                match timeout {
+                                    Some(limit) => tokio::time::timeout(limit, run)
+                                        .await
+                                        .unwrap_or(Ok(Ended::TimedOut)),
+                                    None => run.await,
+                                }
                             }
-                        }
-                        Err(e) => Err(e),
-                    };
-                    (job, profile, ended)
-                });
-            }
-            let mut code = 0;
-            while let Some(done) = set.join_next().await {
-                let (job, profile, ended) = done.map_err(|e| e.to_string())?;
-                let (line, job_code) = wait_result(&job, profile.as_deref(), ended, json);
-                println!("{line}");
-                pulse.spoke();
-                if code == 0 {
-                    code = job_code;
+                            Err(e) => Err(e),
+                        };
+                        (job, profile, ended)
+                    });
                 }
-            }
-            Ok(code)
+                let mut code = 0;
+                while let Some(done) = set.join_next().await {
+                    let (job, profile, ended) = done.map_err(|e| e.to_string())?;
+                    let (line, job_code) = wait_result(&job, profile.as_deref(), ended, json);
+                    println!("{line}");
+                    pulse.spoke();
+                    if code == 0 {
+                        code = job_code;
+                    }
+                }
+                Ok(code)
             };
             tokio::select! {
                 result = main => result,

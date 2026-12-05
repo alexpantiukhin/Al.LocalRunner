@@ -128,7 +128,7 @@ impl Pulse {
         self.spoke.notify_one();
     }
 
-/// Records the state of one order.
+    /// Records the state of one order.
     pub fn set_job_state(&self, job: &str, state: &'static str) {
         if let Ok(mut s) = self.jobs.lock() {
             s.insert(job.to_string(), state);
