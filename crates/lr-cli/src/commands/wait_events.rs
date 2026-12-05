@@ -318,9 +318,6 @@ where
     RF: std::future::Future<Output = Option<QueueEvent>>,
 {
     for job in jobs {
-        pulse.expect(&job.0);
-    }
-    for job in jobs {
         if let Ok(text) = explain(job.clone()).await {
             pulse.set_job_state(&job.0, phase_of(&text));
         }

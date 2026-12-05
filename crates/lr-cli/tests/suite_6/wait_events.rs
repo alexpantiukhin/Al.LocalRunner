@@ -365,6 +365,7 @@ async fn track_keeps_an_order_with_a_failed_first_explanation_as_waiting() {
     let pulse = Arc::new(Pulse::default());
     let (tx, rx) = tokio::sync::mpsc::unbounded_channel::<QueueEvent>();
     let rx = Arc::new(tokio::sync::Mutex::new(rx));
+    let (asked_tx, mut asked) = tokio::sync::mpsc::unbounded_channel::<()>();
     let jobs = vec![a.clone(), b.clone()];
     let tracked = pulse.clone();
     let task = tokio::spawn(async move {
@@ -380,12 +381,17 @@ async fn track_keeps_an_order_with_a_failed_first_explanation_as_waiting() {
             },
             || {
                 let rx = rx.clone();
-                async move { rx.lock().await.recv().await }
+                let asked_tx = asked_tx.clone();
+                async move {
+                    let _ = asked_tx.send(());
+                    rx.lock().await.recv().await
+                }
             },
         )
         .await
     });
     let (lines, beating) = collected(Duration::from_secs(10), pulse.clone()).await;
+    asked.recv().await.unwrap();
     assert_eq!(pulse.state(), "waiting");
     tx.send(QueueEvent::JobFinished {
         job: b.clone(),
@@ -393,7 +399,7 @@ async fn track_keeps_an_order_with_a_failed_first_explanation_as_waiting() {
         reason: None,
     })
     .unwrap();
-    advance(Duration::ZERO).await;
+    asked.recv().await.unwrap();
     assert_eq!(pulse.state(), "waiting", "a is still tracked");
     advance(Duration::from_secs(10)).await;
     advance(Duration::from_secs(10)).await;
@@ -410,7 +416,7 @@ async fn track_keeps_an_order_with_a_failed_first_explanation_as_waiting() {
         reason: None,
     })
     .unwrap();
-    advance(Duration::ZERO).await;
+    asked.recv().await.unwrap();
     assert_eq!(pulse.state(), "finished");
     task.abort();
     beating.abort();
