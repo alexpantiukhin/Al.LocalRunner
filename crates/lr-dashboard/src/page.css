@@ -45,6 +45,7 @@ tbody tr { cursor: pointer; }
 tbody tr:hover, tbody tr.sel { background: var(--sel); }
 tr.pinned { background: var(--pin); }
 tr.stale, .stale { opacity: 0.6; font-style: italic; }
+tr.slot td[data-col="job"] { font-style: italic; }
 .state-passed { color: var(--ok); }
 .state-failed, .state-timeout, .state-lost { color: var(--bad); }
 .state-cancelled, .state-cancelling, .state-rejected { color: var(--warn); }

@@ -104,6 +104,7 @@ fn step(ord: u32, state: StepState, started: Option<u64>) -> StepView {
 
 fn status() -> StatusView {
     StatusView {
+        slots: Vec::new(),
         running: vec![
             RunningView {
                 summary: summary("mine", JobState::Running, true),

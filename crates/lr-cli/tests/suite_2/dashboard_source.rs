@@ -89,6 +89,7 @@ fn broker(name: &str, available: bool) -> BrokerStatus {
 
 fn status(name: &str) -> StatusView {
     StatusView {
+        slots: Vec::new(),
         running: vec![RunningView {
             summary: summary(&format!("run-{name}"), JobState::Running),
             steps: Vec::new(),
@@ -850,4 +851,82 @@ async fn hub_source_load_returns_a_report_with_each_broker_in_a_group() {
         .map(|g| g["name"].as_str().unwrap())
         .collect();
     assert_eq!(runners, ["r-home", "r-office"]);
+}
+
+fn with_slot(inner: Answer) -> Answer {
+    Box::new(move |req| {
+        let CliRequest::Read(r) = req else {
+            return inner(req);
+        };
+        let name = r.broker.clone().unwrap();
+        let ReadRequest::Status(_) = &r.request else {
+            return inner(req);
+        };
+        let mut view = status(&name);
+        view.queue[0].wait_code = Some("memory".into());
+        view.queue[0].detail = Some(lr_proto::WaitDetail {
+            blocking: vec![lr_proto::BlockingJob {
+                job: JobId("ci (slot)".into()),
+                label: None,
+                profile: None,
+                running: true,
+                elapsed_s: 360,
+                timeout_s: 21600,
+                slot: Some("ci".into()),
+            }],
+            unnamed: 0,
+            bound_s: 21240,
+            typical_s: None,
+        });
+        view.slots = vec![lr_proto::HeldSlot {
+            runner: "ci".into(),
+            held_since: Timestamp(1_700_000_000_000),
+            held_s: 360,
+            ttl_s: 21600,
+        }];
+        CliReply::Read {
+            broker: name,
+            reply: ReadReply::Status(Box::new(view)),
+        }
+    })
+}
+
+#[tokio::test]
+async fn a_held_slot_is_a_running_row_and_the_waiting_order_names_it() {
+    let (client, _) = fake_hub(with_slot(hub(&["home"], &[], Vec::new()))).await;
+    let snap = build_snapshot(
+        &client,
+        &StatusFilter::default(),
+        false,
+        &Redactor::new(&[]),
+    )
+    .await
+    .unwrap();
+    let slot = snap
+        .jobs
+        .iter()
+        .find(|j| j.detail.summary.job == JobId("ci (slot)".into()))
+        .expect("the slot is a row");
+    assert_eq!(slot.list, DashboardList::Running);
+    assert_eq!(slot.detail.summary.state, JobState::Running);
+    assert_eq!(slot.detail.summary.runner.as_deref(), Some("ci"));
+    assert_eq!(slot.detail.summary.timeout_s, Some(21600));
+    assert_eq!(slot.slot.as_ref().map(|s| s.runner.as_str()), Some("ci"));
+    assert!(
+        !log_targets(&snap)
+            .iter()
+            .any(|(_, job)| job.0 == "ci (slot)"),
+        "a slot has no log"
+    );
+    let waiting = snap
+        .jobs
+        .iter()
+        .find(|j| j.detail.summary.job == JobId("wait-home".into()))
+        .expect("the waiting order");
+    let wait = waiting.detail.wait_reason.as_deref().unwrap();
+    assert!(
+        wait.starts_with("waits for the slot of ci (held 6 min): runner of home busy"),
+        "{wait}"
+    );
+    assert!(wait.contains("by the slot TTL"), "{wait}");
 }

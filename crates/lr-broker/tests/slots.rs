@@ -129,6 +129,25 @@ async fn end_j1(r: &Conn) {
     r.send(&result("j1", 1, JobState::Passed, 0)).await;
 }
 
+fn status_of(reply: ReadReply) -> StatusView {
+    match reply {
+        ReadReply::Status(v) => *v,
+        other => panic!("expected status, got {other:?}"),
+    }
+}
+
+async fn held_with_a_waiting_order(h: &Harness, ttl_s: u64) -> (Conn, Conn, Conn) {
+    let r = h.member_runner("r1", "10.0.0.7", linux()).await;
+    let mut hook = h.local_slot("alex").await;
+    added(&mut hook, "ci", ttl_s).await;
+    hook.send(&acquire("ci")).await;
+    granted(&mut hook).await;
+    let mut agent = h.member_hub("laptop", "agent", "10.0.0.20").await;
+    agent.send(&order("j2", req(512, 1, 600))).await;
+    assert!(agent.accepted().await.waiting.is_some());
+    (r, hook, agent)
+}
+
 fn explain_of(job: &str) -> ReadRequest {
     ReadRequest::Explain {
         job: JobId(job.into()),
@@ -1168,4 +1187,84 @@ async fn re_adding_with_another_directory_is_refused_and_the_same_one_keeps_the_
     let (_, u) = unmanaged_of(&mut hook, "ci").await.expect("registered");
     assert_eq!(u.hooks_seen_at, Some(Timestamp(START).plus_secs(5)));
     assert_eq!(u.last_hook.as_deref(), Some("acquire"));
+}
+
+#[tokio::test]
+async fn a_waiting_order_names_the_slot_that_holds_the_pool() {
+    let h = Harness::start("");
+    let (_r, _hook, mut agent) = held_with_a_waiting_order(&h, 21600).await;
+    h.clock.advance(Duration::from_secs(20));
+    let ReadReply::Explain { detail, text, .. } = agent.read(explain_of("j2")).await else {
+        panic!("explain")
+    };
+    assert!(
+        text.starts_with("waits for the slot of ci (held 20 s): "),
+        "{text}"
+    );
+    let detail = detail.expect("a capacity wait has a detail");
+    let slot = detail
+        .blocking
+        .iter()
+        .find(|b| b.slot.is_some())
+        .expect("the slot is among the blockers");
+    assert_eq!(slot.slot.as_deref(), Some("ci"));
+    assert_eq!((slot.elapsed_s, slot.timeout_s), (20, 21600));
+    let view = status_of(
+        agent
+            .read(ReadRequest::Status(StatusFilter::default()))
+            .await,
+    );
+    let waiting = view.queue[0].detail.as_ref().expect("detail in status");
+    assert_eq!(
+        waiting.slot_wait().as_deref(),
+        Some("waits for the slot of ci (held 20 s)")
+    );
+}
+
+#[tokio::test]
+async fn a_held_slot_is_a_running_row() {
+    let h = Harness::start("");
+    let (_r, mut hook, mut agent) = held_with_a_waiting_order(&h, 3600).await;
+    h.clock.advance(Duration::from_secs(20));
+    let view = status_of(
+        agent
+            .read(ReadRequest::Status(StatusFilter::default()))
+            .await,
+    );
+    assert_eq!(
+        view.slots,
+        vec![HeldSlot {
+            runner: "ci".into(),
+            held_since: Timestamp(START),
+            held_s: 20,
+            ttl_s: 3600,
+        }]
+    );
+    let filtered = StatusFilter {
+        label: Some("agent".into()),
+        ..StatusFilter::default()
+    };
+    let view = status_of(agent.read(ReadRequest::Status(filtered)).await);
+    assert!(view.slots.is_empty(), "{view:?}");
+    assert!(released(&mut hook, "ci").await);
+    let view = status_of(
+        agent
+            .read(ReadRequest::Status(StatusFilter::default()))
+            .await,
+    );
+    assert!(view.slots.is_empty(), "{view:?}");
+}
+
+#[tokio::test]
+async fn the_bound_does_not_present_the_slot_ttl_as_the_hold() {
+    let h = Harness::start("");
+    let (_r, _hook, mut agent) = held_with_a_waiting_order(&h, 21600).await;
+    let ReadReply::Explain { text, .. } = agent.read(explain_of("j2")).await else {
+        panic!("explain")
+    };
+    assert!(!text.contains("no later than"), "{text}");
+    assert!(
+        text.contains("up to 6 h 0 min by the slot TTL, a ceiling and not a forecast"),
+        "{text}"
+    );
 }

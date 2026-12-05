@@ -12,8 +12,9 @@ use crate::render::{Cell, Out, Table, Tone};
 use lr_core::{JobId, Timestamp};
 use lr_obs::Redactor;
 use lr_proto::{
-    BrokerStatus, CliRead, CliReply, CliRequest, JobDetail, JobSummary, QueueItem, ReadReply,
-    ReadRequest, RecentFilter, RunnerInfo, RunnerLiveness, StatusFilter, StatusView, WireSource,
+    BrokerStatus, CliRead, CliReply, CliRequest, HeldSlot, JobDetail, JobSummary, QueueItem,
+    ReadReply, ReadRequest, RecentFilter, RunnerInfo, RunnerLiveness, StatusFilter, StatusView,
+    WireSource,
 };
 use serde_json::{json, Map, Value};
 
@@ -54,6 +55,7 @@ pub fn status_json(views: &[(String, StatusView)]) -> Value {
                     "detail": q.detail,
                 }))).collect::<Vec<_>>(),
                 "recent": v.recent.iter().map(|s| item(s, Value::Object(Map::new()))).collect::<Vec<_>>(),
+                "slots": v.slots,
             })
         })
         .collect();
@@ -155,7 +157,7 @@ pub fn status_lines(views: &[(String, StatusView)], now: Timestamp, out: &Out) -
             v.pool.used_cpu,
             v.pool.total_cpu
         ));
-        if v.running.is_empty() && v.queue.is_empty() {
+        if v.running.is_empty() && v.queue.is_empty() && v.slots.is_empty() {
             lines.push("  (no jobs)".into());
             continue;
         }
@@ -190,12 +192,16 @@ pub fn status_lines(views: &[(String, StatusView)], now: Timestamp, out: &Out) -
             table.row(row);
             notes.push(note);
         }
+        for s in &v.slots {
+            table.row(slot_row(s));
+            notes.push(None);
+        }
         for q in &v.queue {
-            let why = q
-                .wait_reason
-                .as_deref()
-                .map(|w| format!("#{} waits: {w}{}", q.position, wait_tail(q)))
-                .unwrap_or_else(|| format!("#{}", q.position));
+            let why = match wait_text(q) {
+                Some(text) if slot_wait(q).is_some() => format!("#{} {text}", q.position),
+                Some(text) => format!("#{} waits: {text}", q.position),
+                None => format!("#{}", q.position),
+            };
             let priority = q
                 .priority
                 .map(|p| format!("  priority {p}"))
@@ -214,6 +220,38 @@ pub fn status_lines(views: &[(String, StatusView)], now: Timestamp, out: &Out) -
         }
     }
     lines
+}
+
+fn slot_row(s: &HeldSlot) -> Vec<Cell> {
+    vec![
+        Cell::plain(format!("{} (slot)", s.runner)),
+        Cell::new("Running", Tone::Ok),
+        Cell::dim("-"),
+        Cell::dim("-"),
+        Cell::dim("-"),
+        Cell::plain(s.runner.clone()),
+        Cell::plain(format_ms(s.held_s.saturating_mul(1000))),
+        Cell::plain(format!(
+            "slot of the unmanaged runner, TTL {} (a ceiling: the hook releases it when its job ends)",
+            format_ms(s.ttl_s.saturating_mul(1000))
+        )),
+    ]
+}
+
+fn slot_wait(q: &QueueItem) -> Option<String> {
+    q.detail.as_ref().and_then(|d| d.slot_wait())
+}
+
+/// The wait of a queued order as `status` and the dashboard show it: the reason with who holds
+/// the runner and the upper bound, led by the held slot that blocks it
+/// (`waits for the slot of ci (held 6 min): ...`); `None` without a reason.
+pub fn wait_text(q: &QueueItem) -> Option<String> {
+    let w = q.wait_reason.as_deref()?;
+    let tail = wait_tail(q);
+    Some(match slot_wait(q) {
+        Some(slot) => format!("{slot}: {w}{tail}"),
+        None => format!("{w}{tail}"),
+    })
 }
 
 /// What follows the reason of a waiting order in `status`: who holds the runner and the upper
@@ -861,6 +899,7 @@ pub async fn status(layout: &Layout, args: StatusArgs, json_out: bool) -> Result
             views.push((
                 "hub".to_string(),
                 StatusView {
+                    slots: Vec::new(),
                     running: Vec::new(),
                     queue: Vec::new(),
                     recent: refused,

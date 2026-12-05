@@ -13,8 +13,8 @@ use lr_core::{
     Declared, Endpoint, JobId, Order, QueueEntry, RunnerView, Timestamp, Zone, SLOT_PREFIX,
 };
 use lr_proto::{
-    BlockingJob, BrokerToHub, ProtocolError, ProtocolErrorCode, QueueEvent, RunnerInfo, RunnerKind,
-    RunnerLiveness, SlotDenied, SlotGranted, SlotReleased, UnmanagedAdd, UnmanagedInfo,
+    BlockingJob, BrokerToHub, HeldSlot, ProtocolError, ProtocolErrorCode, QueueEvent, RunnerInfo,
+    RunnerKind, RunnerLiveness, SlotDenied, SlotGranted, SlotReleased, UnmanagedAdd, UnmanagedInfo,
     UnmanagedKind, UnmanagedState, WireCapabilities,
 };
 use std::collections::{BTreeMap, BTreeSet};
@@ -544,6 +544,21 @@ impl Engine {
                 running: true,
                 elapsed_s: now.millis_since(row.taken_at) / 1000,
                 timeout_s: row.expires_at.millis_since(row.taken_at) / 1000,
+                slot: Some(row.name.clone()),
+            })
+            .collect()
+    }
+
+    /// The held slots as rows of `status`, shown with the running jobs.
+    pub(crate) fn held_slot_rows(&self, now: Timestamp) -> Vec<HeldSlot> {
+        self.reserves
+            .values()
+            .filter(|row| self.is_slot_row(&row.name))
+            .map(|row| HeldSlot {
+                runner: row.name.clone(),
+                held_since: row.taken_at,
+                held_s: now.millis_since(row.taken_at) / 1000,
+                ttl_s: row.expires_at.millis_since(row.taken_at) / 1000,
             })
             .collect()
     }

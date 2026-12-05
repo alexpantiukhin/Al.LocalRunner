@@ -310,6 +310,11 @@ impl Engine {
         let recent = self.recent(viewer, &f, limit as u64).await;
         let used = self.running_jobs();
         let pool = self.policy.policy().pool();
+        let filtered = f.project.is_some() || f.label.is_some() || f.source.is_some();
+        let slots = match filtered {
+            true => Vec::new(),
+            false => self.held_slot_rows(self.now()),
+        };
         StatusView {
             running,
             queue,
@@ -322,6 +327,7 @@ impl Engine {
             },
             next,
             queue_total: Some(queue_total),
+            slots,
         }
     }
 
@@ -429,7 +435,10 @@ impl Engine {
                         .as_ref()
                         .map(|d| format!("; {}", d.bound()))
                         .unwrap_or_default();
-                    format!("waits: {w}{holders}{bound}")
+                    match detail.as_ref().and_then(|d| d.slot_wait()) {
+                        Some(slot) => format!("{slot}: {w}{holders}{bound}"),
+                        None => format!("waits: {w}{holders}{bound}"),
+                    }
                 }
                 _ => "waits in the queue".to_string(),
             },
@@ -524,6 +533,7 @@ impl Engine {
                     running,
                     elapsed_s,
                     timeout_s,
+                    slot: None,
                 }),
                 false => detail.unnamed += 1,
             }

@@ -1,4 +1,4 @@
-use crate::api::{JobDetail, PoolLoad, QueueEvent, RunnerInfo};
+use crate::api::{HeldSlot, JobDetail, PoolLoad, QueueEvent, RunnerInfo};
 use crate::card_rows::CardRow;
 use crate::ipc::BrokerStatus;
 use lr_core::Timestamp;
@@ -52,6 +52,9 @@ pub struct DashboardJob {
     /// when the broker gave none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub needs: Vec<CardRow>,
+    /// The held slot of an unmanaged runner this running row stands for; absent for a job.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub slot: Option<HeldSlot>,
 }
 
 /// The runners of one broker with its pool load.

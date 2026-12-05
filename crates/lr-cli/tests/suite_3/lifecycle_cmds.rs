@@ -138,6 +138,7 @@ fn status_masks_the_last_lines_of_running_jobs() {
         cancelled_by: None,
     };
     let view = StatusView {
+        slots: Vec::new(),
         running: vec![RunningView {
             summary,
             steps: Vec::new(),

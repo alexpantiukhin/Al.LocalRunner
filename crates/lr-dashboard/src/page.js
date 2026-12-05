@@ -55,9 +55,12 @@
     var d = j.detail, s = d.summary, steps = d.steps || [];
     var budget = s.timeout_s ? s.timeout_s * 1000 : steps.reduce(function (a, st) { return a + st.timeout_s * 1000; }, 0);
     var t = now();
-    var info = j.list === "running" && s.started_at
+    var slotWait = /^waits for the slots? of .*?\(held [^)]*\)/.exec(d.wait_reason || "");
+    var info = j.slot && s.started_at
+      ? "slot held " + dur(t - s.started_at) + " · TTL " + dur(j.slot.ttl_s * 1000)
+      : j.list === "running" && s.started_at
       ? dur(t - s.started_at) + (budget ? " / " + dur(budget) : "")
-      : shortWait(d.wait_reason) + (s.started_at ? "" : " (" + shortDur(t - s.queued_at) + ")");
+      : (slotWait ? slotWait[0] : shortWait(d.wait_reason)) + (s.started_at ? "" : " (" + shortDur(t - s.queued_at) + ")");
     return {
       j: j, position: j.position || "", job: s.job, state: shown(s), priority: j.priority != null ? j.priority : (s.priority == null ? null : s.priority), zone: s.zone || "", project: s.project || "",
       source: d.source || "", client_label: s.label || "", labels: (s.labels || []).join(", "), profile: s.profile || "", cwd: d.cwd || "",
@@ -136,8 +139,9 @@
       }));
       if (S.as && r.client_label === S.as) tr.classList.add("pinned");
       if (r.j.stale) { tr.classList.add("stale"); tr.title = staleNote(r.j.broker); }
+      if (r.j.slot) { tr.classList.add("slot"); if (!r.j.stale) tr.title = "the slot of the unmanaged runner " + r.j.slot.runner + ": it holds the whole pool until its hook releases it; the TTL is a ceiling"; }
       if (i === S.sel) tr.classList.add("sel");
-      tr.addEventListener("click", function () { setSel(i); markSel(body); openJob(r.j, false); });
+      tr.addEventListener("click", function () { setSel(i); markSel(body); openRow(r.j, false); });
       return tr;
     }));
   }
@@ -356,6 +360,7 @@
     backButtons();
   }
   function openJob(j, inside) { go({ type: "job", id: j.detail.summary.job, job: j, broker: j.broker, tab: "details" }, inside); }
+  function openRow(j, inside) { if (j.slot) openRunner(j.broker, j.slot.runner, inside); else openJob(j, inside); }
   function openRunner(broker, name, inside) { go({ type: "runner", broker: broker, name: name }, inside); }
   function openMachine(m, inside) { go({ type: "machine", broker: m.broker, m: m }, inside); }
   var CARD_TABS = ["details", "runners", "log"];
@@ -416,7 +421,7 @@
     return row ? row.value : "";
   }
   function jobsOf(broker, name) {
-    var mine = S.data.jobs.filter(function (j) { return j.broker === broker && j.detail.summary.runner === name; });
+    var mine = S.data.jobs.filter(function (j) { return !j.slot && j.broker === broker && j.detail.summary.runner === name; });
     return mine.filter(function (j) { var st = j.detail.summary.state; return FINAL.indexOf(st) < 0 && st !== "queued"; }).slice(0, 1);
   }
   function jobsCell(broker, name) {
@@ -828,7 +833,7 @@
       if (tab) openTab(tab);
       return;
     }
-    if (e.key === "/") { e.preventDefault(); $("f-text").focus(); } else if (e.key === "j") { move(1); } else if (e.key === "k") { move(-1); } else if (e.key === "g") { pendingG = true; } else if (e.key === "?") { $("help-dialog").showModal(); } else if (e.key === "Enter" && S.rows && S.rows[S.sel]) { openJob(S.rows[S.sel].j, false); }
+    if (e.key === "/") { e.preventDefault(); $("f-text").focus(); } else if (e.key === "j") { move(1); } else if (e.key === "k") { move(-1); } else if (e.key === "g") { pendingG = true; } else if (e.key === "?") { $("help-dialog").showModal(); } else if (e.key === "Enter" && S.rows && S.rows[S.sel]) { openRow(S.rows[S.sel].j, false); }
   });
 
   function openTab(t) { S.tab = t; setSel(-1); saveState(); render(); if (t === "stats") askLoad(); }
@@ -866,7 +871,7 @@
   $("card-cancel").addEventListener("click", function () { if (S.open) askCancel([S.open]); });
   $("cancel-filtered").addEventListener("click", function () {
     var lists = ["running", "queued", "outbox"];
-    askCancel(S.data.jobs.filter(function (j) { return lists.indexOf(j.list) >= 0 && FINAL.indexOf(j.detail.summary.state) < 0; }).map(row).filter(matches).map(function (r) { return r.j; }));
+    askCancel(S.data.jobs.filter(function (j) { return !j.slot && lists.indexOf(j.list) >= 0 && FINAL.indexOf(j.detail.summary.state) < 0; }).map(row).filter(matches).map(function (r) { return r.j; }));
   });
   $("cancel-no").addEventListener("click", function () { $("cancel-dialog").close(); });
   $("cancel-yes").addEventListener("click", doCancel);
