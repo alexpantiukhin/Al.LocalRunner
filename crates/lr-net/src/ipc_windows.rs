@@ -114,21 +114,24 @@ fn denied(e: &NetError) -> bool {
     matches!(e, NetError::Io(text) if text.contains("(os error 5)"))
 }
 
-/// Creates the first instance of the pipe. Windows refuses it with access denied while an
-/// instance of the name is still open, such as the one a stopped broker has not yet let go
-/// of, so a restart retries `attempts` times, `delay` apart; the pipe stays a first instance,
-/// and when every attempt is refused the error of the last one is returned.
 async fn create_first(
     name: &str,
     sddl: &str,
     attempts: u32,
     delay: Duration,
+    mut refused: impl FnMut(),
 ) -> Result<NamedPipeServer, NetError> {
     let mut left = attempts.max(1);
     loop {
         left -= 1;
         match create(name, sddl, true) {
-            Err(e) if denied(&e) && left > 0 => tokio::time::sleep(delay).await,
+            Err(e) if denied(&e) => {
+                refused();
+                if left == 0 {
+                    return Err(e);
+                }
+                tokio::time::sleep(delay).await;
+            }
             other => return other,
         }
     }
@@ -140,8 +143,14 @@ pub(crate) async fn listen(
     tx: mpsc::Sender<StreamTransport>,
 ) -> Result<(JoinHandle<()>, AccessCell), NetError> {
     let sddl = sddl_off_runtime(access).await?;
-    let mut server =
-        create_first(name, &sddl, FIRST_INSTANCE_ATTEMPTS, FIRST_INSTANCE_DELAY).await?;
+    let mut server = create_first(
+        name,
+        &sddl,
+        FIRST_INSTANCE_ATTEMPTS,
+        FIRST_INSTANCE_DELAY,
+        || {},
+    )
+    .await?;
     let cell: AccessCell = Arc::new(Mutex::new(AccessState {
         sddl,
         waiting: server.as_raw_handle() as usize,
@@ -298,32 +307,44 @@ mod tests {
         sddl(&IpcAccess::OwnerOnly).unwrap()
     }
 
-    #[tokio::test]
+    const HANG: Duration = Duration::from_secs(20);
+    const DELAY: Duration = Duration::from_millis(150);
+
+    #[tokio::test(start_paused = true)]
     async fn first_instance_is_created_once_the_blocking_instance_is_released() {
         let name = unique("released");
         let sddl = own_sddl();
         let blocker = create(&name, &sddl, true).unwrap();
+        let (seen, mut refusals) = mpsc::unbounded_channel();
         let (n, s) = (name.clone(), sddl.clone());
         let retry = tokio::spawn(async move {
-            create_first(&n, &s, 100_000, Duration::from_millis(1))
-                .await
-                .map(|_| ())
-        });
-        tokio::task::yield_now().await;
-        drop(blocker);
-        retry
+            create_first(&n, &s, 10, DELAY, || {
+                let _ = seen.send(());
+            })
             .await
+            .map(|_| ())
+        });
+        tokio::time::timeout(HANG, refusals.recv())
+            .await
+            .expect("the first attempt is refused")
+            .expect("the retry is running");
+        drop(blocker);
+        tokio::time::timeout(HANG, retry)
+            .await
+            .expect("the retry ends")
             .unwrap()
             .expect("the retry succeeds once the instance is gone");
     }
 
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn first_instance_stays_refused_while_another_holder_keeps_the_pipe() {
         let name = unique("held");
         let sddl = own_sddl();
         let _holder = create(&name, &sddl, true).unwrap();
-        let refused = create_first(&name, &sddl, 3, Duration::from_millis(1)).await;
+        let mut refusals = 0;
+        let refused = create_first(&name, &sddl, 3, DELAY, || refusals += 1).await;
         let error = refused.expect_err("a held pipe is not taken over");
         assert!(denied(&error), "{error}");
+        assert_eq!(refusals, 3);
     }
 }
