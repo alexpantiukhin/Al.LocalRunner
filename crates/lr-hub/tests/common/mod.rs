@@ -337,6 +337,13 @@ impl Rig {
     }
 
     pub async fn step(&self, secs: u64) {
+        for _ in 0..secs {
+            self.clock.advance(Duration::from_secs(1));
+            settle().await;
+        }
+    }
+
+    pub async fn leap(&self, secs: u64) {
         let mut left = secs;
         while left > 0 {
             let chunk = left.min(STRIDE_S);

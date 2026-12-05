@@ -41,7 +41,7 @@ async fn a_waiting_order_is_asked_back_and_placed_where_it_starts_now() {
     .await;
     settle().await;
     far.set(|s| s.start_now = Some(true));
-    rig.step(16).await;
+    rig.leap(16).await;
     until(&lan, "withdrawn", || lan.withdraws() == 1).await;
     until(&far, "placed again", || far.orders().len() == 1).await;
 }
@@ -73,7 +73,7 @@ async fn a_broker_that_would_refuse_the_order_is_not_a_place_to_move_it_to() {
         .submit(submit("remote", Some("linux")))
         .await;
     until(&lan, "order placed", || lan.orders().len() == 1).await;
-    rig.step(40).await;
+    rig.leap(40).await;
     assert_eq!(
         lan.withdraws(),
         0,
@@ -110,7 +110,7 @@ async fn a_broker_that_refused_the_order_at_intake_is_offered_it_again_after_the
         .await;
     until(&lan, "order placed", || lan.orders().len() == 1).await;
     far.set(|s| s.start_now = Some(true));
-    rig.step(16).await;
+    rig.leap(16).await;
     until(&far, "the far broker refused it", || {
         far.orders().len() == 1
     })
@@ -120,18 +120,18 @@ async fn a_broker_that_refused_the_order_at_intake_is_offered_it_again_after_the
     })
     .await;
     far.set(|s| s.on_order = OnOrder::Accept);
-    rig.step(200).await;
+    rig.leap(200).await;
     assert_eq!(
         far.orders().len(),
         1,
         "no second try while the exclusion lasts"
     );
-    rig.step(120).await;
+    rig.leap(120).await;
     for _ in 0..8 {
         if far.orders().len() == 2 {
             break;
         }
-        rig.step(30).await;
+        rig.leap(30).await;
     }
     assert_eq!(far.orders().len(), 2, "offered again after the exclusion");
 }
@@ -158,7 +158,7 @@ async fn nothing_is_asked_back_while_no_other_broker_starts_the_order_now() {
         .submit(submit("remote", Some("linux")))
         .await;
     until(&lan, "order placed", || lan.orders().len() == 1).await;
-    rig.step(40).await;
+    rig.leap(40).await;
     assert_eq!(lan.withdraws(), 0);
     assert!(far.orders().is_empty());
 }
@@ -189,7 +189,7 @@ async fn a_started_order_is_never_asked_back() {
     lan.started(&job).await;
     settle().await;
     far.set(|s| s.start_now = Some(true));
-    rig.step(40).await;
+    rig.leap(40).await;
     assert_eq!(lan.withdraws(), 0);
 }
 
@@ -211,7 +211,7 @@ async fn a_broker_that_does_not_say_start_now_is_not_asked_to_give_an_order_back
         .submit(submit("remote", Some("linux")))
         .await;
     until(&lan, "order placed", || lan.orders().len() == 1).await;
-    rig.step(40).await;
+    rig.leap(40).await;
     assert_eq!(lan.withdraws(), 0);
 }
 
@@ -239,11 +239,11 @@ async fn an_order_that_stays_is_asked_again_only_after_the_pause() {
     until(&lan, "order placed", || lan.orders().len() == 1).await;
     settle().await;
     far.set(|s| s.start_now = Some(true));
-    rig.step(16).await;
+    rig.leap(16).await;
     until(&lan, "asked back", || lan.withdraws() == 1).await;
-    rig.step(40).await;
+    rig.leap(40).await;
     assert_eq!(lan.withdraws(), 1, "the order is left alone for 60 s");
-    rig.step(30).await;
+    rig.leap(30).await;
     until(&lan, "asked again", || lan.withdraws() == 2).await;
 }
 
@@ -271,9 +271,9 @@ async fn an_order_the_broker_no_longer_holds_is_closed_as_lost_and_not_asked_aga
     until(&lan, "order placed", || lan.orders().len() == 1).await;
     settle().await;
     far.set(|s| s.start_now = Some(true));
-    rig.step(16).await;
+    rig.leap(16).await;
     until(&lan, "asked back", || lan.withdraws() == 1).await;
-    rig.step(10).await;
+    rig.leap(10).await;
     cli.send(CliRequest::Wait { job: job.clone() }).await;
     match cli.reply().await {
         CliReply::Exit { state, reason, .. } => {
@@ -282,7 +282,7 @@ async fn an_order_the_broker_no_longer_holds_is_closed_as_lost_and_not_asked_aga
         }
         other => panic!("{other:?}"),
     }
-    rig.step(120).await;
+    rig.leap(120).await;
     assert_eq!(lan.withdraws(), 1, "a closed order is not asked for again");
     assert!(far.orders().is_empty());
 }
@@ -301,7 +301,7 @@ async fn an_order_limited_to_the_local_zone_is_never_asked_back() {
     wait_connected(&[&local, &far]).await;
     rig.cli().await.submit(submit("local-only", None)).await;
     until(&local, "order placed", || local.orders().len() == 1).await;
-    rig.step(40).await;
+    rig.leap(40).await;
     assert_eq!(local.withdraws(), 0);
 }
 
@@ -327,7 +327,7 @@ async fn a_cancel_while_the_order_is_asked_back_wins_over_the_move() {
     until(&lan, "order placed", || lan.orders().len() == 1).await;
     settle().await;
     far.set(|s| s.start_now = Some(true));
-    rig.step(16).await;
+    rig.leap(16).await;
     until(&lan, "asked back", || lan.withdraws() == 1).await;
     cli.send(CliRequest::Cancel(CancelRequest {
         actor: identity("agent"),
