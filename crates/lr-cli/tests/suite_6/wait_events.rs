@@ -181,6 +181,7 @@ async fn a_printed_line_restarts_the_silence_and_the_state_is_the_current_one() 
     advance(Duration::from_secs(9)).await;
     pulse.set_state("running");
     pulse.spoke();
+    advance(Duration::ZERO).await;
     advance(Duration::from_secs(9)).await;
     assert!(
         lines.lock().unwrap().is_empty(),
