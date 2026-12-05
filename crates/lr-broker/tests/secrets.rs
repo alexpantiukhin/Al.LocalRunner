@@ -222,3 +222,76 @@ async fn not_allowed_secret_lists_the_labels_that_have_entries() {
         "secret registry_auth is not allowed for label ops (no [[secrets.allow]] entry has this label; labels with entries: ci, agent); to allow it: localrunner policy allow-secret registry_auth --label ops"
     );
 }
+
+
+fn declaring(secrets: &[&str]) -> WireCapabilities {
+    let mut caps = linux();
+    caps.version = Some("0.25.0".into());
+    caps.secrets = secrets
+        .iter()
+        .map(|name| {
+            let secret = WireSecret {
+                source: "env".into(),
+                set: true,
+                checked_at: None,
+            };
+            (name.to_string(), secret)
+        })
+        .collect();
+    caps
+}
+
+#[tokio::test]
+async fn an_order_for_a_secret_no_known_runner_declares_is_refused_at_intake() {
+    let h = Harness::start(ALLOW);
+    let _r1 = h.member_runner("r1", "10.0.0.7", declaring(&["registry_read"])).await;
+    let mut small = declaring(&[]);
+    small.mem_mb = 256;
+    let r2 = h.member_runner("r2", "10.0.0.8", small).await;
+    r2.close().await;
+    let mut hub = h.member_hub("ci-box", "ci", "10.0.0.21").await;
+    hub.until_runner("r2", false).await;
+    hub.send(&order("j1", with_secrets(&["registry_auth"])))
+        .await;
+    let r = hub.rejected().await;
+    assert_eq!(
+        r.code,
+        ReasonCode::Rejected(RejectReason::NoMatchingRunner)
+    );
+    assert!(
+        r.detail
+            .contains("r1: secret registry_auth is not declared by the runner"),
+        "{}",
+        r.detail
+    );
+    assert!(
+        r.detail.contains(
+            "r2: needs 512 MB, the runner has 256; secret registry_auth is not declared by the runner"
+        ),
+        "{}",
+        r.detail
+    );
+    h.assert_recorded_rejection("ci-box", "j1", "rejected_no_matching_runner")
+        .await;
+}
+
+#[tokio::test]
+async fn an_order_for_a_secret_only_an_offline_runner_declares_waits() {
+    let h = Harness::start(ALLOW);
+    let _r1 = h.member_runner("r1", "10.0.0.7", declaring(&[])).await;
+    let r2 = h
+        .member_runner("r2", "10.0.0.8", declaring(&["registry_auth"]))
+        .await;
+    r2.close().await;
+    let mut hub = h.member_hub("ci-box", "ci", "10.0.0.21").await;
+    hub.until_runner("r2", false).await;
+    hub.send(&order("j1", with_secrets(&["registry_auth"])))
+        .await;
+    let a = hub.accepted().await;
+    assert_eq!(
+        a.waiting.as_deref(),
+        Some("the matching runners are offline: r2")
+    );
+    let row = h.job_row("ci-box", "j1").await.expect("the order is kept");
+    assert_eq!(row.job.state, JobState::Queued);
+}
