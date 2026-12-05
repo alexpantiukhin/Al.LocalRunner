@@ -1,7 +1,7 @@
 use crate::common::fake_roles::{with_runner, FakeControl, FakeElevator};
 use crate::common::TempDir;
 use lr_cli::commands::secret_cmd::{
-    list_from_report, remove_with, set_with, valid_name, SetArgs, ValueSource,
+    list_from_report, list_with_problems, remove_with, set_with, valid_name, SetArgs, ValueSource,
 };
 use lr_cli::paths::Layout;
 use std::io::Cursor;
@@ -262,4 +262,50 @@ fn secret_list_of_an_unknown_runner_is_an_error() {
     )
     .unwrap_err();
     assert!(err.contains("nope"), "{err}");
+}
+
+fn unreachable_vps() -> String {
+    "broker vps unreachable since 2026-12-04 10:00:00Z (the hub retries on its own)".to_string()
+}
+
+#[test]
+fn an_unknown_runner_with_an_unreachable_broker_is_an_incomplete_search() {
+    let err = list_with_problems(
+        vec![broker("office", vec![reporting_runner("box", true)])],
+        &[unreachable_vps()],
+        Some("nope"),
+        None,
+    )
+    .unwrap_err();
+    assert!(
+        err.contains("runner nope not found on the reachable brokers")
+            && err.contains("broker vps unreachable since"),
+        "{err}"
+    );
+    assert!(!err.contains("not known to any broker"), "{err}");
+}
+
+#[test]
+fn an_unknown_runner_with_every_broker_answering_keeps_the_confirmed_text() {
+    let err = list_with_problems(
+        vec![broker("office", vec![reporting_runner("box", true)])],
+        &[],
+        Some("nope"),
+        None,
+    )
+    .unwrap_err();
+    assert_eq!(err, "runner nope is not known to any broker");
+}
+
+#[test]
+fn a_found_runner_still_lists_the_broker_problems() {
+    let lines = list_with_problems(
+        vec![broker("office", vec![reporting_runner("box", true)])],
+        &[unreachable_vps()],
+        Some("box"),
+        None,
+    )
+    .unwrap();
+    assert_eq!(lines.len(), 2, "{lines:?}");
+    assert!(lines[1].contains("broker vps unreachable"), "{lines:?}");
 }

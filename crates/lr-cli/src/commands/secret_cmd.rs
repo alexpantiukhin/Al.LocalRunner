@@ -194,8 +194,37 @@ pub async fn list_lines(
     };
     client.close().await;
     let (per, problems) = result?;
-    let mut lines = list_from_report(per, runner, broker)?;
-    lines.extend(problems);
+    list_with_problems(per, &problems, runner, broker)
+}
+
+/// [`list_from_report`] plus the `problems` of the brokers that could not be asked. A named
+/// runner that no reachable broker reports is "not known to any broker" only when every broker
+/// answered; when one did not, the search is incomplete and the error names the brokers that
+/// could not be asked.
+pub fn list_with_problems(
+    per: Vec<(String, Vec<lr_proto::RunnerInfo>)>,
+    problems: &[String],
+    runner: Option<&str>,
+    broker: Option<&str>,
+) -> Result<Vec<String>, String> {
+    let mut lines = match list_from_report(per, runner, broker) {
+        Ok(lines) => lines,
+        Err(e) => {
+            let down: Vec<&str> = problems
+                .iter()
+                .map(String::as_str)
+                .filter(|p| p.contains("unreachable"))
+                .collect();
+            return match (runner, down.is_empty()) {
+                (Some(w), false) => Err(format!(
+                    "runner {w} not found on the reachable brokers; {}",
+                    down.join("; ")
+                )),
+                _ => Err(e),
+            };
+        }
+    };
+    lines.extend(problems.iter().cloned());
     Ok(lines)
 }
 
