@@ -479,7 +479,9 @@ pub enum ProfileAction {
         /// The profiles file to check. Default: `.localrunner/profiles.toml`.
         #[arg(long)]
         file: Option<PathBuf>,
-        /// One platform: the profile is resolved for it, as `submit --platform` does.
+        /// One of the platforms the profile lists (an unlisted value is refused), as
+        /// `submit --platform` takes it; for a profile that lists none, the platform label of a
+        /// runner.
         #[arg(long)]
         platform: Option<String>,
         /// A profile argument, `name=value`, as `submit --arg` takes it; repeat the flag for

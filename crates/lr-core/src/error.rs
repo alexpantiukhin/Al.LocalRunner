@@ -20,12 +20,14 @@ pub enum ProfileError {
     #[error("arguments: {0}")]
     Args(String),
     /// The profile does not support the requested platform.
-    #[error("profile `{profile}` does not support platform `{platform}`")]
+    #[error("profile `{profile}` does not support platform `{platform}`: it lists {listed}")]
     UnsupportedPlatform {
         /// Profile name.
         profile: String,
         /// Requested platform.
         platform: String,
+        /// The platforms the profile lists, comma separated.
+        listed: String,
     },
 }
 

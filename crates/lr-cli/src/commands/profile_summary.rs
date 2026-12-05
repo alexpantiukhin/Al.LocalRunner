@@ -334,7 +334,7 @@ pub fn summary_lines(list: &[ProfileSummary]) -> Vec<String> {
 pub struct Problem {
     /// The profile; empty for a finding about the file.
     pub profile: String,
-    /// The check that found it: `profile`, `needs`, `secrets`, `variants` or `run`.
+    /// The check that found it: `profile`, `needs`, `platform`, `secrets`, `variants` or `run`.
     pub check: &'static str,
     /// `error` stops a run, `warning` does not.
     pub level: &'static str,

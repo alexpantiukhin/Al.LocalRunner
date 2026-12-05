@@ -614,7 +614,7 @@ A profile has either `command` or `steps`. A failed step stops the job; `continu
 | `tags` | no | empty | resources the job holds for the run |
 | `exclusive` | no | empty | tags that no other running job may hold meanwhile |
 | `labels` | no | empty | free-form names for the broker policy (`label` in a rule); not requirements |
-| `cache` | no | empty | named runner caches kept between runs of the project |
+| `cache` | no | empty | named runner caches kept between runs of the project; The timeout must cover a cold cache: the first run after the cache key changed (a new client, project or cache name, or a cleaned cache) builds everything from scratch, while a warm run fits the same `timeout_s`. A cold-cache timeout is the one that happens on the first run only, in a step that is slow and not hung (its output keeps coming until the cut), and passes on the next run with the same profile. |
 | `services` | no | empty | runner services the job needs |
 | `secrets` | no | empty | secret names (never values); the policy decides who may request them |
 | `zone` / `zones` | no | every zone | the farthest allowed zone, or the list of allowed zones; never both |

@@ -357,6 +357,20 @@ impl Profile {
     }
 }
 
+/// The platforms a profile lists: its `platforms` and the keys of its `[platform.P]` overrides,
+/// sorted and without repeats.
+pub fn listed_platforms(p: &Profile) -> Vec<String> {
+    let mut all: Vec<String> = p
+        .platforms
+        .iter()
+        .cloned()
+        .chain(p.platform_overrides.keys().cloned())
+        .collect();
+    all.sort();
+    all.dedup();
+    all
+}
+
 /// Applies the `[profile.X.platform.P]` override for `platform`; fails when the
 /// profile lists platforms and `platform` is not among them.
 pub fn resolve_for_platform(p: &Profile, platform: &str) -> Result<Profile, ProfileError> {
@@ -367,6 +381,7 @@ pub fn resolve_for_platform(p: &Profile, platform: &str) -> Result<Profile, Prof
         return Err(ProfileError::UnsupportedPlatform {
             profile: p.name.clone(),
             platform: platform.to_string(),
+            listed: listed_platforms(p).join(", "),
         });
     }
     let mut out = p.clone();

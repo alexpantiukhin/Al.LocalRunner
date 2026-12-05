@@ -604,3 +604,41 @@ async fn profile_check_flags_of_the_run_on_a_profile_that_declares_them_change_t
         "{above:?}"
     );
 }
+
+const LISTED: &str = "[profile.p]\ncommand = \"true\"\ntimeout_s = 5\nplatforms = [\"linux\"]\n[profile.p.platform.ios]\ncommand = \"true\"\n";
+const UNLISTED: &str = "[profile.q]\ncommand = \"true\"\ntimeout_s = 5\n";
+
+#[test]
+fn profile_check_refuses_an_unknown_platform() {
+    let profiles = parse_profiles(LISTED).unwrap();
+    let (refused, notes) = lr_cli::commands::profile_cmd::platform_findings(&profiles, Some("bogus"));
+    assert!(notes.is_empty());
+    assert_eq!(refused.len(), 1);
+    assert!(
+        refused[0].1.contains("bogus") && refused[0].1.contains("ios, linux"),
+        "{}",
+        refused[0].1
+    );
+}
+
+#[test]
+fn profile_check_accepts_a_listed_platform_silently() {
+    let profiles = parse_profiles(LISTED).unwrap();
+    let (refused, notes) = lr_cli::commands::profile_cmd::platform_findings(&profiles, Some("ios"));
+    assert!(refused.is_empty() && notes.is_empty());
+    let (refused, notes) = lr_cli::commands::profile_cmd::platform_findings(&profiles, None);
+    assert!(refused.is_empty() && notes.is_empty());
+}
+
+#[test]
+fn profile_check_notes_a_platform_on_a_profile_without_platforms() {
+    let profiles = parse_profiles(UNLISTED).unwrap();
+    let (refused, notes) = lr_cli::commands::profile_cmd::platform_findings(&profiles, Some("bogus"));
+    assert!(refused.is_empty());
+    assert_eq!(notes.len(), 1);
+    assert!(
+        notes[0].1.contains("lists no platforms") && notes[0].1.contains("platform label of the runners as is"),
+        "{}",
+        notes[0].1
+    );
+}

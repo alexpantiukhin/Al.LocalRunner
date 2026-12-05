@@ -214,6 +214,33 @@ pub struct Shape {
     pub run: lr_hub::RunResources,
 }
 
+/// What `--platform` means for each of `profiles`: the first list holds the profiles that refuse
+/// the value as `submit` does, with the error text, the second the profiles that list no
+/// platforms, for which the value is matched against the platform label of the runners as is.
+pub fn platform_findings(
+    profiles: &[Profile],
+    platform: Option<&str>,
+) -> (Vec<(String, String)>, Vec<(String, String)>) {
+    let (mut refused, mut notes) = (Vec::new(), Vec::new());
+    let Some(platform) = platform else {
+        return (refused, notes);
+    };
+    for p in profiles {
+        match lr_core::resolve_for_platform(p, platform) {
+            Err(e) => refused.push((p.name.clone(), e.to_string())),
+            Ok(_) if lr_core::listed_platforms(p).is_empty() => notes.push((
+                p.name.clone(),
+                format!(
+                    "profile {} lists no platforms: --platform {platform} is matched against the platform label of the runners as is",
+                    p.name
+                ),
+            )),
+            Ok(_) => {}
+        }
+    }
+    (refused, notes)
+}
+
 /// The note of `profile check` when no hub answers.
 pub const NO_HUB: &str = "the hub is not running: only the variants are checked, against the runners of this installation (localrunner up starts it)";
 
@@ -438,6 +465,8 @@ pub async fn check(
         .flat_map(|p| super::variant_check::variant_warnings(p, &facts))
         .collect();
     let summaries: Vec<ProfileSummary> = profiles.iter().map(summarize).collect();
+    let (platform_refused, platform_notes) =
+        platform_findings(&profiles, shape.platform.as_deref());
     let run_lines = run_warnings(&summaries);
     let mut problems: Vec<Problem> = Vec::new();
     let finding =
@@ -449,6 +478,9 @@ pub async fn check(
         };
     for b in &broken {
         problems.push(finding(&b.name, "profile", "error", b.error.to_string()));
+    }
+    for (name, message) in &platform_refused {
+        problems.push(finding(name, "platform", "error", message.clone()));
     }
     for e in &needs {
         problems.push(finding("", "needs", "error", e.to_string()));
@@ -487,6 +519,7 @@ pub async fn check(
             "variant_warnings": variant_lines,
             "runners": runners,
             "note": note,
+            "platform_notes": platform_notes.iter().map(|(_, n)| n.clone()).collect::<Vec<_>>(),
             "secrets": { "ok": !problems.iter().any(|p| p.check == "secrets" && p.level == "error"), "lines": secret_lines },
         });
         println!("{doc}");
@@ -502,6 +535,12 @@ pub async fn check(
     }
     for b in &broken {
         println!("error: profile {} cannot be used: {}", b.name, b.error);
+    }
+    for (_, message) in &platform_refused {
+        println!("error: {message}");
+    }
+    for (_, message) in &platform_notes {
+        println!("note: {message}");
     }
     if profiles.is_empty() && broken.is_empty() && needs.is_empty() {
         println!("no profiles in {}", path.display());

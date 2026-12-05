@@ -93,7 +93,8 @@ pub struct OrderArgs {
     /// Free note stored with the run.
     #[arg(long)]
     pub note: Option<String>,
-    /// One platform: the profile is resolved for it.
+    /// One of the platforms the profile lists (an unlisted value is refused); for a profile that
+    /// lists none, the platform label of a runner.
     #[arg(long)]
     pub platform: Option<String>,
     /// Lowers the profile timeout, in seconds.
