@@ -41,6 +41,8 @@ fn snapshot() -> DashboardSnapshot {
             .iter()
             .enumerate()
             .map(|(i, list)| DashboardJob {
+                slot: None,
+                waiting_slot: None,
                 broker: (*list != DashboardList::Outbox).then(|| "home".into()),
                 list: *list,
                 position: Some(i as u32 + 1),

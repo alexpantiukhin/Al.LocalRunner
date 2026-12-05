@@ -14,11 +14,12 @@ use std::ffi::c_void;
 use std::os::windows::io::{AsRawHandle, RawHandle};
 use std::ptr::null_mut;
 use std::sync::{Arc, Mutex, MutexGuard};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 use tokio::io::AsyncWriteExt;
 use tokio::net::windows::named_pipe::{NamedPipeClient, NamedPipeServer, ServerOptions};
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
+use tokio::time::Instant;
 use windows_sys::Win32::Foundation::{ERROR_PIPE_BUSY, HANDLE, INVALID_HANDLE_VALUE};
 use windows_sys::Win32::Security::{RevertToSelf, SECURITY_ATTRIBUTES, TOKEN_QUERY};
 use windows_sys::Win32::Storage::FileSystem::{
@@ -29,6 +30,8 @@ use windows_sys::Win32::System::Pipes::ImpersonateNamedPipeClient;
 use windows_sys::Win32::System::Threading::{GetCurrentThread, OpenThreadToken};
 
 const DIAL_TIMEOUT: Duration = Duration::from_secs(5);
+const FIRST_INSTANCE_ATTEMPTS: u32 = 10;
+const FIRST_INSTANCE_DELAY: Duration = Duration::from_millis(150);
 
 pub(crate) struct AccessState {
     sddl: String,
@@ -108,13 +111,47 @@ fn create(name: &str, sddl: &str, first: bool) -> Result<NamedPipeServer, NetErr
     server.map_err(|e| NetError::Io(format!("named pipe {name}: {e}")))
 }
 
+fn denied(e: &NetError) -> bool {
+    matches!(e, NetError::Io(text) if text.contains("(os error 5)"))
+}
+
+async fn create_first(
+    name: &str,
+    sddl: &str,
+    attempts: u32,
+    delay: Duration,
+    mut refused: impl FnMut(),
+) -> Result<NamedPipeServer, NetError> {
+    let mut left = attempts.max(1);
+    loop {
+        left -= 1;
+        match create(name, sddl, true) {
+            Err(e) if denied(&e) => {
+                refused();
+                if left == 0 {
+                    return Err(e);
+                }
+                tokio::time::sleep(delay).await;
+            }
+            other => return other,
+        }
+    }
+}
+
 pub(crate) async fn listen(
     name: &str,
     access: &IpcAccess,
     tx: mpsc::Sender<StreamTransport>,
 ) -> Result<(JoinHandle<()>, AccessCell), NetError> {
     let sddl = sddl_off_runtime(access).await?;
-    let mut server = create(name, &sddl, true)?;
+    let mut server = create_first(
+        name,
+        &sddl,
+        FIRST_INSTANCE_ATTEMPTS,
+        FIRST_INSTANCE_DELAY,
+        || {},
+    )
+    .await?;
     let cell: AccessCell = Arc::new(Mutex::new(AccessState {
         sddl,
         waiting: server.as_raw_handle() as usize,
@@ -257,4 +294,58 @@ pub(crate) async fn dial(
         access: PeerAccess::Local,
     };
     Ok(StreamTransport::new(pipe, peer))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn unique(tag: &str) -> String {
+        format!(r"\\.\pipe\lr-first-{tag}-{}", std::process::id())
+    }
+
+    fn own_sddl() -> String {
+        sddl(&IpcAccess::OwnerOnly).unwrap()
+    }
+
+    const HANG: Duration = Duration::from_secs(20);
+    const DELAY: Duration = Duration::from_millis(150);
+
+    #[tokio::test(start_paused = true)]
+    async fn first_instance_is_created_once_the_blocking_instance_is_released() {
+        let name = unique("released");
+        let sddl = own_sddl();
+        let blocker = create(&name, &sddl, true).unwrap();
+        let (seen, mut refusals) = mpsc::unbounded_channel();
+        let (n, s) = (name.clone(), sddl.clone());
+        let retry = tokio::spawn(async move {
+            create_first(&n, &s, 10, DELAY, || {
+                let _ = seen.send(());
+            })
+            .await
+            .map(|_| ())
+        });
+        tokio::time::timeout(HANG, refusals.recv())
+            .await
+            .expect("the first attempt is refused")
+            .expect("the retry is running");
+        drop(blocker);
+        tokio::time::timeout(HANG, retry)
+            .await
+            .expect("the retry ends")
+            .unwrap()
+            .expect("the retry succeeds once the instance is gone");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn first_instance_stays_refused_while_another_holder_keeps_the_pipe() {
+        let name = unique("held");
+        let sddl = own_sddl();
+        let _holder = create(&name, &sddl, true).unwrap();
+        let mut refusals = 0;
+        let refused = create_first(&name, &sddl, 3, DELAY, || refusals += 1).await;
+        let error = refused.expect_err("a held pipe is not taken over");
+        assert!(denied(&error), "{error}");
+        assert_eq!(refusals, 3);
+    }
 }

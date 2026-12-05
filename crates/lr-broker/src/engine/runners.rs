@@ -33,10 +33,12 @@ pub(crate) struct RunnerSlot {
 
 impl RunnerSlot {
     pub(crate) fn offline(row: &RunnerRow, wire: WireCapabilities) -> RunnerSlot {
+        let mut caps = wire.clone().into_capabilities(Zone::Remote);
+        caps.secrets = None;
         RunnerSlot {
             owner: row.machine_name.clone(),
             persisted: true,
-            caps: wire.clone().into_capabilities(Zone::Remote),
+            caps,
             wire,
             endpoint: unknown_address(),
             conn: None,
@@ -237,6 +239,7 @@ impl Engine {
                 name: name.to_string(),
             },
         );
+        self.recheck_secrets().await;
         Ok(())
     }
 

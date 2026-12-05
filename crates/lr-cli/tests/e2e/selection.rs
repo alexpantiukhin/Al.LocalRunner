@@ -97,6 +97,7 @@ async fn leave_the_lan(main: &Layout, roles: &mut Roles, address: &str) {
             .await
             .expect("the broker starts again"),
     );
+    runner_online(main, "r1").await;
 }
 
 async fn refused_at_once(layout: &Layout, repo: &Path, profile: &str) -> (ReasonCode, String) {

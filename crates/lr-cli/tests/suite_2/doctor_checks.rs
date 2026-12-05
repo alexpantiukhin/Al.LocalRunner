@@ -41,6 +41,11 @@ async fn doctor_names_elevation_busy_ports_and_a_broker_with_another_certificate
     )
     .unwrap();
 
+    let elevated = checks_with(&layout, true).await;
+    let rights = find(&elevated, "privileges");
+    assert_eq!(rights.status, Status::Warn);
+    assert!(rights.detail.contains("allow_elevated"), "{rights:?}");
+
     let identity = BrokerIdentity::generate().unwrap();
     let store = Arc::new(SqliteBrokerStore::open(&dir.path().join("broker.db")).unwrap());
     let registry = Arc::new(Registry::new(
@@ -73,10 +78,6 @@ async fn doctor_names_elevation_busy_ports_and_a_broker_with_another_certificate
 
     let ordinary = checks_with(&layout, false).await;
     assert_eq!(find(&ordinary, "privileges").status, Status::Ok);
-    let elevated = checks_with(&layout, true).await;
-    let rights = find(&elevated, "privileges");
-    assert_eq!(rights.status, Status::Warn);
-    assert!(rights.detail.contains("allow_elevated"), "{rights:?}");
 
     let port_check = find(&ordinary, &format!("port 127.0.0.1:{port}"));
     assert_eq!(port_check.status, Status::Warn, "{port_check:?}");
@@ -86,6 +87,7 @@ async fn doctor_names_elevation_busy_ports_and_a_broker_with_another_certificate
     assert!(pinned.detail.contains("wrong_fingerprint"), "{pinned:?}");
     let gone = find(&ordinary, "runner r2 broker");
     assert_eq!(gone.status, Status::Fail, "{gone:?}");
+    std::fs::remove_dir_all(layout.runner_dir("r2")).unwrap();
 
     let out = Command::new(env!("CARGO_BIN_EXE_localrunner"))
         .args(["doctor", "--json"])
@@ -712,7 +714,7 @@ fn the_disk_warning_comes_before_the_runner_stops_taking_orders() {
 }
 
 mod unmanaged_doctor {
-    use lr_cli::doctor::{unmanaged_checks, HookFacts, Status};
+    use lr_cli::doctor::{unmanaged_checks, unmanaged_checks_in, HookFacts, Status};
     use lr_cli::os_service::Os;
     use lr_core::{Timestamp, Zone};
     use lr_proto::{
@@ -932,7 +934,7 @@ mod unmanaged_doctor {
                 .to_string(),
             "broker x is not known to this hub".to_string(),
         ];
-        let found = unmanaged_unreachable_checks(&problems);
+        let found = unmanaged_unreachable_checks(&problems, &lr_cli::doctor::LocalUnmanaged::NoDb);
         assert_eq!(found.len(), 1, "{found:?}");
         assert_eq!(found[0].status, Status::Warn);
         assert!(
@@ -945,7 +947,172 @@ mod unmanaged_doctor {
             "{:?}",
             found[0]
         );
-        assert!(unmanaged_unreachable_checks(&[]).is_empty());
+        assert!(
+            unmanaged_unreachable_checks(&[], &lr_cli::doctor::LocalUnmanaged::NoDb).is_empty()
+        );
+    }
+
+    async fn broker_db_with(rows: &[&str]) -> crate::common::TempDir {
+        use lr_abstractions::{BrokerStore, UnmanagedRow};
+        let dir = crate::common::TempDir::new("unmanaged-unreachable");
+        let store = lr_store::SqliteBrokerStore::open(&dir.path().join("broker.db")).unwrap();
+        for name in rows {
+            store
+                .put_unmanaged(UnmanagedRow {
+                    name: (*name).into(),
+                    kind: "github-actions".into(),
+                    dir: None,
+                    ttl_s: 60,
+                    registered_at: Timestamp(NOW),
+                    last_hook_at: None,
+                    last_hook: None,
+                })
+                .await
+                .unwrap();
+        }
+        drop(store);
+        dir
+    }
+
+    fn problem_of(name: &str) -> String {
+        format!("broker {name} unreachable since 2026-12-04 10:00:00Z (the hub retries on its own)")
+    }
+
+    fn layout_of(dir: &crate::common::TempDir) -> lr_cli::paths::Layout {
+        lr_cli::paths::Layout::new(dir.path().to_path_buf(), dir.path().to_path_buf())
+    }
+
+    #[tokio::test]
+    async fn doctor_names_unmanaged_runners_when_the_broker_is_unreachable() {
+        let dir = broker_db_with(&["ci-a", "ci-b"]).await;
+        let found = lr_cli::doctor::runner_listing_checks(
+            &layout_of(&dir),
+            Vec::new(),
+            &[problem_of("local")],
+        )
+        .await;
+        assert_eq!(found.len(), 1, "{found:?}");
+        let d = &found[0].detail;
+        assert!(d.contains("ci-a") && d.contains("ci-b"), "{d}");
+        assert!(d.contains("unknown"), "{d}");
+        assert!(!d.contains("if any"), "{d}");
+    }
+
+    #[tokio::test]
+    async fn doctor_says_none_registered_when_the_unreachable_broker_has_no_unmanaged_rows() {
+        let dir = broker_db_with(&[]).await;
+        let found = lr_cli::doctor::runner_listing_checks(
+            &layout_of(&dir),
+            Vec::new(),
+            &[problem_of("local")],
+        )
+        .await;
+        let d = &found[0].detail;
+        assert!(d.contains("none registered"), "{d}");
+        assert!(!d.contains("if any"), "{d}");
+    }
+
+    #[tokio::test]
+    async fn doctor_keeps_a_remote_broker_unknown_and_names_only_the_local_one() {
+        let dir = broker_db_with(&["ci-a"]).await;
+        let found = lr_cli::doctor::runner_listing_checks(
+            &layout_of(&dir),
+            Vec::new(),
+            &[problem_of("vps"), problem_of("local")],
+        )
+        .await;
+        assert_eq!(found.len(), 2, "{found:?}");
+        let remote = &found[0].detail;
+        assert!(remote.contains("broker vps"), "{remote}");
+        assert!(
+            !remote.contains("ci-a") && !remote.contains("none registered"),
+            "{remote}"
+        );
+        assert!(remote.contains("another machine"), "{remote}");
+        assert!(found[1].detail.contains("ci-a"), "{}", found[1].detail);
+    }
+
+    #[tokio::test]
+    async fn doctor_says_the_names_are_unknown_when_there_is_no_broker_db_here() {
+        let dir = crate::common::TempDir::new("unmanaged-no-db");
+        let found = lr_cli::doctor::runner_listing_checks(
+            &layout_of(&dir),
+            Vec::new(),
+            &[problem_of("local")],
+        )
+        .await;
+        let d = &found[0].detail;
+        assert!(d.contains("unknown") && d.contains("no broker.db"), "{d}");
+        assert!(!d.contains("if any"), "{d}");
+    }
+
+    #[tokio::test]
+    async fn doctor_leaves_an_older_schema_broker_db_unchanged_and_says_it_is_unsupported() {
+        let dir = broker_db_with(&["ci-a"]).await;
+        let db = dir.path().join("broker.db");
+        {
+            let conn = rusqlite::Connection::open(&db).unwrap();
+            conn.pragma_update(None, "user_version", 1).unwrap();
+        }
+        let before = std::fs::read(&db).unwrap();
+        let found = lr_cli::doctor::runner_listing_checks(
+            &layout_of(&dir),
+            Vec::new(),
+            &[problem_of("local")],
+        )
+        .await;
+        assert_eq!(std::fs::read(&db).unwrap(), before);
+        let d = &found[0].detail;
+        assert!(
+            d.contains("cannot be read") && d.contains("schema version 1"),
+            "{d}"
+        );
+        let expected = lr_store::schema::BROKER.version.to_string();
+        assert!(
+            d.contains(&format!("not the {expected}"))
+                && d.contains("start the broker once")
+                && d.contains("upgrade this localrunner"),
+            "{d}"
+        );
+    }
+
+    #[test]
+    fn a_broker_db_that_cannot_be_looked_at_is_not_reported_as_missing() {
+        use lr_cli::doctor::{broker_db_presence, LocalUnmanaged};
+        use std::io::{Error, ErrorKind};
+        let db = Path::new("broker.db");
+        assert_eq!(broker_db_presence(Ok(()), db), None);
+        assert_eq!(
+            broker_db_presence(Err(Error::from(ErrorKind::NotFound)), db),
+            Some(LocalUnmanaged::NoDb)
+        );
+        let denied = broker_db_presence(Err(Error::from(ErrorKind::PermissionDenied)), db);
+        let Some(LocalUnmanaged::Unreadable(why)) = denied else {
+            panic!("{denied:?}")
+        };
+        assert!(
+            why.contains("broker.db") && why.contains("permission denied"),
+            "{why}"
+        );
+    }
+
+    #[tokio::test]
+    async fn doctor_names_the_cause_when_the_broker_db_cannot_be_read() {
+        let dir = crate::common::TempDir::new("unmanaged-bad-db");
+        std::fs::write(
+            dir.path().join("broker.db"),
+            b"this is not a database at all, just text",
+        )
+        .unwrap();
+        let found = lr_cli::doctor::runner_listing_checks(
+            &layout_of(&dir),
+            Vec::new(),
+            &[problem_of("local")],
+        )
+        .await;
+        let d = &found[0].detail;
+        assert!(d.contains("cannot be read"), "{d}");
+        assert!(!d.contains("no broker.db"), "{d}");
     }
 
     #[test]
@@ -985,6 +1152,30 @@ mod unmanaged_doctor {
                 && !found[0].detail.contains("in place"),
             "{:?}",
             found[0]
+        );
+    }
+
+    #[test]
+    fn doctor_does_not_inspect_this_machine_for_a_local_zone_runner_of_a_remote_broker() {
+        let mut facts = Facts::complete();
+        facts.files.clear();
+        facts.env = false;
+        let remote = unmanaged_checks_in(&[("vps".to_string(), vec![runner(Some(NOW))])], &facts);
+        assert_eq!(remote.len(), 1, "{remote:?}");
+        assert_eq!(remote[0].status, Status::Ok);
+        assert!(
+            remote[0].detail.contains("local files not checked")
+                && !remote[0].detail.contains("missing"),
+            "{:?}",
+            remote[0]
+        );
+        let local = unmanaged_checks_in(
+            &[(lr_hub::LOCAL_BROKER.to_string(), vec![runner(Some(NOW))])],
+            &facts,
+        );
+        assert!(
+            local.iter().any(|c| c.detail.contains("missing")),
+            "{local:?}"
         );
     }
 }

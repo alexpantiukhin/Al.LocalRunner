@@ -171,3 +171,30 @@ async fn reaper_checks_at_hub_start() {
         "dead at start, confirmed 2 s later"
     );
 }
+
+#[tokio::test]
+async fn dead_sender_stays_active_until_the_confirmation_and_is_then_cancelled_as_gone() {
+    let mut rig = Rig::new();
+    let (local, queued, running) = two_jobs_one_running(&mut rig).await;
+    rig.inspector.remove(SENDER_PID);
+    rig.step(6).await;
+    assert!(local.cancels().is_empty());
+    assert!(rig.active(&queued).await.is_some());
+    assert!(rig.active(&running).await.is_some());
+    rig.step(1).await;
+    until(&local, "both cancelled", || local.cancels().len() == 2).await;
+    assert!(local
+        .cancels()
+        .iter()
+        .all(|c| c.code == ReasonCode::SenderGone));
+}
+
+#[test]
+fn the_production_schedule_is_five_seconds_and_two_seconds() {
+    assert_eq!(lr_hub::reaper::CHECK_PERIOD_S, 5);
+    assert_eq!(lr_hub::reaper::CONFIRM_AFTER_S, 2);
+    let production = lr_hub::reaper::Timing::default();
+    assert_eq!(production.check, std::time::Duration::from_secs(5));
+    assert_eq!(production.confirm, std::time::Duration::from_secs(2));
+    assert_eq!(production.tick, std::time::Duration::from_secs(1));
+}

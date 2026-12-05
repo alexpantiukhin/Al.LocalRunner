@@ -6,11 +6,34 @@
 use lr_abstractions::{Liveness, ProcessInspector};
 use lr_core::{JobId, Timestamp};
 use std::collections::{BTreeMap, BTreeSet};
+use std::time::Duration;
 
 /// Seconds between two liveness rounds.
 pub const CHECK_PERIOD_S: u64 = 5;
 /// Seconds between a dead answer and its confirmation.
 pub const CONFIRM_AFTER_S: u64 = 2;
+
+/// The schedule of the reaper: the production values are [`Timing::default`], a test passes
+/// shorter ones.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Timing {
+    /// Time between two liveness rounds.
+    pub check: Duration,
+    /// Time between a dead answer and its confirmation.
+    pub confirm: Duration,
+    /// Time between two wake-ups of the hub that run what is due.
+    pub tick: Duration,
+}
+
+impl Default for Timing {
+    fn default() -> Timing {
+        Timing {
+            check: Duration::from_secs(CHECK_PERIOD_S),
+            confirm: Duration::from_secs(CONFIRM_AFTER_S),
+            tick: Duration::from_secs(1),
+        }
+    }
+}
 
 /// A submitter to watch.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -36,6 +59,7 @@ pub struct Sweep {
 #[derive(Debug, Clone)]
 pub struct Reaper {
     next_check: Timestamp,
+    timing: Timing,
     suspects: BTreeMap<JobId, Timestamp>,
     warned: BTreeSet<JobId>,
 }
@@ -50,8 +74,14 @@ fn liveness(inspector: &dyn ProcessInspector, w: &Watched) -> Liveness {
 impl Reaper {
     /// The first round is due at `now` (the hub checks submitters at start).
     pub fn new(now: Timestamp) -> Reaper {
+        Reaper::with_timing(now, Timing::default())
+    }
+
+    /// [`Reaper::new`] with the given schedule.
+    pub fn with_timing(now: Timestamp, timing: Timing) -> Reaper {
         Reaper {
             next_check: now,
+            timing,
             suspects: BTreeMap::new(),
             warned: BTreeSet::new(),
         }
@@ -83,15 +113,17 @@ impl Reaper {
         if now < self.next_check {
             return sweep;
         }
-        self.next_check = now.plus_secs(CHECK_PERIOD_S);
+        self.next_check = now.plus_millis(self.timing.check.as_millis() as u64);
         for w in watched {
             if self.suspects.contains_key(&w.job) || sweep.dead.contains(&w.job) {
                 continue;
             }
             match liveness(inspector, w) {
                 Liveness::Dead => {
-                    self.suspects
-                        .insert(w.job.clone(), now.plus_secs(CONFIRM_AFTER_S));
+                    self.suspects.insert(
+                        w.job.clone(),
+                        now.plus_millis(self.timing.confirm.as_millis() as u64),
+                    );
                 }
                 Liveness::Unknown => {
                     if self.warned.insert(w.job.clone()) {

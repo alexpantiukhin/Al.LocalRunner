@@ -2055,3 +2055,131 @@ fn a_long_wait_stays_short_in_the_grid_and_whole_in_the_card() {
     assert_eq!(out["title"], reason, "{out}");
     assert!(out["card"].as_str().unwrap().contains(reason), "{out}");
 }
+
+#[test]
+fn a_held_slot_is_a_running_row_and_the_wait_cell_names_it() {
+    let mut v: Value = serde_json::from_str(&cards_snapshot()).unwrap();
+    let mut slot = v["jobs"][0].clone();
+    slot["list"] = "running".into();
+    slot["last_lines"] = serde_json::json!([]);
+    slot["detail"]["steps"] = serde_json::json!([]);
+    let s = &mut slot["detail"]["summary"];
+    s["job"] = "box-1 (slot)".into();
+    s["state"] = "running".into();
+    s["runner"] = "box-1".into();
+    s["project"] = Value::Null;
+    s["label"] = Value::Null;
+    s["profile"] = Value::Null;
+    s["started_at"] = 1_700_000_000_000u64.into();
+    s["timeout_s"] = 21600u64.into();
+    slot["slot"] = serde_json::json!({"runner": "box-1", "held_since": 1_700_000_000_000u64, "held_s": 360, "ttl_s": 21600});
+    let reason = "waits for the slot of box-1 (held 6 min): needs 1024 MB, 0 free; up to 5 h 54 min by the slot TTL, a ceiling and not a forecast: the slot is released when the job of its runner ends, usually much sooner";
+    v["jobs"][1]["detail"]["wait_reason"] = reason.into();
+    let id = v["jobs"][1]["detail"]["summary"]["job"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    v["jobs"].as_array_mut().unwrap().push(slot);
+    let out = run_snapshot(
+        "{ live: true, logs: {} }",
+        &v.to_string(),
+        &format!(
+            r##"{NAV}
+  sources[0].onopen(); await tick();
+  var rowOf = function (job) {{ return $("queue-body").children.filter(function (r) {{ return r.getAttribute("data-job") === job; }})[0]; }};
+  var cell = function (tr, c) {{ return tr.children.filter(function (td) {{ return td.getAttribute("data-col") === c; }})[0].textContent; }};
+  var slot = rowOf("box-1 (slot)");
+  out.cls = slot.className;
+  out.state = cell(slot, "state");
+  out.runner = cell(slot, "runner");
+  out.slotWait = cell(slot, "wait");
+  out.wait = cell(rowOf("{id}"), "wait");
+  slot.fire("click"); await tick();
+  out.view = view();
+"##
+        ),
+        "a_held_slot_row",
+    );
+    assert!(out["cls"].as_str().unwrap().contains("slot"), "{out}");
+    assert_eq!(out["state"], "running", "{out}");
+    assert_eq!(out["runner"], "box-1", "{out}");
+    let slot_wait = out["slotWait"].as_str().unwrap();
+    assert!(slot_wait.starts_with("slot held "), "{out}");
+    assert!(slot_wait.ends_with(" · TTL 6h0m"), "{out}");
+    let wait = out["wait"].as_str().unwrap();
+    assert!(
+        wait.starts_with("waits for the slot of box-1 (held 6 min) ("),
+        "{out}"
+    );
+    assert_eq!(out["view"]["runner"], true, "{out}");
+    assert_eq!(out["view"]["job"], false, "{out}");
+}
+
+#[test]
+fn a_waiting_slot_is_a_waiting_row_after_the_queued_orders() {
+    let mut v: Value = serde_json::from_str(&cards_snapshot()).unwrap();
+    let mut slot = v["jobs"][1].clone();
+    slot["list"] = "queued".into();
+    slot["position"] = Value::Null;
+    slot["last_lines"] = serde_json::json!([]);
+    slot["detail"]["steps"] = serde_json::json!([]);
+    let reason = "slot of the unmanaged runner waits: needs 16384 MB, 15872 free";
+    slot["detail"]["wait_reason"] = reason.into();
+    let s = &mut slot["detail"]["summary"];
+    s["job"] = "box-1 (slot)".into();
+    s["state"] = "queued".into();
+    s["runner"] = "box-1".into();
+    s["project"] = Value::Null;
+    s["label"] = Value::Null;
+    s["profile"] = Value::Null;
+    s["started_at"] = Value::Null;
+    s["queued_at"] = 1_700_000_000_000u64.into();
+    slot["waiting_slot"] = serde_json::json!({"runner": "box-1", "waiting_since": 1_700_000_000_000u64, "waiting_s": 90, "wait_reason": "needs 16384 MB, 15872 free", "wait_code": "memory"});
+    let id = v["jobs"][1]["detail"]["summary"]["job"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    v["jobs"].as_array_mut().unwrap().insert(0, slot);
+    let out = run_snapshot(
+        "{ live: true, logs: {} }",
+        &v.to_string(),
+        &format!(
+            r##"{NAV}
+  sources[0].onopen(); await tick();
+  var rows = $("queue-body").children;
+  var rowOf = function (job) {{ return rows.filter(function (r) {{ return r.getAttribute("data-job") === job; }})[0]; }};
+  var cell = function (tr, c) {{ return tr.children.filter(function (td) {{ return td.getAttribute("data-col") === c; }})[0]; }};
+  var slot = rowOf("box-1 (slot)");
+  out.cls = slot.className;
+  out.title = slot.title;
+  out.state = cell(slot, "state").textContent;
+  out.runner = cell(slot, "runner").textContent;
+  out.wait = cell(slot, "wait").textContent;
+  out.waitTitle = cell(slot, "wait").title;
+  out.after = rows.indexOf(slot) > rows.indexOf(rowOf("{id}"));
+  slot.fire("click"); await tick();
+  out.view = view();
+"##
+        ),
+        "a_waiting_slot_row",
+    );
+    assert!(out["cls"].as_str().unwrap().contains("slot"), "{out}");
+    assert!(
+        out["title"]
+            .as_str()
+            .unwrap()
+            .contains("waits for the slot of the unmanaged runner box-1"),
+        "{out}"
+    );
+    assert_eq!(out["state"], "waiting", "{out}");
+    assert_eq!(out["runner"], "box-1", "{out}");
+    let wait = out["wait"].as_str().unwrap();
+    assert!(
+        wait.starts_with("slot waits: needs 16384 MB, 15872 free ("),
+        "{out}"
+    );
+    assert_eq!(out["waitTitle"], reason, "{out}");
+    assert_eq!(out["after"], true, "{out}");
+    assert_eq!(out["view"]["runner"], true, "{out}");
+    assert_eq!(out["view"]["job"], false, "{out}");
+}

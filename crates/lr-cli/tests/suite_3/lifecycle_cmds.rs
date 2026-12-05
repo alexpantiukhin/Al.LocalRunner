@@ -138,6 +138,8 @@ fn status_masks_the_last_lines_of_running_jobs() {
         cancelled_by: None,
     };
     let view = StatusView {
+        slots: Vec::new(),
+        waiting_slots: Vec::new(),
         running: vec![RunningView {
             summary,
             steps: Vec::new(),
@@ -194,7 +196,7 @@ fn uninstall_stops_short_when_a_role_did_not_stop() {
     assert!(failed.contains("no principal"), "{failed}");
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[tokio::test(start_paused = true)]
 async fn a_closed_listener_stops_answering_while_still_held() {
     use lr_cli::commands::up_cmd::broker_answers;
     let dir = TempDir::new("closed-listener");

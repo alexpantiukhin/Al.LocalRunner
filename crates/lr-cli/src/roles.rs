@@ -7,6 +7,7 @@ use crate::runner_config::{instance_names, RunnerConfig};
 use crate::{admin, build, control};
 use lr_abstractions::Listener;
 use lr_broker::{BusEvent, BusEvents};
+use lr_hub::reaper::Timing;
 use lr_net::IpcListener;
 use lr_obs::{Logger, Metrics};
 use lr_runner::AgentExit;
@@ -175,8 +176,18 @@ pub async fn start_broker(layout: &Layout, foreground: bool) -> Result<Running, 
 
 /// Starts the hub of the current OS user.
 pub async fn start_hub(layout: &Layout, foreground: bool) -> Result<Running, String> {
+    start_hub_timed(layout, foreground, Timing::default()).await
+}
+
+/// [`start_hub`] with the dead-submitter rule on the given schedule: a test seam, the hub of a
+/// machine always runs on [`Timing::default`].
+pub async fn start_hub_timed(
+    layout: &Layout,
+    foreground: bool,
+    timing: Timing,
+) -> Result<Running, String> {
     let parts = build::hub(layout, foreground).await?;
-    let task = tokio::spawn(parts.hub.run());
+    let task = tokio::spawn(parts.hub.with_reaper_timing(timing).run());
     Ok(Running {
         tasks: vec![task],
         loggers: vec![parts.logger],

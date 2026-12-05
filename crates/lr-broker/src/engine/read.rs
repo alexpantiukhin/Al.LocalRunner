@@ -29,6 +29,7 @@ fn needs_of(job: &super::Job) -> JobNeeds {
     JobNeeds {
         requirements: job.entry.order.requirements.clone(),
         args: job.spec.args.iter().cloned().collect(),
+        zones_default: job.spec.zones_default,
     }
 }
 
@@ -272,6 +273,7 @@ impl Engine {
             .policy()
             .order(&entries, &self.served, self.now());
         let mut queue = Vec::new();
+        let mut blocking_slots = std::collections::BTreeSet::new();
         for (pos, i) in order.into_iter().enumerate() {
             let job = &self.queue[i];
             let a = self.access_to(viewer, &job.key.client);
@@ -303,12 +305,27 @@ impl Engine {
                     .flatten(),
                 needs: a.sees_fields().then(|| needs_of(job)),
             });
+            if let Some(d) = queue.last().and_then(|q| q.detail.as_ref()) {
+                blocking_slots.extend(d.blocking.iter().filter_map(|b| b.slot.clone()));
+            }
         }
         let queue_total = u32::try_from(queue.len()).unwrap_or(u32::MAX);
         let (queue, next) = page(queue, &f.cursor, limit as u64);
         let recent = self.recent(viewer, &f, limit as u64).await;
         let used = self.running_jobs();
         let pool = self.policy.policy().pool();
+        let filtered = f.project.is_some() || f.label.is_some() || f.source.is_some();
+        let now = self.now();
+        let (slots, waiting_slots) = match filtered {
+            true => (
+                self.held_slot_rows(now)
+                    .into_iter()
+                    .filter(|s| blocking_slots.contains(&s.runner))
+                    .collect(),
+                Vec::new(),
+            ),
+            false => (self.held_slot_rows(now), self.waiting_slot_rows(now)),
+        };
         StatusView {
             running,
             queue,
@@ -321,6 +338,8 @@ impl Engine {
             },
             next,
             queue_total: Some(queue_total),
+            slots,
+            waiting_slots,
         }
     }
 
@@ -428,7 +447,10 @@ impl Engine {
                         .as_ref()
                         .map(|d| format!("; {}", d.bound()))
                         .unwrap_or_default();
-                    format!("waits: {w}{holders}{bound}")
+                    match detail.as_ref().and_then(|d| d.slot_wait()) {
+                        Some(slot) => format!("{slot}: {w}{holders}{bound}"),
+                        None => format!("waits: {w}{holders}{bound}"),
+                    }
                 }
                 _ => "waits in the queue".to_string(),
             },
@@ -523,6 +545,7 @@ impl Engine {
                     running,
                     elapsed_s,
                     timeout_s,
+                    slot: None,
                 }),
                 false => detail.unnamed += 1,
             }
@@ -691,7 +714,7 @@ fn reason_words(code: &ReasonCode) -> &'static str {
         ReasonCode::Rejected(RejectReason::PoolCpu) => "asks for more CPU than the pool has",
         ReasonCode::Rejected(RejectReason::Timeout) => "timeout above the broker ceiling",
         ReasonCode::Rejected(RejectReason::RunnerOffline) => {
-            "the runners that suit it stayed offline for an hour"
+            "the runners that suit it stayed offline or had not reported their secrets for an hour"
         }
         ReasonCode::Rejected(_) => "refused by the broker policy",
         ReasonCode::Other(_) => "code of a newer version",

@@ -123,6 +123,8 @@ fn jobs_line_adds_peaks_only_when_known() {
 #[test]
 fn status_json_carries_peaks_of_recent_jobs() {
     let view = StatusView {
+        slots: Vec::new(),
+        waiting_slots: Vec::new(),
         running: Vec::new(),
         queue: Vec::new(),
         recent: vec![summary(Some((900, 40))), summary(None)],

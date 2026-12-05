@@ -220,13 +220,14 @@ pub enum SecretAction {
         #[arg(long)]
         restart: bool,
     },
-    /// List the secrets of a runner (all runners without a name) with their sources and whether
-    /// they give a value now; values are never printed.
+    /// List the secrets that a runner reports (all runners without a name, of every broker) with
+    /// their source kind and whether they give a value now; values are never printed. A runner
+    /// that does not answer is shown as not responding.
     List {
-        /// The runner; every runner of the installation when omitted.
+        /// The runner; every runner the hub sees when omitted.
         runner: Option<String>,
-        /// Show what the runners of this broker report; needed when runners of several brokers
-        /// share a name.
+        /// Show only the runners of this broker; an unknown broker is an error. The broker is
+        /// printed in the row when runners of several brokers share a name.
         #[arg(long)]
         broker: Option<String>,
     },
@@ -479,7 +480,9 @@ pub enum ProfileAction {
         /// The profiles file to check. Default: `.localrunner/profiles.toml`.
         #[arg(long)]
         file: Option<PathBuf>,
-        /// One platform: the profile is resolved for it, as `submit --platform` does.
+        /// One of the platforms the profile lists (an unlisted value is refused), as
+        /// `submit --platform` takes it; for a profile that lists none, the platform label of a
+        /// runner.
         #[arg(long)]
         platform: Option<String>,
         /// A profile argument, `name=value`, as `submit --arg` takes it; repeat the flag for
@@ -598,6 +601,10 @@ pub enum UnmanagedAction {
         /// How long a held slot lives without `slot release`: `90s`, `15m` or `2h`.
         #[arg(long, value_name = "TIME", default_value = "6h", value_parser = super::upgrade_cmd::parse_duration)]
         ttl: std::time::Duration,
+        /// Write `--max-wait` into the `job-started` hook: it gives up after this long (`90s`,
+        /// `15m`, `2h`) and fails the job; without it the hook waits as long as the job lets it.
+        #[arg(long, value_name = "TIME", value_parser = super::upgrade_cmd::parse_duration)]
+        max_wait: Option<std::time::Duration>,
     },
     /// Unregister runner NAME, give its slot back and delete the hook files and `.env` lines
     /// `unmanaged add` wrote.

@@ -21,6 +21,7 @@ async fn a_profile_with_zone_variants_is_sent_with_the_steps_of_every_zone() {
         spec.requirements.zones,
         zones(&[Zone::Local, Zone::Shared, Zone::Lan])
     );
+    assert!(spec.zones_default);
     assert!(matches!(spec.code, WireCode::WorkTree { .. }));
     assert_eq!(spec.steps[0].command, "cargo test all");
     let commands: Vec<(Zone, &str)> = spec
@@ -48,6 +49,7 @@ async fn zones_of_the_order_narrow_the_zones_of_the_profile() {
     rig.cli().await.submit(req).await;
     until(&local, "order sent", || local.orders().len() == 1).await;
     let spec = &local.orders()[0].spec;
+    assert!(!spec.zones_default);
     assert_eq!(spec.requirements.zones, zones(&[Zone::Local, Zone::Shared]));
     assert_eq!(
         spec.zone_steps.keys().copied().collect::<Vec<_>>(),

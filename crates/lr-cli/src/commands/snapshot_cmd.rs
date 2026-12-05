@@ -29,6 +29,7 @@ pub fn log_targets(snapshot: &DashboardSnapshot) -> Vec<(String, JobId)> {
         .jobs
         .iter()
         .filter(|j| matches!(j.list, DashboardList::Running | DashboardList::History))
+        .filter(|j| j.slot.is_none())
         .filter_map(|j| Some((j.broker.clone()?, j.detail.summary.job.clone())))
         .collect()
 }

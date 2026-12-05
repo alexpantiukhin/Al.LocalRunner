@@ -399,6 +399,10 @@ pub struct JobNeeds {
     /// The profile arguments (`--arg`), as given.
     #[serde(default)]
     pub args: BTreeMap<String, String>,
+    /// The submitter gave no `--zones`; see [`OrderSpec::zones_default`]. Absent from an older
+    /// broker.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub zones_default: bool,
 }
 
 /// What an order asks for.
@@ -439,6 +443,44 @@ pub struct BlockingJob {
     pub elapsed_s: u64,
     /// Its timeout in seconds.
     pub timeout_s: u64,
+    /// The unmanaged runner whose held slot this is: then `elapsed_s` is how long the slot has
+    /// been held and `timeout_s` its time to live, a ceiling and not the expected hold. Absent
+    /// for an order and from an older broker.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub slot: Option<String>,
+}
+
+/// A slot an unmanaged runner holds: the whole pool, until its hook releases it or its time to
+/// live runs out.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HeldSlot {
+    /// The unmanaged runner.
+    pub runner: String,
+    /// When the slot was granted, on the broker clock.
+    pub held_since: Timestamp,
+    /// How long the slot had been held when the broker answered, in seconds.
+    pub held_s: u64,
+    /// Its time to live in seconds: the ceiling of the hold, not its expected length.
+    pub ttl_s: u64,
+}
+
+/// A slot an unmanaged runner asked for and waits for: its hook holds the job of that runner
+/// until the broker grants the whole pool.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WaitingSlot {
+    /// The unmanaged runner.
+    pub runner: String,
+    /// When its hook asked for the slot, on the broker clock.
+    pub waiting_since: Timestamp,
+    /// How long it had waited when the broker answered, in seconds.
+    pub waiting_s: u64,
+    /// Why it waits, worded as the wait reason of an order; absent before the planner has
+    /// looked at it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wait_reason: Option<String>,
+    /// The kind of the wait, as [`QueueItem::wait_code`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wait_code: Option<String>,
 }
 
 /// Who a waiting order waits for and for how long at most.
@@ -472,7 +514,11 @@ impl WaitDetail {
     /// commas, then how many more are ahead; empty when nothing is ahead.
     pub fn blockers(&self) -> String {
         let mut parts: Vec<String> = Vec::new();
-        for b in self.blocking.iter().filter(|b| b.running) {
+        for b in self
+            .blocking
+            .iter()
+            .filter(|b| b.running && b.slot.is_none())
+        {
             parts.push(format!(
                 "order {} ({}{}{} of {})",
                 b.job,
@@ -499,8 +545,51 @@ impl WaitDetail {
         text
     }
 
-    /// `no later than 31 min: ...`, worded as a bound and not as a forecast.
+    /// `waits for the slot of ci (held 6 min)`: the held slots of unmanaged runners that hold
+    /// the pool; `None` when no slot is held.
+    pub fn slot_wait(&self) -> Option<String> {
+        let held: Vec<String> = self
+            .blocking
+            .iter()
+            .filter_map(|b| {
+                b.slot
+                    .as_deref()
+                    .map(|name| format!("{name} (held {})", span(b.elapsed_s)))
+            })
+            .collect();
+        match held.len() {
+            0 => None,
+            1 => Some(format!("waits for the slot of {}", held[0])),
+            _ => Some(format!("waits for the slots of {}", held.join(", "))),
+        }
+    }
+
+    /// `no later than 31 min: ...`, worded as a bound and not as a forecast. When a held slot is
+    /// ahead, the bound counts its time to live, so it is worded as the TTL ceiling.
     pub fn bound(&self) -> String {
+        if self.blocking.iter().any(|b| b.slot.is_some()) {
+            let slot_s: u64 = self
+                .blocking
+                .iter()
+                .filter(|b| b.slot.is_some())
+                .map(|b| b.timeout_s.saturating_sub(b.elapsed_s))
+                .sum();
+            let rest_s = self.bound_s.saturating_sub(slot_s);
+            let released =
+                "the slot is released when the job of its runner ends, usually much sooner";
+            if rest_s == 0 {
+                return format!(
+                    "up to {} by the slot TTL, a ceiling and not a forecast: {released}",
+                    span(self.bound_s)
+                );
+            }
+            return format!(
+                "up to {}: {} of the remaining slot TTL plus {} of the timeouts of the jobs ahead, a ceiling and not a forecast: {released}",
+                span(self.bound_s),
+                span(slot_s),
+                span(rest_s)
+            );
+        }
         format!(
             "no later than {}: the remaining timeouts of the running jobs ahead plus the timeouts of the queued ones, shorter with several runners",
             span(self.bound_s)
@@ -571,6 +660,16 @@ pub struct StatusView {
     /// absent from an older broker.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub queue_total: Option<u32>,
+    /// The slots that unmanaged runners hold, shown with the running jobs; empty when none is
+    /// held and from an older broker. When the filter names a project, a label or a source,
+    /// only the slots that block an order the filter matches are listed.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub slots: Vec<HeldSlot>,
+    /// The slots that unmanaged runners asked for and wait for, shown with the queue; empty
+    /// when none waits, when the filter names a project, a label or a source, and from an
+    /// older broker.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub waiting_slots: Vec<WaitingSlot>,
 }
 
 /// A tag held by a running job.

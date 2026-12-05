@@ -19,6 +19,7 @@ fn run(profile: &str, started_s: u64, took_s: u64, state: JobState) -> JobSummar
 
 fn blocker(profile: Option<&str>, running: bool, elapsed_s: u64) -> BlockingJob {
     BlockingJob {
+        slot: None,
         job: JobId("j".into()),
         label: None,
         profile: profile.map(String::from),
@@ -121,4 +122,143 @@ fn the_status_line_names_the_typical_wait_next_to_the_bound() {
     assert!(with.contains("typically about 3 min"), "{with}");
     assert!(with.contains("no later than 10 min"), "{with}");
     assert!(!wait_tail(&item(None)).contains("typically"));
+}
+
+fn slot_blocker(elapsed_s: u64) -> BlockingJob {
+    BlockingJob {
+        job: JobId("ci (slot)".into()),
+        label: None,
+        profile: None,
+        running: true,
+        elapsed_s,
+        timeout_s: 21600,
+        slot: Some("ci".into()),
+    }
+}
+
+fn slot_view() -> lr_proto::StatusView {
+    lr_proto::StatusView {
+        running: Vec::new(),
+        queue: vec![lr_proto::QueueItem {
+            summary: run("unit", 0, 1, JobState::Queued),
+            position: 1,
+            wait_reason: Some("needs 1024 MB, 0 free".into()),
+            wait_code: Some("memory".into()),
+            priority: None,
+            requested: None,
+            detail: Some(WaitDetail {
+                blocking: vec![slot_blocker(360)],
+                unnamed: 0,
+                bound_s: 21240,
+                typical_s: None,
+            }),
+            needs: None,
+        }],
+        recent: Vec::new(),
+        pool: lr_proto::PoolLoad {
+            used_mem_mb: 16384,
+            total_mem_mb: 16384,
+            used_cpu: 8,
+            total_cpu: 8,
+        },
+        next: None,
+        queue_total: Some(1),
+        slots: vec![lr_proto::HeldSlot {
+            runner: "ci".into(),
+            held_since: Timestamp(0),
+            held_s: 360,
+            ttl_s: 21600,
+        }],
+        waiting_slots: Vec::new(),
+    }
+}
+
+#[test]
+fn a_waiting_order_names_the_slot_that_holds_the_pool() {
+    use lr_cli::commands::view::{status_text, wait_text};
+    let view = slot_view();
+    let text = status_text(&[("local".into(), view.clone())], Timestamp(400_000));
+    assert!(
+        text.contains("#1 waits for the slot of ci (held 6 min): needs 1024 MB, 0 free"),
+        "{text}"
+    );
+    assert!(
+        wait_text(&view.queue[0])
+            .unwrap()
+            .starts_with("waits for the slot of ci (held 6 min): needs 1024 MB, 0 free"),
+        "{text}"
+    );
+}
+
+#[test]
+fn a_held_slot_is_a_running_row() {
+    use lr_cli::commands::view::{status_json, status_text};
+    let text = status_text(&[("local".into(), slot_view())], Timestamp(400_000));
+    let row = text
+        .lines()
+        .find(|l| l.contains("ci (slot)"))
+        .unwrap_or_else(|| panic!("no slot row: {text}"));
+    assert!(row.contains("Running"), "{row}");
+    assert!(row.contains("6m00s"), "{row}");
+    assert!(row.contains("TTL 6h00m"), "{row}");
+    let doc = status_json(&[("local".into(), slot_view())]);
+    assert_eq!(doc["brokers"][0]["slots"][0]["runner"], "ci", "{doc}");
+    assert_eq!(doc["brokers"][0]["slots"][0]["ttl_s"], 21600, "{doc}");
+}
+
+#[test]
+fn the_bound_does_not_present_the_slot_ttl_as_the_hold() {
+    use lr_cli::commands::view::wait_tail;
+    let view = slot_view();
+    let tail = wait_tail(&view.queue[0]);
+    assert!(!tail.contains("no later than"), "{tail}");
+    assert!(tail.contains("up to 5 h 54 min by the slot TTL"), "{tail}");
+    assert!(!tail.contains("order ci (slot)"), "{tail}");
+}
+
+#[test]
+fn the_bound_with_a_slot_and_an_order_ahead_names_both_parts() {
+    use lr_cli::commands::view::wait_tail;
+    let mut view = slot_view();
+    let detail = view.queue[0].detail.as_mut().unwrap();
+    detail.blocking.push(blocker(Some("unit"), false, 0));
+    detail.bound_s = 21240 + 3600;
+    let tail = wait_tail(&view.queue[0]);
+    assert!(
+        tail.contains("up to 6 h 54 min: 5 h 54 min of the remaining slot TTL plus 1 h 0 min of the timeouts of the jobs ahead"),
+        "{tail}"
+    );
+    assert!(!tail.contains("by the slot TTL"), "{tail}");
+}
+
+#[test]
+fn a_waiting_slot_is_a_waiting_row_with_what_it_waits_for() {
+    use lr_cli::commands::view::{status_json, status_text};
+    let mut view = slot_view();
+    view.queue.clear();
+    view.slots.clear();
+    view.waiting_slots = vec![lr_proto::WaitingSlot {
+        runner: "box-2".into(),
+        waiting_since: Timestamp(0),
+        waiting_s: 90,
+        wait_reason: Some("needs 16384 MB, 15872 free".into()),
+        wait_code: Some("memory".into()),
+    }];
+    let text = status_text(&[("local".into(), view.clone())], Timestamp(400_000));
+    assert!(!text.contains("(no jobs)"), "{text}");
+    let row = text
+        .lines()
+        .find(|l| l.contains("box-2 (slot)"))
+        .unwrap_or_else(|| panic!("no waiting slot row: {text}"));
+    assert!(row.contains("Waiting"), "{row}");
+    assert!(row.contains("1m30s"), "{row}");
+    assert!(
+        row.contains("slot of the unmanaged runner waits: needs 16384 MB, 15872 free"),
+        "{row}"
+    );
+    let doc = status_json(&[("local".into(), view)]);
+    let w = &doc["brokers"][0]["waiting_slots"][0];
+    assert_eq!(w["runner"], "box-2", "{doc}");
+    assert_eq!(w["waiting_s"], 90, "{doc}");
+    assert_eq!(w["wait_reason"], "needs 16384 MB, 15872 free", "{doc}");
 }

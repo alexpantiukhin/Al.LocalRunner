@@ -213,6 +213,53 @@ pub fn open(path: &Path, schema: &Schema, create: bool) -> Result<Connection, St
     Ok(conn)
 }
 
+/// Opens the database file at `path` read-only, without creating, migrating or switching the
+/// journal mode of anything; refuses a file of another kind and one whose schema version is not
+/// the one of `schema`, naming both versions.
+pub fn open_read_only(path: &Path, schema: &Schema) -> Result<Connection, StoreError> {
+    let flags = OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX;
+    let conn = Connection::open_with_flags(path, flags)
+        .map_err(|e| fail(path, schema, format!("cannot open read-only: {e}")))?;
+    let sql = |e: rusqlite::Error| {
+        fail(
+            path,
+            schema,
+            format!("not a usable SQLite database ({e}); the file is damaged or is not a localrunner database"),
+        )
+    };
+    conn.busy_timeout(std::time::Duration::from_secs(5))
+        .map_err(sql)?;
+    let application_id: i32 = conn
+        .query_row("PRAGMA application_id", [], |r| r.get(0))
+        .map_err(sql)?;
+    let version: u32 = conn
+        .query_row("PRAGMA user_version", [], |r| r.get(0))
+        .map_err(sql)?;
+    if application_id != schema.application_id {
+        return Err(fail(
+            path,
+            schema,
+            format!(
+                "this is not a {} (application id {application_id:#x})",
+                schema.name
+            ),
+        ));
+    }
+    if version != schema.version {
+        return Err(fail(
+            path,
+            schema,
+            format!(
+                "schema version {version} is not the {} this build reads without changing the file; \
+                 if the file is older, start the broker once with this build so that it migrates the file; \
+                 if it is newer, upgrade this localrunner; or use the localrunner release that wrote it",
+                schema.version
+            ),
+        ));
+    }
+    Ok(conn)
+}
+
 enum Prepare {
     Store(String),
     Sql(rusqlite::Error),

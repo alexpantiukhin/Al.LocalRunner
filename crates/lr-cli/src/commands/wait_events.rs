@@ -32,7 +32,7 @@ pub fn event_line(event: &QueueEvent, job: &JobId) -> Option<String> {
             reason: Some(ReasonCode::Rejected(RejectReason::RunnerOffline)),
             ..
         } if j == job => Some(
-            "returned: the runners that suit the order stayed offline for an hour, the hub looks for another broker or refuses it"
+            "returned: the runners that suit the order stayed offline or had not reported their secrets for an hour, the hub looks for another broker or refuses it"
                 .into(),
         ),
         QueueEvent::JobFinished { job: j, state, .. } if j == job => {
@@ -92,12 +92,141 @@ impl Place {
     }
 }
 
+/// How long `wait` may stay silent before it prints a line to say it is still waiting: an agent
+/// environment interrupts a command that prints nothing for about two minutes.
+pub const HEARTBEAT_EVERY: std::time::Duration = std::time::Duration::from_secs(60);
+
+/// The line printed once per silent interval: the time since the wait began and the state.
+pub fn heartbeat_line(elapsed_s: u64, state: &str) -> String {
+    format!("still running, {elapsed_s} s elapsed, state={state}")
+}
+
+/// The state of an order for the heartbeat, from the text the hub explains it with: it waits,
+/// it finished, else it runs.
+pub fn phase_of(text: &str) -> &'static str {
+    if text.starts_with("waits") {
+        "waiting"
+    } else if text.starts_with("finished") {
+        "finished"
+    } else {
+        "running"
+    }
+}
+
+/// The state `wait` reports in its heartbeat and the signal that resets its silence timer. With
+/// several orders the state is the aggregate: `running` if any runs, `finished` when all are
+/// done, else `waiting`.
+#[derive(Debug, Default)]
+pub struct Pulse {
+    jobs: std::sync::Mutex<std::collections::BTreeMap<String, &'static str>>,
+    spoke: tokio::sync::Notify,
+}
+
+impl Pulse {
+    /// Records that a line was printed: the silence starts again.
+    pub fn spoke(&self) {
+        self.spoke.notify_one();
+    }
+
+    /// Counts `job` among the orders waited for, as waiting, unless its state is already known.
+    pub fn expect(&self, job: &str) {
+        if let Ok(mut s) = self.jobs.lock() {
+            s.entry(job.to_string()).or_insert("waiting");
+        }
+    }
+
+    /// Records the state of one order.
+    pub fn set_job_state(&self, job: &str, state: &'static str) {
+        if let Ok(mut s) = self.jobs.lock() {
+            s.insert(job.to_string(), state);
+        }
+    }
+
+    /// Takes in `event` when it starts or finishes `job`.
+    pub fn observe(&self, event: &QueueEvent, job: &JobId) {
+        match event {
+            QueueEvent::JobStarted { job: j, .. } if j == job => {
+                self.set_job_state(&job.0, "running")
+            }
+            QueueEvent::JobFinished {
+                job: j,
+                reason: Some(ReasonCode::Moved | ReasonCode::Rejected(RejectReason::RunnerOffline)),
+                ..
+            } if j == job => self.set_job_state(&job.0, "waiting"),
+            QueueEvent::JobFinished { job: j, .. } if j == job => {
+                self.set_job_state(&job.0, "finished")
+            }
+            _ => {}
+        }
+    }
+
+    /// The state the heartbeat names.
+    pub fn state(&self) -> &'static str {
+        let Ok(jobs) = self.jobs.lock() else {
+            return "waiting";
+        };
+        if jobs.values().any(|s| *s == "running") {
+            "running"
+        } else if !jobs.is_empty() && jobs.values().all(|s| *s == "finished") {
+            "finished"
+        } else {
+            "waiting"
+        }
+    }
+}
+
+/// Wraps `inner` so that the output it forwards also restarts the silence.
+pub fn voiced<'a>(pulse: &'a Pulse, mut inner: impl FnMut(&str) + 'a) -> impl FnMut(&str) + 'a {
+    move |text| {
+        pulse.spoke();
+        inner(text)
+    }
+}
+
+/// Hands `out` a [`heartbeat_line`] after every `every` of silence, until the caller drops this
+/// future; [`Pulse::spoke`] restarts the silence.
+pub async fn beat(every: std::time::Duration, pulse: &Pulse, mut out: impl FnMut(String)) {
+    let began = tokio::time::Instant::now();
+    loop {
+        tokio::select! {
+            () = pulse.spoke.notified() => {}
+            () = tokio::time::sleep(every) => {
+                out(heartbeat_line(began.elapsed().as_secs(), pulse.state()));
+            }
+        }
+    }
+}
+
+/// Whether `wait` prints the heartbeat: not when both outputs are terminals, where a person sees
+/// the lines and the wait; not with `--json`, whose output stays as it is.
+pub fn heartbeat_wanted(json: bool, stdout_terminal: bool, stderr_terminal: bool) -> bool {
+    !json && !(stdout_terminal && stderr_terminal)
+}
+
+/// The heartbeat of `wait` to standard error, or never when [`heartbeat_wanted`] says no.
+pub async fn heartbeat(pulse: &Pulse, json: bool) {
+    use std::io::IsTerminal;
+    let wanted = heartbeat_wanted(
+        json,
+        std::io::stdout().is_terminal(),
+        std::io::stderr().is_terminal(),
+    );
+    if !wanted {
+        return std::future::pending().await;
+    }
+    beat(HEARTBEAT_EVERY, pulse, |line| {
+        let _ = writeln!(std::io::stderr(), "{line}");
+    })
+    .await
+}
+
 /// One JSON object for `text`.
 pub fn line_json(job: &JobId, text: &str) -> String {
     serde_json::json!({ "job": job, "event": text }).to_string()
 }
 
-fn print(job: &JobId, text: &str, json: bool) {
+fn print(job: &JobId, text: &str, json: bool, pulse: &Pulse) {
+    pulse.spoke();
     let line = if json {
         line_json(job, text)
     } else {
@@ -115,6 +244,7 @@ pub async fn watch(
     job: JobId,
     json: bool,
     place: std::sync::Arc<std::sync::Mutex<Place>>,
+    pulse: std::sync::Arc<Pulse>,
 ) {
     let Ok(client) = hub(layout).await else {
         return std::future::pending().await;
@@ -125,11 +255,12 @@ pub async fn watch(
     let mut last = String::new();
     let ask = |state: &mut String, text: String| {
         if *state != text {
-            print(&job, &text, json);
+            print(&job, &text, json, &pulse);
             *state = text;
         }
     };
     if let Ok((_, text)) = explain_now(layout, &job).await {
+        pulse.set_job_state(&job.0, phase_of(&text));
         ask(&mut last, text);
     }
     while let Ok(reply) = client.recv::<CliReply>().await {
@@ -137,6 +268,7 @@ pub async fn watch(
         if let Ok(mut p) = place.lock() {
             p.observe(&e.event, &job);
         }
+        pulse.observe(&e.event, &job);
         if let Some(line) = event_line(&e.event, &job) {
             ask(&mut last, line);
         } else if needs_reexplain(&e.event) && last.starts_with("waits") {
@@ -146,6 +278,59 @@ pub async fn watch(
         }
     }
     std::future::pending::<()>().await
+}
+
+/// Follows the events of the hub for `jobs` and keeps their state in `pulse`, printing nothing;
+/// for a wait over several orders, which names no change of state itself.
+pub async fn track(layout: &Layout, jobs: Vec<JobId>, pulse: std::sync::Arc<Pulse>) {
+    let Ok(client) = hub(layout).await else {
+        return std::future::pending().await;
+    };
+    if client.send(&CliRequest::Events).await.is_err() {
+        return std::future::pending().await;
+    }
+    let client = &client;
+    track_with(
+        &jobs,
+        &pulse,
+        |job| async move { explain_now(layout, &job).await.map(|(_, text)| text) },
+        || async move {
+            loop {
+                match client.recv::<CliReply>().await {
+                    Ok(CliReply::Event(e)) => return Some(e.event),
+                    Ok(_) => {}
+                    Err(_) => return None,
+                }
+            }
+        },
+    )
+    .await
+}
+
+/// The body of [`track`] over what it reads: `explain` gives the text the hub explains an order
+/// with, `next` the next event of the hub or `None` when the stream ends. An order whose
+/// explanation failed stays counted as waiting.
+pub async fn track_with<X, XF, R, RF>(jobs: &[JobId], pulse: &Pulse, explain: X, mut next: R) -> !
+where
+    X: Fn(JobId) -> XF,
+    XF: std::future::Future<Output = Result<String, String>>,
+    R: FnMut() -> RF,
+    RF: std::future::Future<Output = Option<QueueEvent>>,
+{
+    for job in jobs {
+        pulse.expect(&job.0);
+    }
+    for job in jobs {
+        if let Ok(text) = explain(job.clone()).await {
+            pulse.set_job_state(&job.0, phase_of(&text));
+        }
+    }
+    while let Some(event) = next().await {
+        for job in jobs {
+            pulse.observe(&event, job);
+        }
+    }
+    std::future::pending().await
 }
 
 async fn explain_now(layout: &Layout, job: &JobId) -> Result<(String, String), String> {

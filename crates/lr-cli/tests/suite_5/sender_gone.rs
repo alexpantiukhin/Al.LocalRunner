@@ -1,11 +1,19 @@
 use crate::common::hub_events::HANG;
 use crate::common::loopback::{layout, repo, until_ready, until_state};
 use crate::common::TempDir;
-use lr_cli::roles::{start_broker, start_hub, start_runners};
+use lr_cli::roles::{start_broker, start_hub_timed, start_runners};
 use lr_core::{JobId, JobState};
+use lr_hub::reaper::Timing;
 use lr_proto::{ReasonCode, WireSource};
 use std::io::{BufRead, BufReader};
 use std::process::{Command, Stdio};
+use std::time::Duration;
+
+const FAST: Timing = Timing {
+    check: Duration::from_millis(50),
+    confirm: Duration::from_millis(50),
+    tick: Duration::from_millis(25),
+};
 
 const GITHUB: [(&str, &str); 9] = [
     ("GITHUB_ACTIONS", "true"),
@@ -40,7 +48,9 @@ async fn a_workflow_run_whose_step_is_killed_is_cancelled_by_the_reaper_with_sen
     let layout = layout(&dir);
     let repo = repo(&dir);
     let broker = start_broker(&layout, false).await.expect("broker starts");
-    let hub_role = start_hub(&layout, false).await.expect("hub starts");
+    let hub_role = start_hub_timed(&layout, false, FAST)
+        .await
+        .expect("hub starts");
     let runners = start_runners(&layout, Some("r1"), 1, None, false)
         .await
         .expect("runner starts");

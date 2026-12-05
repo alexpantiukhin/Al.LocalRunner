@@ -43,7 +43,8 @@ pub enum RejectReason {
     CommandNotAllowed,
     /// A resource the submitter set for this run (`--mem`, `--cpu`) exceeds the pool.
     OverrideAbovePool,
-    /// Every runner that suits the order stayed offline for an hour of waiting.
+    /// Every runner that suits the order stayed offline, or had not reported its secrets, for an
+    /// hour of waiting.
     RunnerOffline,
     /// A `rejected_*` code of a newer minor version, kept as received (full code).
     Other(String),

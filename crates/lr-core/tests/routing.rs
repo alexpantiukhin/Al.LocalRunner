@@ -130,7 +130,13 @@ fn order_whose_suitable_runners_are_offline_waits() {
     off.online = false;
     assert!(check_runners(&e, std::slice::from_ref(&off), &site()).is_ok());
     let out = plan(&policy(8192, 8), &[e], &[off], &[]);
-    assert_eq!(out.waiting[0].1, Wait::RunnerOffline);
+    assert_eq!(
+        out.waiting[0].1,
+        Wait::RunnerOffline {
+            runners: vec!["off".into()],
+            unreported: Vec::new(),
+        }
+    );
 }
 
 #[test]
@@ -337,4 +343,40 @@ fn a_slot_entry_fits_only_its_own_runner() {
     );
     assert!(check_runners(&e, &[runner("r1")], &site()).is_err());
     assert!(check_runners(&e, &[runner("r1"), slots_only_runner("ci")], &site()).is_ok());
+}
+
+#[test]
+fn an_order_waits_for_offline_and_unreported_runners_alike_and_names_both() {
+    let mut e = entry("x", "agent", 0);
+    e.order.requirements.secrets = set(&["token"]);
+    let mut off = runner("off");
+    off.online = false;
+    off.caps.secrets = Some(set(&["token"]));
+    let mut other = runner("other");
+    other.caps.secrets = Some(set(&["unrelated"]));
+    let old = runner("old");
+    let out = plan(&policy(8192, 8), &[e], &[off, old, other], &[]);
+    let wait = &out.waiting[0].1;
+    assert_eq!(
+        *wait,
+        Wait::RunnerOffline {
+            runners: vec!["off".into()],
+            unreported: vec!["old".into()],
+        }
+    );
+    assert_eq!(
+        wait.to_string(),
+        "the matching runners are offline: off; runner old has not reported its secrets yet"
+    );
+}
+
+#[test]
+fn an_online_runner_that_reported_and_suits_keeps_the_order_off_the_offline_wait() {
+    let mut e = entry("x", "agent", 0);
+    e.order.requirements.secrets = set(&["token"]);
+    let mut reported = runner("reported");
+    reported.caps.secrets = Some(set(&["token"]));
+    let out = plan(&policy(8192, 8), &[e], &[reported, runner("old")], &[]);
+    assert!(out.waiting.is_empty(), "{:?}", out.waiting);
+    assert_eq!(runner_of(&out, "x").as_deref(), Some("reported"));
 }

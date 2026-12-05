@@ -69,6 +69,7 @@ pub fn read_requests() -> Vec<ReadRequest> {
             needs: lr_proto::JobNeeds {
                 requirements: requirements(),
                 args: [("ref".to_string(), "main".to_string())].into(),
+                zones_default: false,
             },
         },
     ]
@@ -77,6 +78,8 @@ pub fn read_requests() -> Vec<ReadRequest> {
 pub fn read_replies() -> Vec<ReadReply> {
     vec![
         ReadReply::Status(Box::new(StatusView {
+            slots: Vec::new(),
+            waiting_slots: Vec::new(),
             running: vec![RunningView {
                 summary: summary(),
                 steps: vec![step_view()],
@@ -135,6 +138,7 @@ pub fn read_replies() -> Vec<ReadReply> {
             text: "waits for rule 2".into(),
             detail: Some(lr_proto::WaitDetail {
                 blocking: vec![lr_proto::BlockingJob {
+                    slot: None,
                     job: job(2),
                     label: Some("claude:x".into()),
                     profile: Some("rust-unit".into()),

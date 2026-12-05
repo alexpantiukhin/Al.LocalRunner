@@ -2,7 +2,7 @@
 //! start, and write or take back the hook files and `.env` lines that tie it to the broker.
 
 use crate::broker_local::{self, BrokerLink};
-use crate::commands::args::UnmanagedKindArg;
+use crate::commands::args::{UnmanagedAction, UnmanagedKindArg};
 use crate::commands::slot_cmd::REPLY_WAIT;
 use crate::os_service::Os;
 use crate::paths::Layout;
@@ -82,26 +82,60 @@ fn absolute(dir: &Path) -> std::io::Result<PathBuf> {
     }
 }
 
-/// `unmanaged add` for this installation: the binary the hooks call is the running one.
-pub async fn add(
+/// `unmanaged ...` for this installation: the binary the hooks call is the running one.
+pub async fn run(
     layout: &Layout,
-    name: &str,
-    kind: UnmanagedKindArg,
-    dir: Option<&Path>,
-    ttl: Duration,
-    flags: &HookFlags,
+    action: UnmanagedAction,
+    state_flag: Option<PathBuf>,
+    config_flag: Option<PathBuf>,
 ) -> i32 {
     match std::env::current_exe() {
-        Ok(exe) => add_with_flags(layout, &exe, Os::current(), name, kind, dir, ttl, flags)
-            .await
-            .print(),
+        Ok(exe) => run_with(
+            layout,
+            &exe,
+            Os::current(),
+            action,
+            state_flag,
+            config_flag,
+            std::env::var_os(crate::paths::STATE_DIR_ENV).as_deref(),
+            crate::paths::default_root().as_deref(),
+        )
+        .await
+        .print(),
         Err(e) => Reported::fail(format!("the path of this binary is unknown: {e}")).print(),
     }
 }
 
-/// `unmanaged remove` on this machine.
-pub async fn remove(layout: &Layout, name: &str) -> i32 {
-    remove_with(layout, Os::current(), name).await.print()
+/// [`run`] with the binary, the OS, the environment state directory and the default root named:
+/// the one place where the parsed arguments of `unmanaged add` (`--max-wait` among them) become
+/// the flags of the hook scripts.
+#[allow(clippy::too_many_arguments)]
+pub async fn run_with(
+    layout: &Layout,
+    exe: &Path,
+    os: Os,
+    action: UnmanagedAction,
+    state_flag: Option<PathBuf>,
+    config_flag: Option<PathBuf>,
+    env_state: Option<&std::ffi::OsStr>,
+    default_root: Option<&Path>,
+) -> Reported {
+    match action {
+        UnmanagedAction::Add {
+            name,
+            kind,
+            dir,
+            ttl,
+            max_wait,
+        } => {
+            let flags = HookFlags {
+                max_wait,
+                ..HookFlags::resolved(layout, state_flag, config_flag, env_state, default_root)
+            };
+            add_with_flags(layout, exe, os, &name, kind, dir.as_deref(), ttl, &flags).await
+        }
+        UnmanagedAction::Remove { name } => remove_with(layout, os, &name).await,
+    }
 }
 
 /// `unmanaged add` with the binary `exe` and the OS `os` named: refuses a missing directory,
@@ -141,6 +175,7 @@ pub async fn add_with_flags(
         (Ok(state_dir), Ok(config_dir)) => HookFlags {
             state_dir,
             config_dir,
+            max_wait: flags.max_wait,
         },
         (Err(e), _) | (_, Err(e)) => return Reported::fail(e),
     };
@@ -191,8 +226,12 @@ pub async fn add_with_flags(
             } else {
                 format!(" --ttl {}s", ttl.as_secs())
             };
+            let wait_flag = flags
+                .max_wait
+                .map(|w| format!(" --max-wait {}s", w.as_secs()))
+                .unwrap_or_default();
             let retry = format!(
-                "localrunner{} unmanaged add {name} --dir {}{ttl_flag}",
+                "localrunner{} unmanaged add {name} --dir {}{ttl_flag}{wait_flag}",
                 flags.quoted(os),
                 quote(os, &dir.display().to_string())
             );

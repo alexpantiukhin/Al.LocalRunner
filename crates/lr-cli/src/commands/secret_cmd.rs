@@ -3,17 +3,11 @@
 //! points at it, so it survives restarts, `upgrade` and OS services; the value is never printed.
 
 use super::config_cmd::{edit_with, Edit, EditArgs};
-use crate::config_edit::{resolve, Elevator, RoleControl, Target};
+use crate::config_edit::{Elevator, RoleControl, Target};
 use crate::paths::Layout;
-use crate::runner_config::{secret_sources, SecretFrom};
-use crate::secrets::ConfigSecrets;
 use lr_proto::WireSecret;
-use std::collections::BTreeMap;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
-
-/// The secrets the runners report: by runner name, then by secret name.
-pub type ReportedSecrets = BTreeMap<String, BTreeMap<String, WireSecret>>;
 
 /// Where `secret set` takes the value from.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -182,127 +176,114 @@ pub async fn remove_with(
     result
 }
 
-fn describe(from: &SecretFrom) -> String {
-    match from {
-        SecretFrom::Env(v) => format!("env:{v}"),
-        SecretFrom::File(p) => format!("file:{}", p.display()),
-        SecretFrom::Keychain(e) => format!("keychain:{e}"),
-    }
-}
-
-/// `secret list`: one line per secret of the runner (all runners of the installation without a
-/// name) with its source and whether the source gives a value now; never a value.
+/// `secret list`: the secrets each runner reports, as the runner sees them, for the runners of
+/// every broker the hub knows (or of `broker` only); never a value. The hub must be running.
 pub async fn list_lines(
     layout: &Layout,
     runner: Option<&str>,
     broker: Option<&str>,
 ) -> Result<Vec<String>, String> {
-    let (reported, notes) = reported_states(layout, broker).await;
-    let mut lines = list_lines_with(layout, runner, &reported).await?;
-    lines.extend(notes);
+    let client = super::jobs::hub(layout).await?;
+    let known = super::view::known_brokers(&client).await;
+    let result = match (known, broker) {
+        (Err(e), _) => Err(e),
+        (Ok(known), Some(b)) if !known.iter().any(|k| k.name == b) => {
+            Err(format!("broker {b} is not known to this hub"))
+        }
+        _ => super::read_cmd::fetch_runners(&client, broker).await,
+    };
+    client.close().await;
+    let (per, problems) = result?;
+    list_with_problems(per, &problems, runner, broker)
+}
+
+/// [`list_from_report`] plus the `problems` of the brokers that could not be asked. A named
+/// runner that no reachable broker reports is "not known to any broker" only when every broker
+/// answered; when one did not, the search is incomplete and the error names the brokers that
+/// could not be asked.
+pub fn list_with_problems(
+    per: Vec<(String, Vec<lr_proto::RunnerInfo>)>,
+    problems: &[String],
+    runner: Option<&str>,
+    broker: Option<&str>,
+) -> Result<Vec<String>, String> {
+    let mut lines = match list_from_report(per, runner, broker) {
+        Ok(lines) => lines,
+        Err(e) => {
+            let down: Vec<&str> = problems
+                .iter()
+                .map(String::as_str)
+                .filter(|p| p.contains("unreachable"))
+                .collect();
+            return match (runner, down.is_empty()) {
+                (Some(w), false) => Err(format!(
+                    "runner {w} not found on the reachable brokers; {}",
+                    down.join("; ")
+                )),
+                _ => Err(e),
+            };
+        }
+    };
+    lines.extend(problems.iter().cloned());
     Ok(lines)
 }
 
-/// What each runner the hub can see says about its own secrets: the runner knows what its
-/// process (or its container) sees, which this machine's view of `runner.toml` does not.
-async fn reported_states(layout: &Layout, broker: Option<&str>) -> (ReportedSecrets, Vec<String>) {
-    let Ok(client) = super::jobs::hub(layout).await else {
-        return (BTreeMap::new(), Vec::new());
-    };
-    let fetched = super::read_cmd::fetch_runners(&client, broker).await;
-    client.close().await;
-    match fetched {
-        Ok((per, _)) => reported_by_runner(per),
-        Err(_) => (BTreeMap::new(), Vec::new()),
-    }
-}
-
-/// The secrets the online runners report, by runner name. A name that runners of several
-/// brokers share is left out, with a note that names the brokers: one broker's answer must not
-/// be shown as the answer of the other.
-pub fn reported_by_runner(
+/// The lines of `secret list` for what the runners of each broker report (`per`: broker name,
+/// its runners), optionally of one `runner` only. A runner that does not answer is shown as
+/// not responding, without secrets; the broker is printed in the row when runners of several
+/// brokers share a name.
+pub fn list_from_report(
     per: Vec<(String, Vec<lr_proto::RunnerInfo>)>,
-) -> (ReportedSecrets, Vec<String>) {
-    type Answers = Vec<(String, BTreeMap<String, WireSecret>)>;
-    let mut seen: BTreeMap<String, Answers> = BTreeMap::new();
-    for (broker, runners) in per {
-        for r in runners
-            .into_iter()
-            .filter(|r| r.online && !r.caps.secrets.is_empty())
-        {
-            seen.entry(r.name.trim_start_matches("local:").to_string())
-                .or_default()
-                .push((broker.clone(), r.caps.secrets));
-        }
-    }
-    let mut reported = BTreeMap::new();
-    let mut notes = Vec::new();
-    for (name, mut answers) in seen {
-        if answers.len() == 1 {
-            reported.insert(name, answers.remove(0).1);
-        } else {
-            let brokers: Vec<String> = answers.into_iter().map(|(b, _)| b).collect();
-            notes.push(format!(
-                "runner {name} exists on several brokers ({}): its state is not shown from here; pass --broker to see what one of them reports",
-                brokers.join(", ")
-            ));
-        }
-    }
-    (reported, notes)
-}
-
-/// [`list_lines`] with the states the runners `reported` (by runner name, then secret name):
-/// a secret a runner reports is shown as the runner sees it, the others by this machine's check.
-pub async fn list_lines_with(
-    layout: &Layout,
     runner: Option<&str>,
-    reported: &BTreeMap<String, BTreeMap<String, WireSecret>>,
+    broker: Option<&str>,
 ) -> Result<Vec<String>, String> {
-    let runners = match runner {
-        Some(r) => vec![r.to_string()],
-        None => match layout.runner_names() {
-            names if names.is_empty() => vec!["default".to_string()],
-            names => names,
-        },
-    };
+    let mut rows: Vec<(String, String, lr_proto::RunnerInfo)> = Vec::new();
+    for (from, runners) in per
+        .into_iter()
+        .filter(|(b, _)| broker.is_none_or(|w| w == b))
+    {
+        for r in runners {
+            let name = r.name.trim_start_matches("local:").to_string();
+            if runner.is_none_or(|w| w == name) {
+                rows.push((name, from.clone(), r));
+            }
+        }
+    }
+    if let (Some(w), true) = (runner, rows.is_empty()) {
+        return Err(format!("runner {w} is not known to any broker"));
+    }
+    rows.sort_by(|a, b| (&a.0, &a.1).cmp(&(&b.0, &b.1)));
     let mut lines = Vec::new();
-    for name in runners {
-        let path = resolve(layout, &Target::Runner(name.clone()))?;
-        let text = match std::fs::read_to_string(&path) {
-            Ok(t) => t,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
-            Err(e) => return Err(format!("{}: {e}", path.display())),
+    for (name, broker, r) in &rows {
+        let clash = rows.iter().filter(|o| &o.0 == name).count() > 1;
+        let who = match clash {
+            true => format!("{name} ({broker})"),
+            false => name.clone(),
         };
-        let table: toml::Table = text
-            .parse()
-            .map_err(|e| format!("invalid TOML in {}: {e}", path.display()))?;
-        let sources = secret_sources(&table);
-        let env = crate::unit_env::runner_env(layout, &name).await;
-        let unavailable = ConfigSecrets::new(sources.clone())
-            .unavailable_in(&|v| env.lookup(v), &|v| env.missing(v));
-        for (secret, from) in &sources {
-            let told = reported.get(&name).and_then(|m| m.get(secret));
-            let state = match told {
-                Some(w) if w.source == "keychain" => "not checked by the runner".to_string(),
-                Some(w) => format!(
-                    "{} (as the runner reports{})",
-                    if w.set { "available" } else { "not available" },
-                    w.checked_at.map_or(String::new(), |at| format!(
-                        ", checked {}",
-                        super::timefmt::format_time(lr_core::Timestamp(at))
-                    ))
-                ),
-                None => unavailable
-                    .iter()
-                    .find(|(n, _)| n == secret)
-                    .map(|(_, why)| format!("not available: {why}"))
-                    .unwrap_or_else(|| "available".to_string()),
-            };
-            lines.push(format!("{name}  {secret}  {}  {state}", describe(from)));
+        if !r.online {
+            lines.push(format!("{who}  not responding"));
+            continue;
+        }
+        for (secret, w) in &r.caps.secrets {
+            lines.push(format!("{who}  {secret}  {}  {}", w.source, state_text(w)));
         }
     }
     if lines.is_empty() {
         lines.push("(no secrets)".into());
     }
     Ok(lines)
+}
+
+fn state_text(w: &WireSecret) -> String {
+    match w.source.as_str() {
+        "keychain" => "not checked by the runner".to_string(),
+        _ => format!(
+            "{}{}",
+            if w.set { "available" } else { "not available" },
+            w.checked_at.map_or(String::new(), |at| format!(
+                ", checked {}",
+                super::timefmt::format_time(lr_core::Timestamp(at))
+            ))
+        ),
+    }
 }

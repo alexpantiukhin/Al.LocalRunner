@@ -36,7 +36,7 @@ pub(crate) fn saturation_reason(wait: &Wait) -> Option<&'static str> {
         Wait::Cpu { .. } => Some("cpu"),
         Wait::Exclusive { .. } => Some("tag"),
         Wait::Reserved { .. } | Wait::Quota { .. } => Some("rule"),
-        Wait::RunnerOffline
+        Wait::RunnerOffline { .. }
         | Wait::RunnerDraining
         | Wait::NoRunner
         | Wait::HeadReserved { .. }
@@ -51,7 +51,7 @@ pub(crate) fn wait_code(wait: &Wait) -> &'static str {
     match wait {
         Wait::ForeignLoad { .. } => "foreign_load",
         Wait::LowDisk { .. } => "low_disk",
-        Wait::RunnerOffline => "offline",
+        Wait::RunnerOffline { .. } => "offline",
         Wait::RunnerDraining => "draining",
         Wait::NoRunner => "no_runner",
         Wait::HeadReserved { .. } => "reserved",
@@ -279,7 +279,13 @@ mod tests {
                 },
                 Some("rule"),
             ),
-            (Wait::RunnerOffline, None),
+            (
+                Wait::RunnerOffline {
+                    runners: vec!["r1".into()],
+                    unreported: Vec::new(),
+                },
+                None,
+            ),
             (Wait::RunnerDraining, None),
             (Wait::NoRunner, None),
             (

@@ -1,7 +1,7 @@
 use crate::common::fake_roles::{with_runner, FakeControl, FakeElevator};
 use crate::common::TempDir;
 use lr_cli::commands::secret_cmd::{
-    list_lines, list_lines_with, remove_with, set_with, valid_name, SetArgs, ValueSource,
+    list_from_report, list_with_problems, remove_with, set_with, valid_name, SetArgs, ValueSource,
 };
 use lr_cli::paths::Layout;
 use std::io::Cursor;
@@ -97,28 +97,6 @@ async fn an_empty_value_and_a_bad_name_are_refused_before_anything_is_written() 
 }
 
 #[tokio::test]
-async fn list_shows_sources_and_whether_they_give_a_value_never_the_value() {
-    let dir = TempDir::new("secret-list");
-    let layout = layout(&dir);
-    set(&layout, args("TOKEN", ValueSource::Stdin), "s3cret")
-        .await
-        .0
-        .unwrap();
-    let mut text = std::fs::read_to_string(layout.runner_dir("r1").join("runner.toml")).unwrap();
-    text.push_str("\n[secret.GONE]\nfrom = \"env:LR_SURELY_UNSET_VARIABLE\"\n");
-    std::fs::write(layout.runner_dir("r1").join("runner.toml"), text).unwrap();
-    let lines = list_lines(&layout, None, None).await.unwrap().join("\n");
-    assert!(lines.contains("TOKEN"), "{lines}");
-    assert!(lines.contains("GONE"), "{lines}");
-    assert!(lines.contains("env:LR_SURELY_UNSET_VARIABLE"), "{lines}");
-    assert!(
-        lines.contains("variable LR_SURELY_UNSET_VARIABLE is not set"),
-        "{lines}"
-    );
-    assert!(!lines.contains("s3cret"), "{lines}");
-}
-
-#[tokio::test]
 async fn remove_takes_the_entry_out_and_deletes_its_file() {
     let dir = TempDir::new("secret-remove");
     let layout = layout(&dir);
@@ -145,58 +123,6 @@ async fn remove_takes_the_entry_out_and_deletes_its_file() {
     assert!(!file.exists());
     let toml = std::fs::read_to_string(layout.runner_dir("r1").join("runner.toml")).unwrap();
     assert!(!toml.contains("TOKEN"), "{toml}");
-}
-
-#[tokio::test]
-async fn list_without_runners_reads_the_template_every_runner_will_copy() {
-    let dir = TempDir::new("secret-template");
-    let root = dir.path().join("state");
-    let config = dir.path().join("config");
-    std::fs::create_dir_all(&root).unwrap();
-    std::fs::create_dir_all(&config).unwrap();
-    let layout = Layout::new(root, config.clone());
-    std::fs::write(
-        config.join("runner.toml"),
-        format!("{RUNNER}\n[secret.TOKEN]\nfrom = \"env:LR_SURELY_UNSET_VARIABLE\"\n"),
-    )
-    .unwrap();
-    let lines = list_lines(&layout, None, None).await.unwrap().join("\n");
-    assert!(
-        lines.contains("default  TOKEN  env:LR_SURELY_UNSET_VARIABLE"),
-        "{lines}"
-    );
-}
-
-#[tokio::test]
-async fn list_shows_the_state_the_runner_reports_not_this_machines_view() {
-    let dir = TempDir::new("secret-reported");
-    let layout = layout(&dir);
-    set(&layout, args("TOKEN", ValueSource::Stdin), "s3cret")
-        .await
-        .0
-        .unwrap();
-    let local = list_lines(&layout, None, None).await.unwrap().join("\n");
-    assert!(local.contains("available"), "{local}");
-    let told = std::collections::BTreeMap::from([(
-        "r1".to_string(),
-        std::collections::BTreeMap::from([(
-            "TOKEN".to_string(),
-            lr_proto::WireSecret {
-                source: "file".into(),
-                set: false,
-                checked_at: Some(1_700_000_000_000),
-            },
-        )]),
-    )]);
-    let lines = list_lines_with(&layout, None, &told)
-        .await
-        .unwrap()
-        .join("\n");
-    assert!(
-        lines.contains("not available (as the runner reports, checked 2023-11-14 22:13:20Z)"),
-        "{lines}"
-    );
-    assert!(!lines.contains("s3cret"), "{lines}");
 }
 
 fn reporting_runner(name: &str, set: bool) -> lr_proto::RunnerInfo {
@@ -253,24 +179,133 @@ fn reporting_runner(name: &str, set: bool) -> lr_proto::RunnerInfo {
     }
 }
 
+fn broker(name: &str, runners: Vec<lr_proto::RunnerInfo>) -> (String, Vec<lr_proto::RunnerInfo>) {
+    (name.to_string(), runners)
+}
+
 #[test]
-fn a_runner_name_shared_by_brokers_is_not_answered_from_one_of_them() {
-    use lr_cli::commands::secret_cmd::reported_by_runner;
-    let both = vec![
-        ("office".to_string(), vec![reporting_runner("r1", true)]),
-        ("vps".to_string(), vec![reporting_runner("r1", false)]),
-    ];
-    let (reported, notes) = reported_by_runner(both);
-    assert!(reported.is_empty(), "{reported:?}");
-    assert_eq!(notes.len(), 1);
+fn secret_list_shows_the_secrets_a_remote_runner_reports() {
+    let lines = list_from_report(
+        vec![broker("vps", vec![reporting_runner("box", false)])],
+        None,
+        None,
+    )
+    .unwrap();
+    assert_eq!(lines, vec!["box  TOKEN  file  not available".to_string()]);
+    let lines = list_from_report(
+        vec![broker("vps", vec![reporting_runner("local:box", true)])],
+        Some("box"),
+        None,
+    )
+    .unwrap();
+    assert_eq!(lines, vec!["box  TOKEN  file  available".to_string()]);
+}
+
+#[test]
+fn secret_list_broker_flag_keeps_only_runners_of_that_broker() {
+    let per = || {
+        vec![
+            broker("office", vec![reporting_runner("a", true)]),
+            broker("vps", vec![reporting_runner("b", true)]),
+        ]
+    };
+    let lines = list_from_report(per(), None, Some("vps"))
+        .unwrap()
+        .join("\n");
     assert!(
-        notes[0].contains("r1") && notes[0].contains("office") && notes[0].contains("vps"),
-        "{}",
-        notes[0]
+        lines.contains("b  TOKEN") && !lines.contains("a  TOKEN"),
+        "{lines}"
     );
-    assert!(notes[0].contains("--broker"), "{}", notes[0]);
-    let one = vec![("vps".to_string(), vec![reporting_runner("r1", false)])];
-    let (reported, notes) = reported_by_runner(one);
-    assert!(notes.is_empty());
-    assert!(!reported["r1"]["TOKEN"].set);
+    let lines = list_from_report(per(), None, None).unwrap().join("\n");
+    assert!(
+        lines.contains("a  TOKEN") && lines.contains("b  TOKEN"),
+        "{lines}"
+    );
+}
+
+#[test]
+fn secret_list_prints_the_broker_when_names_clash() {
+    let lines = list_from_report(
+        vec![
+            broker("office", vec![reporting_runner("r1", true)]),
+            broker("vps", vec![reporting_runner("r1", false)]),
+            broker("vps", vec![reporting_runner("solo", true)]),
+        ],
+        None,
+        None,
+    )
+    .unwrap();
+    assert_eq!(
+        lines,
+        vec![
+            "r1 (office)  TOKEN  file  available".to_string(),
+            "r1 (vps)  TOKEN  file  not available".to_string(),
+            "solo  TOKEN  file  available".to_string(),
+        ]
+    );
+}
+
+#[test]
+fn secret_list_marks_an_unresponsive_runner() {
+    let mut down = reporting_runner("box", true);
+    down.online = false;
+    let lines = list_from_report(vec![broker("vps", vec![down])], None, None).unwrap();
+    assert_eq!(lines, vec!["box  not responding".to_string()]);
+}
+
+#[test]
+fn secret_list_of_an_unknown_runner_is_an_error() {
+    let err = list_from_report(
+        vec![broker("vps", vec![reporting_runner("box", true)])],
+        Some("nope"),
+        None,
+    )
+    .unwrap_err();
+    assert!(err.contains("nope"), "{err}");
+}
+
+fn unreachable_vps() -> String {
+    "broker vps unreachable since 2026-12-04 10:00:00Z (the hub retries on its own)".to_string()
+}
+
+#[test]
+fn an_unknown_runner_with_an_unreachable_broker_is_an_incomplete_search() {
+    let err = list_with_problems(
+        vec![broker("office", vec![reporting_runner("box", true)])],
+        &[unreachable_vps()],
+        Some("nope"),
+        None,
+    )
+    .unwrap_err();
+    assert!(
+        err.contains("runner nope not found on the reachable brokers")
+            && err.contains("broker vps unreachable since"),
+        "{err}"
+    );
+    assert!(!err.contains("not known to any broker"), "{err}");
+}
+
+#[test]
+fn an_unknown_runner_with_every_broker_answering_keeps_the_confirmed_text() {
+    let err = list_with_problems(
+        vec![broker("office", vec![reporting_runner("box", true)])],
+        &[],
+        Some("nope"),
+        None,
+    )
+    .unwrap_err();
+    assert_eq!(err, "runner nope is not known to any broker");
+}
+
+#[test]
+fn a_found_runner_still_lists_the_broker_problems() {
+    let lines = list_with_problems(
+        vec![broker("office", vec![reporting_runner("box", true)])],
+        &[unreachable_vps()],
+        Some("box"),
+        None,
+    )
+    .unwrap();
+    assert_eq!(lines.len(), 2, "{lines:?}");
+    assert!(lines[1].contains("broker vps unreachable"), "{lines:?}");
 }

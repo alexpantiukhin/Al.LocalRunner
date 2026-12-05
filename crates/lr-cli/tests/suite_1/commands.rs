@@ -182,6 +182,8 @@ fn summary(job: &str, state: JobState) -> JobSummary {
 #[test]
 fn status_json_has_project_source_label() {
     let view = StatusView {
+        slots: Vec::new(),
+        waiting_slots: Vec::new(),
         running: vec![RunningView {
             summary: summary("j1", JobState::Running),
             steps: Vec::new(),
@@ -228,6 +230,8 @@ fn status_json_has_project_source_label() {
 #[test]
 fn status_json_marks_a_finished_order_with_finished_true() {
     let view = StatusView {
+        slots: Vec::new(),
+        waiting_slots: Vec::new(),
         running: Vec::new(),
         queue: Vec::new(),
         recent: vec![summary("j3", JobState::Passed)],
@@ -247,6 +251,8 @@ fn status_json_marks_a_finished_order_with_finished_true() {
 #[test]
 fn a_monitor_that_reads_state_and_finished_sees_no_clock_in_them() {
     let view = || StatusView {
+        slots: Vec::new(),
+        waiting_slots: Vec::new(),
         running: vec![RunningView {
             summary: summary("j1", JobState::Running),
             steps: Vec::new(),
@@ -303,6 +309,8 @@ fn queue_of(items: Vec<(&str, Option<i64>, &[&str])>) -> Vec<(String, StatusView
         })
         .collect();
     let view = StatusView {
+        slots: Vec::new(),
+        waiting_slots: Vec::new(),
         running: Vec::new(),
         queue,
         recent: Vec::new(),
@@ -365,6 +373,8 @@ fn status_shows_note_directory_and_age_of_each_job() {
     queued.cwd = Some("/work/repo".into());
     queued.labels = vec!["release".into(), "work".into()];
     let view = StatusView {
+        slots: Vec::new(),
+        waiting_slots: Vec::new(),
         running: Vec::new(),
         queue: vec![QueueItem {
             summary: queued,
@@ -916,6 +926,8 @@ fn cancel_without_as_does_not_name_a_label_the_status_hides() {
 
 fn status_with_output_age(ago: Option<u64>) -> Vec<(String, StatusView)> {
     let view = StatusView {
+        slots: Vec::new(),
+        waiting_slots: Vec::new(),
         running: vec![RunningView {
             summary: summary("j1", JobState::Running),
             steps: Vec::new(),

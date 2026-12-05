@@ -128,6 +128,8 @@ pub async fn settle() {
     }
 }
 
+const STRIDE_S: u64 = 5;
+
 pub const HANG: Duration = Duration::from_secs(20);
 
 pub async fn wait_on(
@@ -338,6 +340,16 @@ impl Rig {
         for _ in 0..secs {
             self.clock.advance(Duration::from_secs(1));
             settle().await;
+        }
+    }
+
+    pub async fn leap(&self, secs: u64) {
+        let mut left = secs;
+        while left > 0 {
+            let chunk = left.min(STRIDE_S);
+            self.clock.advance(Duration::from_secs(chunk));
+            settle().await;
+            left -= chunk;
         }
     }
 
