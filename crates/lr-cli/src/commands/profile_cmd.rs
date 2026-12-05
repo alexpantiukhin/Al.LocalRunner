@@ -304,6 +304,7 @@ pub async fn hub_fits(
                 needs: JobNeeds {
                     requirements: requirements.clone(),
                     args: shape.args.iter().cloned().collect(),
+                    zones_default: false,
                 },
             };
             match super::view::read(client, broker, request).await {

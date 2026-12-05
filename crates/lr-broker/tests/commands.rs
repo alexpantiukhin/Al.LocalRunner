@@ -317,6 +317,7 @@ fn step_commands(list: &[&str]) -> ReadRequest {
         needs: JobNeeds {
             requirements,
             args: Default::default(),
+            zones_default: false,
         },
     }
 }

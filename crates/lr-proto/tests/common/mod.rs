@@ -117,6 +117,7 @@ pub fn order_spec() -> OrderSpec {
         overrides: ResourceOverride::default(),
         args: Vec::new(),
         labels: Vec::new(),
+        zones_default: false,
         zone_steps: Default::default(),
         variants: Default::default(),
     }

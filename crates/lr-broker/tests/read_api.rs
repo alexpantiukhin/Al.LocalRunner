@@ -1525,6 +1525,7 @@ fn fits_query(requirements: lr_core::Requirements) -> ReadRequest {
         needs: JobNeeds {
             requirements,
             args: Default::default(),
+            zones_default: false,
         },
     }
 }

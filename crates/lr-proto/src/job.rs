@@ -58,6 +58,11 @@ pub struct OrderSpec {
     /// senders and when the profile has none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub labels: Vec<String>,
+    /// The submitter gave no `--zones`: the order may run in every zone of the profile, and
+    /// the requirements only list the zones the profile has steps for. Absent from older
+    /// senders and when `--zones` was given.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub zones_default: bool,
 }
 
 /// One variant of the profile as the order carries it.

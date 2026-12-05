@@ -58,8 +58,12 @@ pub fn needs_rows(n: &JobNeeds) -> Vec<CardRow> {
     push(&mut rows, "services", listed(&r.services));
     push(&mut rows, "cache", listed(&r.cache));
     push(&mut rows, "commands", listed(&r.commands));
-    let zones: Vec<&str> = r.zones.iter().flatten().map(|z| z.as_str()).collect();
-    push(&mut rows, "zones", zones.join(", "));
+    if n.zones_default {
+        push(&mut rows, "zones", "any (default)".into());
+    } else {
+        let zones: Vec<&str> = r.zones.iter().flatten().map(|z| z.as_str()).collect();
+        push(&mut rows, "zones", zones.join(", "));
+    }
     for (i, (zone, filters)) in r.variant_gate.iter().enumerate() {
         let text: Vec<String> = filters.iter().map(filter_text).collect();
         rows.push(CardRow::new(

@@ -390,6 +390,7 @@ pub(crate) async fn build(
         overrides: ResourceOverride::default(),
         args: req.args.clone(),
         labels: profile.labels.clone(),
+        zones_default: req.zones.is_none(),
     };
     lower_timeout(&mut spec, job_timeout_s, run.timeout_s)?;
     override_resources(&mut spec, run)?;

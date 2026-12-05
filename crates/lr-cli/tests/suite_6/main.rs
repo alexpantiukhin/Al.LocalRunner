@@ -1,6 +1,7 @@
 #[path = "../common/mod.rs"]
 mod common;
 
+mod job_card_zones;
 mod slot_cmd;
 mod unmanaged_cmd;
 mod up_processes;

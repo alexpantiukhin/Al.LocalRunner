@@ -148,6 +148,7 @@ pub fn order_at(job: &str, requirements: Requirements, enqueued_ms: u64) -> HubT
             overrides: ResourceOverride::default(),
             args: Vec::new(),
             labels: Vec::new(),
+            zones_default: false,
             zone_steps: Default::default(),
             variants: Default::default(),
         }),
