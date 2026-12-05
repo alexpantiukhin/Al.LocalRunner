@@ -4,7 +4,7 @@ use lr_cli::paths::Layout;
 use lr_cli::roles::{start_broker, start_hub, start_runners};
 use std::path::Path;
 
-const ABSENT: &str = "e2e_absent";
+const ABSENT: &str = SECRET_NAME;
 
 fn profiles() -> String {
     format!(
@@ -34,9 +34,11 @@ async fn cli(layout: &Layout, repo: &Path, args: &[&str]) -> (bool, String) {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn submit_refuses_a_secret_no_runner_declares_and_names_it_per_runner() {
     let dir = TempDir::new("e2e-secret-refusal");
-    let allow = format!("[[secrets.allow]]\nlabel = \"{LABEL}\"\nnames = [\"{ABSENT}\"]\n");
-    let layout = layout(&dir, "machine", &allow);
-    add_runner(&layout, "r1");
+    let layout = layout(&dir, "machine", "");
+    let runner_dir = layout.runner_dir("r1");
+    std::fs::create_dir_all(&runner_dir).unwrap();
+    let renamed = runner_toml().replace(&format!("[secret.{SECRET_NAME}]"), "[secret.e2e_renamed]");
+    std::fs::write(runner_dir.join("runner.toml"), renamed).unwrap();
     let broker = start_broker(&layout, false).await.expect("broker starts");
     let hub_role = start_hub(&layout, false).await.expect("hub starts");
     let runners = start_runners(&layout, Some("r1"), 1, None, false)

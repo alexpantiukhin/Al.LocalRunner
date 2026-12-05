@@ -38,7 +38,11 @@ async fn secret_not_allowed_for_label_rejected() {
 async fn allowed_secret_names_travel_in_the_assignment() {
     let h = Harness::start(ALLOW);
     let mut r = h
-        .member_runner("r1", "10.0.0.7", declaring(&["registry_auth", "signing_key"]))
+        .member_runner(
+            "r1",
+            "10.0.0.7",
+            declaring(&["registry_auth", "signing_key"]),
+        )
         .await;
     let mut hub = h.member_hub("ci-box", "ci", "10.0.0.21").await;
     hub.send(&order(
@@ -333,8 +337,8 @@ async fn an_order_for_a_secret_an_older_runner_may_declare_waits_and_names_it() 
 }
 
 #[tokio::test]
-async fn a_waiting_order_is_refused_when_the_last_runner_that_may_supply_its_secret_reports_others(
-) {
+async fn a_waiting_order_is_refused_when_the_last_runner_that_may_supply_its_secret_reports_others()
+{
     let h = Harness::start(ALLOW);
     let _r1 = h
         .member_runner("r1", "10.0.0.7", declaring(&["registry_read"]))
@@ -407,17 +411,17 @@ async fn a_runner_restored_after_a_restart_has_not_reported_its_secrets_and_its_
         hub.accepted().await.waiting.as_deref(),
         Some("runner r2 has not reported its secrets yet")
     );
-    let _r2 = h
-        .member_runner("r2", "10.0.0.8", declaring(&["registry_read"]))
+    let mut r2 = h.dial(member_peer("pk-r2", "10.0.0.8")).await;
+    r2.send(&hello("r2", Some(declaring(&["registry_read"]))))
         .await;
+    r2.welcome().await;
     let back = returned(&mut hub).await;
     assert_eq!(
         back.code,
         ReasonCode::Rejected(RejectReason::NoMatchingRunner)
     );
-    assert!(
-        back.detail
-            .unwrap_or_default()
-            .contains("r2: secret registry_auth is not declared by the runner"),
-    );
+    assert!(back
+        .detail
+        .unwrap_or_default()
+        .contains("r2: secret registry_auth is not declared by the runner"),);
 }

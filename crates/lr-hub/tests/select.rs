@@ -749,7 +749,12 @@ fn needs(secret: &str) -> lr_core::Requirements {
     }
 }
 
-fn declaring_runner(name: &str, online: bool, version: Option<&str>, secrets: &[&str]) -> RunnerCaps {
+fn declaring_runner(
+    name: &str,
+    online: bool,
+    version: Option<&str>,
+    secrets: &[&str],
+) -> RunnerCaps {
     let mut c = caps(&["linux"], None);
     c.version = version.map(str::to_string);
     c.secrets = secrets
@@ -803,6 +808,14 @@ fn a_runner_that_has_not_reported_its_secrets_may_take_the_order_later() {
 
 #[test]
 fn an_offline_runner_that_declares_the_secret_fits_when_back() {
-    let runners = [declaring_runner("r2", false, Some("0.25.0"), &["registry_auth"])];
-    assert!(lr_hub::select::fits_when_back(&runners, &needs("registry_auth")));
+    let runners = [declaring_runner(
+        "r2",
+        false,
+        Some("0.25.0"),
+        &["registry_auth"],
+    )];
+    assert!(lr_hub::select::fits_when_back(
+        &runners,
+        &needs("registry_auth")
+    ));
 }
