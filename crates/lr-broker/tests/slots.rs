@@ -1320,7 +1320,7 @@ async fn a_waiting_slot_is_a_waiting_row_with_what_it_waits_for() {
     assert!(waiting.wait_reason.is_some(), "{waiting:?}");
     assert!(waiting.wait_code.is_some(), "{waiting:?}");
     let filtered = StatusFilter {
-        label: Some("agent".into()),
+        label: Some("agent-1".into()),
         ..StatusFilter::default()
     };
     let view = status_of(agent.read(ReadRequest::Status(filtered)).await);
@@ -1342,7 +1342,7 @@ async fn a_filtered_status_keeps_the_slot_that_blocks_a_matching_order() {
     let h = Harness::start("");
     let (_r, _hook, mut agent) = held_with_a_waiting_order(&h, 3600).await;
     let blocked = StatusFilter {
-        label: Some("agent".into()),
+        label: Some("agent-1".into()),
         ..StatusFilter::default()
     };
     let view = status_of(agent.read(ReadRequest::Status(blocked)).await);
