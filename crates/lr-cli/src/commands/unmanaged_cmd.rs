@@ -129,7 +129,7 @@ pub async fn run_with(
             max_wait,
         } => {
             let flags = HookFlags {
-                max_wait: None,
+                max_wait,
                 ..HookFlags::resolved(layout, state_flag, config_flag, env_state, default_root)
             };
             add_with_flags(layout, exe, os, &name, kind, dir.as_deref(), ttl, &flags).await
