@@ -24,6 +24,7 @@ fn job(
 ) -> DashboardJob {
     DashboardJob {
         slot: None,
+        waiting_slot: None,
         broker: Some("home".into()),
         list,
         position: (list == DashboardList::Queued).then_some(1),

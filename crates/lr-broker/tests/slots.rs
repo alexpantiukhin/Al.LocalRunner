@@ -475,7 +475,7 @@ async fn a_joined_hub_cannot_take_a_slot_or_register() {
 }
 
 #[tokio::test]
-async fn fits_and_explain_list_a_virtual_runner_as_not_suitable_for_an_ordinary_order() {
+async fn fits_list_a_virtual_runner_as_not_suitable_and_explain_leaves_it_out() {
     let h = Harness::start("");
     let (_r, mut agent) = busy_runner(&h).await;
     let mut alex = h.local_hub("alex").await;
@@ -490,9 +490,10 @@ async fn fits_and_explain_list_a_virtual_runner_as_not_suitable_for_an_ordinary_
     assert!(!ci.fits);
     assert!(ci.reasons.iter().any(|r| r.contains("slot")), "{ci:?}");
     assert!(
-        text.contains("ci: the runner takes only the slot"),
+        !text.contains("ci: the runner takes only the slot"),
         "{text}"
     );
+    assert!(!text.contains("runners that do not suit it: ci"), "{text}");
 }
 
 #[tokio::test]
@@ -1241,7 +1242,7 @@ async fn a_held_slot_is_a_running_row() {
         }]
     );
     let filtered = StatusFilter {
-        label: Some("agent".into()),
+        label: Some("nobody".into()),
         ..StatusFilter::default()
     };
     let view = status_of(agent.read(ReadRequest::Status(filtered)).await);
@@ -1292,4 +1293,73 @@ async fn the_bound_with_a_slot_and_an_order_ahead_names_both_parts() {
         "{text}"
     );
     assert!(!text.contains("by the slot TTL"), "{text}");
+}
+
+#[tokio::test]
+async fn a_waiting_slot_is_a_waiting_row_with_what_it_waits_for() {
+    let h = Harness::start("");
+    let (r, mut agent) = busy_runner(&h).await;
+    let mut hook = h.local_slot("alex").await;
+    added(&mut hook, "ci", 3600).await;
+    hook.send(&acquire("ci")).await;
+    let mut alex = h.local_hub("alex").await;
+    assert_eq!(state_of(&mut alex, "ci").await, UnmanagedState::Waiting);
+    h.clock.advance(Duration::from_secs(30));
+    let view = status_of(
+        agent
+            .read(ReadRequest::Status(StatusFilter::default()))
+            .await,
+    );
+    assert!(view.slots.is_empty(), "{view:?}");
+    let [waiting] = view.waiting_slots.as_slice() else {
+        panic!("one waiting slot: {view:?}")
+    };
+    assert_eq!(waiting.runner, "ci");
+    assert_eq!(waiting.waiting_since, Timestamp(START));
+    assert_eq!(waiting.waiting_s, 30);
+    assert!(waiting.wait_reason.is_some(), "{waiting:?}");
+    assert!(waiting.wait_code.is_some(), "{waiting:?}");
+    let filtered = StatusFilter {
+        label: Some("agent".into()),
+        ..StatusFilter::default()
+    };
+    let view = status_of(agent.read(ReadRequest::Status(filtered)).await);
+    assert!(view.waiting_slots.is_empty(), "{view:?}");
+    hook.quiet().await;
+    end_j1(&r).await;
+    granted(&mut hook).await;
+    let view = status_of(
+        agent
+            .read(ReadRequest::Status(StatusFilter::default()))
+            .await,
+    );
+    assert!(view.waiting_slots.is_empty(), "{view:?}");
+    assert_eq!(view.slots.len(), 1, "{view:?}");
+}
+
+#[tokio::test]
+async fn a_filtered_status_keeps_the_slot_that_blocks_a_matching_order() {
+    let h = Harness::start("");
+    let (_r, _hook, mut agent) = held_with_a_waiting_order(&h, 3600).await;
+    let blocked = StatusFilter {
+        label: Some("agent".into()),
+        ..StatusFilter::default()
+    };
+    let view = status_of(agent.read(ReadRequest::Status(blocked)).await);
+    assert_eq!(view.queue.len(), 1, "{view:?}");
+    assert_eq!(
+        view.slots
+            .iter()
+            .map(|s| s.runner.as_str())
+            .collect::<Vec<_>>(),
+        vec!["ci"],
+        "{view:?}"
+    );
+    let unrelated = StatusFilter {
+        label: Some("nobody".into()),
+        ..StatusFilter::default()
+    };
+    let view = status_of(agent.read(ReadRequest::Status(unrelated)).await);
+    assert!(view.queue.is_empty(), "{view:?}");
+    assert!(view.slots.is_empty(), "{view:?}");
 }

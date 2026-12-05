@@ -15,7 +15,7 @@ use lr_core::{
 use lr_proto::{
     BlockingJob, BrokerToHub, HeldSlot, ProtocolError, ProtocolErrorCode, QueueEvent, RunnerInfo,
     RunnerKind, RunnerLiveness, SlotDenied, SlotGranted, SlotReleased, UnmanagedAdd, UnmanagedInfo,
-    UnmanagedKind, UnmanagedState, WireCapabilities,
+    UnmanagedKind, UnmanagedState, WaitingSlot, WireCapabilities,
 };
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -559,6 +559,25 @@ impl Engine {
                 held_since: row.taken_at,
                 held_s: now.millis_since(row.taken_at) / 1000,
                 ttl_s: row.expires_at.millis_since(row.taken_at) / 1000,
+            })
+            .collect()
+    }
+
+    /// The waiting slots as rows of `status`, shown with the queue, with the reason the planner
+    /// gave for each wait.
+    pub(crate) fn waiting_slot_rows(&self, now: Timestamp) -> Vec<WaitingSlot> {
+        self.slot_waits
+            .iter()
+            .filter(|(name, _)| self.unmanaged.contains_key(*name))
+            .map(|(name, wait)| {
+                let why = self.slot_wait_reasons.get(name);
+                WaitingSlot {
+                    runner: name.clone(),
+                    waiting_since: wait.since,
+                    waiting_s: now.millis_since(wait.since) / 1000,
+                    wait_reason: why.map(|(text, _)| text.clone()),
+                    wait_code: why.map(|(_, code)| code.to_string()),
+                }
             })
             .collect()
     }

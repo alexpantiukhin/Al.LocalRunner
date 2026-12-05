@@ -14,7 +14,7 @@ use lr_obs::Redactor;
 use lr_proto::{
     BrokerStatus, CliRead, CliReply, CliRequest, HeldSlot, JobDetail, JobSummary, QueueItem,
     ReadReply, ReadRequest, RecentFilter, RunnerInfo, RunnerLiveness, StatusFilter, StatusView,
-    WireSource,
+    WaitingSlot, WireSource,
 };
 use serde_json::{json, Map, Value};
 
@@ -56,6 +56,7 @@ pub fn status_json(views: &[(String, StatusView)]) -> Value {
                 }))).collect::<Vec<_>>(),
                 "recent": v.recent.iter().map(|s| item(s, Value::Object(Map::new()))).collect::<Vec<_>>(),
                 "slots": v.slots,
+                "waiting_slots": v.waiting_slots,
             })
         })
         .collect();
@@ -157,7 +158,11 @@ pub fn status_lines(views: &[(String, StatusView)], now: Timestamp, out: &Out) -
             v.pool.used_cpu,
             v.pool.total_cpu
         ));
-        if v.running.is_empty() && v.queue.is_empty() && v.slots.is_empty() {
+        if v.running.is_empty()
+            && v.queue.is_empty()
+            && v.slots.is_empty()
+            && v.waiting_slots.is_empty()
+        {
             lines.push("  (no jobs)".into());
             continue;
         }
@@ -210,6 +215,10 @@ pub fn status_lines(views: &[(String, StatusView)], now: Timestamp, out: &Out) -
             table.row(row);
             notes.push(note);
         }
+        for s in &v.waiting_slots {
+            table.row(waiting_slot_row(s));
+            notes.push(None);
+        }
         let rendered = table.lines(out);
         lines.push(format!("  {}", rendered[0]));
         for (row, note) in rendered[1..].iter().zip(notes) {
@@ -236,6 +245,28 @@ fn slot_row(s: &HeldSlot) -> Vec<Cell> {
             format_ms(s.ttl_s.saturating_mul(1000))
         )),
     ]
+}
+
+fn waiting_slot_row(s: &WaitingSlot) -> Vec<Cell> {
+    vec![
+        Cell::plain(format!("{} (slot)", s.runner)),
+        Cell::plain("Waiting"),
+        Cell::dim("-"),
+        Cell::dim("-"),
+        Cell::dim("-"),
+        Cell::plain(s.runner.clone()),
+        Cell::plain(format_ms(s.waiting_s.saturating_mul(1000))),
+        Cell::plain(waiting_slot_text(s)),
+    ]
+}
+
+/// What a waiting slot waits for, as `status` and the dashboard show it:
+/// `slot of the unmanaged runner waits: needs 16384 MB, 15872 free`.
+pub fn waiting_slot_text(s: &WaitingSlot) -> String {
+    match &s.wait_reason {
+        Some(reason) => format!("slot of the unmanaged runner waits: {reason}"),
+        None => "slot of the unmanaged runner waits for the pool".to_string(),
+    }
 }
 
 fn slot_wait(q: &QueueItem) -> Option<String> {
@@ -900,6 +931,7 @@ pub async fn status(layout: &Layout, args: StatusArgs, json_out: bool) -> Result
                 "hub".to_string(),
                 StatusView {
                     slots: Vec::new(),
+                    waiting_slots: Vec::new(),
                     running: Vec::new(),
                     queue: Vec::new(),
                     recent: refused,

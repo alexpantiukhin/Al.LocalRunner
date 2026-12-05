@@ -90,6 +90,7 @@ fn broker(name: &str, available: bool) -> BrokerStatus {
 fn status(name: &str) -> StatusView {
     StatusView {
         slots: Vec::new(),
+        waiting_slots: Vec::new(),
         running: vec![RunningView {
             summary: summary(&format!("run-{name}"), JobState::Running),
             steps: Vec::new(),
@@ -929,4 +930,66 @@ async fn a_held_slot_is_a_running_row_and_the_waiting_order_names_it() {
         "{wait}"
     );
     assert!(wait.contains("by the slot TTL"), "{wait}");
+}
+
+fn with_waiting_slot(inner: Answer) -> Answer {
+    Box::new(move |req| {
+        let CliRequest::Read(r) = req else {
+            return inner(req);
+        };
+        let name = r.broker.clone().unwrap();
+        let ReadRequest::Status(_) = &r.request else {
+            return inner(req);
+        };
+        let mut view = status(&name);
+        view.waiting_slots = vec![lr_proto::WaitingSlot {
+            runner: "ci".into(),
+            waiting_since: Timestamp(1_700_000_000_000),
+            waiting_s: 90,
+            wait_reason: Some("needs 4096 MB, 3584 free".into()),
+            wait_code: Some("memory".into()),
+        }];
+        CliReply::Read {
+            broker: name,
+            reply: ReadReply::Status(Box::new(view)),
+        }
+    })
+}
+
+#[tokio::test]
+async fn a_waiting_slot_is_a_queued_row_that_names_what_it_waits_for() {
+    let (client, _) = fake_hub(with_waiting_slot(hub(&["home"], &[], Vec::new()))).await;
+    let snap = build_snapshot(
+        &client,
+        &StatusFilter::default(),
+        false,
+        &Redactor::new(&[]),
+    )
+    .await
+    .unwrap();
+    let slot = snap
+        .jobs
+        .iter()
+        .find(|j| j.detail.summary.job == JobId("ci (slot)".into()))
+        .expect("the waiting slot is a row");
+    assert_eq!(slot.list, DashboardList::Queued);
+    assert_eq!(slot.detail.summary.state, JobState::Queued);
+    assert_eq!(slot.detail.summary.runner.as_deref(), Some("ci"));
+    assert_eq!(slot.detail.summary.queued_at, Timestamp(1_700_000_000_000));
+    assert!(slot.slot.is_none());
+    assert_eq!(
+        slot.waiting_slot.as_ref().map(|s| s.runner.as_str()),
+        Some("ci")
+    );
+    assert_eq!(
+        slot.detail.wait_reason.as_deref(),
+        Some("slot of the unmanaged runner waits: needs 4096 MB, 3584 free")
+    );
+    assert_eq!(slot.wait_code.as_deref(), Some("memory"));
+    assert!(
+        !log_targets(&snap)
+            .iter()
+            .any(|(_, job)| job.0 == "ci (slot)"),
+        "a slot has no log"
+    );
 }

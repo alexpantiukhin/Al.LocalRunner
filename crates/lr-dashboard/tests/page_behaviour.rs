@@ -2114,3 +2114,72 @@ fn a_held_slot_is_a_running_row_and_the_wait_cell_names_it() {
     assert_eq!(out["view"]["runner"], true, "{out}");
     assert_eq!(out["view"]["job"], false, "{out}");
 }
+
+#[test]
+fn a_waiting_slot_is_a_waiting_row_after_the_queued_orders() {
+    let mut v: Value = serde_json::from_str(&cards_snapshot()).unwrap();
+    let mut slot = v["jobs"][1].clone();
+    slot["list"] = "queued".into();
+    slot["position"] = Value::Null;
+    slot["last_lines"] = serde_json::json!([]);
+    slot["detail"]["steps"] = serde_json::json!([]);
+    let reason = "slot of the unmanaged runner waits: needs 16384 MB, 15872 free";
+    slot["detail"]["wait_reason"] = reason.into();
+    let s = &mut slot["detail"]["summary"];
+    s["job"] = "box-1 (slot)".into();
+    s["state"] = "queued".into();
+    s["runner"] = "box-1".into();
+    s["project"] = Value::Null;
+    s["label"] = Value::Null;
+    s["profile"] = Value::Null;
+    s["started_at"] = Value::Null;
+    s["queued_at"] = 1_700_000_000_000u64.into();
+    slot["waiting_slot"] = serde_json::json!({"runner": "box-1", "waiting_since": 1_700_000_000_000u64, "waiting_s": 90, "wait_reason": "needs 16384 MB, 15872 free", "wait_code": "memory"});
+    let id = v["jobs"][1]["detail"]["summary"]["job"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    v["jobs"].as_array_mut().unwrap().insert(0, slot);
+    let out = run_snapshot(
+        "{ live: true, logs: {} }",
+        &v.to_string(),
+        &format!(
+            r##"{NAV}
+  sources[0].onopen(); await tick();
+  var rows = $("queue-body").children;
+  var rowOf = function (job) {{ return rows.filter(function (r) {{ return r.getAttribute("data-job") === job; }})[0]; }};
+  var cell = function (tr, c) {{ return tr.children.filter(function (td) {{ return td.getAttribute("data-col") === c; }})[0]; }};
+  var slot = rowOf("box-1 (slot)");
+  out.cls = slot.className;
+  out.title = slot.title;
+  out.state = cell(slot, "state").textContent;
+  out.runner = cell(slot, "runner").textContent;
+  out.wait = cell(slot, "wait").textContent;
+  out.waitTitle = cell(slot, "wait").title;
+  out.after = rows.indexOf(slot) > rows.indexOf(rowOf("{id}"));
+  slot.fire("click"); await tick();
+  out.view = view();
+"##
+        ),
+        "a_waiting_slot_row",
+    );
+    assert!(out["cls"].as_str().unwrap().contains("slot"), "{out}");
+    assert!(
+        out["title"]
+            .as_str()
+            .unwrap()
+            .contains("waits for the slot of the unmanaged runner box-1"),
+        "{out}"
+    );
+    assert_eq!(out["state"], "waiting", "{out}");
+    assert_eq!(out["runner"], "box-1", "{out}");
+    let wait = out["wait"].as_str().unwrap();
+    assert!(
+        wait.starts_with("slot waits: needs 16384 MB, 15872 free ("),
+        "{out}"
+    );
+    assert_eq!(out["waitTitle"], reason, "{out}");
+    assert_eq!(out["after"], true, "{out}");
+    assert_eq!(out["view"]["runner"], true, "{out}");
+    assert_eq!(out["view"]["job"], false, "{out}");
+}

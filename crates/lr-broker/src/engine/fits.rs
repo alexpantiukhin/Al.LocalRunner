@@ -129,12 +129,13 @@ impl Engine {
     }
 
     /// The runners that do not suit `req`, long offline ones included, as `name: reasons`,
-    /// sorted.
+    /// sorted. The virtual runners of unmanaged registrations are left out: they take only
+    /// their own slot, never an order, and a held slot is named by the wait itself.
     pub(crate) fn refused(&self, client: &ClientView, req: &Requirements) -> Vec<String> {
         let mut refused: Vec<String> = self
             .verdicts(client, req)
             .into_iter()
-            .filter(|(fit, _)| !fit.fits)
+            .filter(|(fit, _)| !fit.fits && !self.unmanaged.contains_key(&fit.runner))
             .map(|(fit, _)| format!("{}: {}", fit.runner, fit.reasons.join("; ")))
             .collect();
         refused.sort();

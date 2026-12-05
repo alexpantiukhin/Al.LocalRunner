@@ -169,6 +169,7 @@ fn slot_view() -> lr_proto::StatusView {
             held_s: 360,
             ttl_s: 21600,
         }],
+        waiting_slots: Vec::new(),
     }
 }
 
@@ -228,4 +229,36 @@ fn the_bound_with_a_slot_and_an_order_ahead_names_both_parts() {
         "{tail}"
     );
     assert!(!tail.contains("by the slot TTL"), "{tail}");
+}
+
+#[test]
+fn a_waiting_slot_is_a_waiting_row_with_what_it_waits_for() {
+    use lr_cli::commands::view::{status_json, status_text};
+    let mut view = slot_view();
+    view.queue.clear();
+    view.slots.clear();
+    view.waiting_slots = vec![lr_proto::WaitingSlot {
+        runner: "box-2".into(),
+        waiting_since: Timestamp(0),
+        waiting_s: 90,
+        wait_reason: Some("needs 16384 MB, 15872 free".into()),
+        wait_code: Some("memory".into()),
+    }];
+    let text = status_text(&[("local".into(), view.clone())], Timestamp(400_000));
+    assert!(!text.contains("(no jobs)"), "{text}");
+    let row = text
+        .lines()
+        .find(|l| l.contains("box-2 (slot)"))
+        .unwrap_or_else(|| panic!("no waiting slot row: {text}"));
+    assert!(row.contains("Waiting"), "{row}");
+    assert!(row.contains("1m30s"), "{row}");
+    assert!(
+        row.contains("slot of the unmanaged runner waits: needs 16384 MB, 15872 free"),
+        "{row}"
+    );
+    let doc = status_json(&[("local".into(), view)]);
+    let w = &doc["brokers"][0]["waiting_slots"][0];
+    assert_eq!(w["runner"], "box-2", "{doc}");
+    assert_eq!(w["waiting_s"], 90, "{doc}");
+    assert_eq!(w["wait_reason"], "needs 16384 MB, 15872 free", "{doc}");
 }

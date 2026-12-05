@@ -11,7 +11,8 @@ use lr_obs::Redactor;
 use lr_proto::{
     effective_limit, BrokerRunners, CliReply, CliRequest, DashboardJob, DashboardList,
     DashboardSnapshot, GridCount, HeldSlot, HistoryFilter, HistoryPage, HubOrder, JobDetail,
-    JobSummary, ReadReply, ReadRequest, RunnerCardRows, StatusFilter, StepView, HISTORY_LIMIT_MAX,
+    JobSummary, ReadReply, ReadRequest, RunnerCardRows, StatusFilter, StepView, WaitingSlot,
+    HISTORY_LIMIT_MAX,
 };
 use std::time::Duration;
 
@@ -44,6 +45,7 @@ fn job(broker: &str, list: DashboardList, detail: JobDetail) -> DashboardJob {
     let needs = detail.needs.as_ref().map(needs_rows).unwrap_or_default();
     DashboardJob {
         slot: None,
+        waiting_slot: None,
         broker: Some(broker.to_string()),
         list,
         position: None,
@@ -60,14 +62,42 @@ fn job(broker: &str, list: DashboardList, detail: JobDetail) -> DashboardJob {
 /// The running row of a held slot: `ci (slot)` on the runner `ci`, started when the slot was
 /// granted, with its time to live as the timeout.
 fn slot_job(broker: &str, slot: HeldSlot) -> DashboardJob {
-    let summary = JobSummary {
-        job: JobId(format!("{} (slot)", slot.runner)),
+    let mut summary = slot_summary(&slot.runner, JobState::Running, slot.held_since);
+    summary.started_at = Some(slot.held_since);
+    summary.timeout_s = Some(slot.ttl_s);
+    let mut j = job(
+        broker,
+        DashboardList::Running,
+        detail_of(summary, Vec::new(), None),
+    );
+    j.slot = Some(slot);
+    j
+}
+
+/// The queued row of a waiting slot: `ci (slot)` for the runner `ci`, queued when its hook
+/// asked, with what it waits for as the wait.
+fn waiting_slot_job(broker: &str, slot: WaitingSlot) -> DashboardJob {
+    let summary = slot_summary(&slot.runner, JobState::Queued, slot.waiting_since);
+    let wait = crate::commands::view::waiting_slot_text(&slot);
+    let mut j = job(
+        broker,
+        DashboardList::Queued,
+        detail_of(summary, Vec::new(), Some(wait)),
+    );
+    j.wait_code = slot.wait_code.clone();
+    j.waiting_slot = Some(slot);
+    j
+}
+
+fn slot_summary(runner: &str, state: JobState, since: Timestamp) -> JobSummary {
+    JobSummary {
+        job: JobId(format!("{runner} (slot)")),
         client_label: String::new(),
-        state: JobState::Running,
+        state,
         platform: None,
-        runner: Some(slot.runner.clone()),
-        queued_at: slot.held_since,
-        started_at: Some(slot.held_since),
+        runner: Some(runner.to_string()),
+        queued_at: since,
+        started_at: None,
         finished_at: None,
         exit_code: None,
         reason: None,
@@ -77,7 +107,7 @@ fn slot_job(broker: &str, slot: HeldSlot) -> DashboardJob {
         source: None,
         note: None,
         cwd: None,
-        timeout_s: Some(slot.ttl_s),
+        timeout_s: None,
         github_run_url: None,
         peak_mem_mb: None,
         peak_disk_mb: None,
@@ -86,14 +116,7 @@ fn slot_job(broker: &str, slot: HeldSlot) -> DashboardJob {
         zone: None,
         priority: None,
         rule: None,
-    };
-    let mut j = job(
-        broker,
-        DashboardList::Running,
-        detail_of(summary, Vec::new(), None),
-    );
-    j.slot = Some(slot);
-    j
+    }
 }
 
 fn now() -> Timestamp {
@@ -268,6 +291,12 @@ pub async fn build_snapshot_page(
         }
         snap.jobs
             .extend(status.slots.into_iter().map(|s| slot_job(name, s)));
+        snap.jobs.extend(
+            status
+                .waiting_slots
+                .into_iter()
+                .map(|s| waiting_slot_job(name, s)),
+        );
     }
     if queue_known && brokers.iter().any(|b| b.available) {
         snap.queue_count = Some(GridCount {
@@ -329,6 +358,7 @@ pub fn add_hub_orders(snap: &mut DashboardSnapshot, orders: Vec<HubOrder>, filte
         };
         snap.jobs.push(DashboardJob {
             slot: None,
+            waiting_slot: None,
             broker: o.broker,
             list,
             position: None,

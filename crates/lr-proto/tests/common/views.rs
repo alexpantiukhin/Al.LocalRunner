@@ -79,6 +79,7 @@ pub fn read_replies() -> Vec<ReadReply> {
     vec![
         ReadReply::Status(Box::new(StatusView {
             slots: Vec::new(),
+            waiting_slots: Vec::new(),
             running: vec![RunningView {
                 summary: summary(),
                 steps: vec![step_view()],

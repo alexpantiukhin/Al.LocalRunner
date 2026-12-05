@@ -464,6 +464,25 @@ pub struct HeldSlot {
     pub ttl_s: u64,
 }
 
+/// A slot an unmanaged runner asked for and waits for: its hook holds the job of that runner
+/// until the broker grants the whole pool.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WaitingSlot {
+    /// The unmanaged runner.
+    pub runner: String,
+    /// When its hook asked for the slot, on the broker clock.
+    pub waiting_since: Timestamp,
+    /// How long it had waited when the broker answered, in seconds.
+    pub waiting_s: u64,
+    /// Why it waits, worded as the wait reason of an order; absent before the planner has
+    /// looked at it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wait_reason: Option<String>,
+    /// The kind of the wait, as [`QueueItem::wait_code`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wait_code: Option<String>,
+}
+
 /// Who a waiting order waits for and for how long at most.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct WaitDetail {
@@ -642,9 +661,15 @@ pub struct StatusView {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub queue_total: Option<u32>,
     /// The slots that unmanaged runners hold, shown with the running jobs; empty when none is
-    /// held, when the filter names a project, a label or a source, and from an older broker.
+    /// held and from an older broker. When the filter names a project, a label or a source,
+    /// only the slots that block an order the filter matches are listed.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub slots: Vec<HeldSlot>,
+    /// The slots that unmanaged runners asked for and wait for, shown with the queue; empty
+    /// when none waits, when the filter names a project, a label or a source, and from an
+    /// older broker.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub waiting_slots: Vec<WaitingSlot>,
 }
 
 /// A tag held by a running job.

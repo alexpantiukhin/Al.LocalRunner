@@ -68,6 +68,17 @@ impl Engine {
                 Some((key, super::metrics::wait_code(wait)))
             })
             .collect();
+        self.slot_wait_reasons = plan
+            .waiting
+            .iter()
+            .filter_map(|(id, wait)| {
+                let name = slot_name(id)?.to_string();
+                Some((
+                    name,
+                    (self.wait_text(wait), super::metrics::wait_code(wait)),
+                ))
+            })
+            .collect();
         self.evict_idle(plan.waiting.first().map(|(_, w)| w));
         self.note_waits(&plan.waiting);
         self.note_offline(&plan.waiting, now);

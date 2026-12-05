@@ -273,6 +273,7 @@ impl Engine {
             .policy()
             .order(&entries, &self.served, self.now());
         let mut queue = Vec::new();
+        let mut blocking_slots = std::collections::BTreeSet::new();
         for (pos, i) in order.into_iter().enumerate() {
             let job = &self.queue[i];
             let a = self.access_to(viewer, &job.key.client);
@@ -304,6 +305,9 @@ impl Engine {
                     .flatten(),
                 needs: a.sees_fields().then(|| needs_of(job)),
             });
+            if let Some(d) = queue.last().and_then(|q| q.detail.as_ref()) {
+                blocking_slots.extend(d.blocking.iter().filter_map(|b| b.slot.clone()));
+            }
         }
         let queue_total = u32::try_from(queue.len()).unwrap_or(u32::MAX);
         let (queue, next) = page(queue, &f.cursor, limit as u64);
@@ -311,9 +315,16 @@ impl Engine {
         let used = self.running_jobs();
         let pool = self.policy.policy().pool();
         let filtered = f.project.is_some() || f.label.is_some() || f.source.is_some();
-        let slots = match filtered {
-            true => Vec::new(),
-            false => self.held_slot_rows(self.now()),
+        let now = self.now();
+        let (slots, waiting_slots) = match filtered {
+            true => (
+                self.held_slot_rows(now)
+                    .into_iter()
+                    .filter(|s| blocking_slots.contains(&s.runner))
+                    .collect(),
+                Vec::new(),
+            ),
+            false => (self.held_slot_rows(now), self.waiting_slot_rows(now)),
         };
         StatusView {
             running,
@@ -328,6 +339,7 @@ impl Engine {
             next,
             queue_total: Some(queue_total),
             slots,
+            waiting_slots,
         }
     }
 

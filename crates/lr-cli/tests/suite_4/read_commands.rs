@@ -844,6 +844,7 @@ fn a_snapshot_asks_logs_of_running_and_finished_jobs_on_their_broker() {
     use lr_proto::{DashboardJob, DashboardList, DashboardSnapshot};
     let row = |job: &str, broker: Option<&str>, list: DashboardList| DashboardJob {
         slot: None,
+        waiting_slot: None,
         broker: broker.map(String::from),
         list,
         position: None,
@@ -1190,6 +1191,7 @@ fn status_recent_lines_name_the_end_the_reason_and_who() {
     use lr_proto::{PoolLoad, ReasonCode, RejectReason, StatusView};
     let view = StatusView {
         slots: Vec::new(),
+        waiting_slots: Vec::new(),
         running: Vec::new(),
         queue: Vec::new(),
         recent: vec![
@@ -1244,6 +1246,7 @@ fn recent_rows_of_a_broker_that_ignores_the_filter_are_cut_on_this_side() {
     };
     let view = StatusView {
         slots: Vec::new(),
+        waiting_slots: Vec::new(),
         running: Vec::new(),
         queue: Vec::new(),
         recent: vec![
