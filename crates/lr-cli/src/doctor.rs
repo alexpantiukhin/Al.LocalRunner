@@ -838,6 +838,28 @@ const HOOK_LOG_WINDOW_MS: u64 = 24 * 3600 * 1000;
 /// fail, never on a granted or released slot; the oldest such line, the cause, is quoted);
 /// `ok` when all is in place.
 pub fn unmanaged_checks(infos: &[lr_proto::RunnerInfo], facts: &dyn HookFacts) -> Vec<Check> {
+    unmanaged_checks_of(infos, true, facts)
+}
+
+/// [`unmanaged_checks`] over the runners of every broker in `per`: the hook files and the hook
+/// log are looked at only for the runners of the broker of this machine, never for a runner a
+/// remote broker reports in its own zone `local`.
+pub fn unmanaged_checks_in(
+    per: &[(String, Vec<lr_proto::RunnerInfo>)],
+    facts: &dyn HookFacts,
+) -> Vec<Check> {
+    per.iter()
+        .flat_map(|(broker, infos)| {
+            unmanaged_checks_of(infos, broker == lr_hub::LOCAL_BROKER, facts)
+        })
+        .collect()
+}
+
+fn unmanaged_checks_of(
+    infos: &[lr_proto::RunnerInfo],
+    broker_here: bool,
+    facts: &dyn HookFacts,
+) -> Vec<Check> {
     let mut out = Vec::new();
     for r in infos {
         let Some(u) = r
@@ -860,7 +882,7 @@ pub fn unmanaged_checks(infos: &[lr_proto::RunnerInfo], facts: &dyn HookFacts) -
                 r.name
             ));
         }
-        let here = r.zone.is_none_or(|z| z == lr_core::Zone::Local);
+        let here = broker_here && r.zone.is_none_or(|z| z == lr_core::Zone::Local);
         if let (Some(dir), true) = (u.dir.as_deref(), here) {
             let dir = Path::new(dir);
             let files = crate::unmanaged_hooks::HookFiles::of(facts.os(), dir);
@@ -932,17 +954,12 @@ pub enum LocalUnmanaged {
 /// Reads the names of the unmanaged runners stored in the `broker.db` of the state directory
 /// `root`, telling a missing file from one that cannot be opened or read.
 pub async fn unmanaged_names_in(root: &Path) -> LocalUnmanaged {
-    use lr_abstractions::BrokerStore;
     let db = root.join("broker.db");
     if let Some(early) = broker_db_presence(std::fs::metadata(&db).map(|_| ()), &db) {
         return early;
     }
-    let store = match lr_store::SqliteBrokerStore::open_existing(&db) {
-        Ok(s) => s,
-        Err(e) => return LocalUnmanaged::Unreadable(format!("{}: {e}", db.display())),
-    };
-    match store.unmanaged().await {
-        Ok(rows) => LocalUnmanaged::Names(rows.into_iter().map(|r| r.name).collect()),
+    match lr_store::SqliteBrokerStore::unmanaged_names_read_only(&db) {
+        Ok(names) => LocalUnmanaged::Names(names),
         Err(e) => LocalUnmanaged::Unreadable(format!("{}: {e}", db.display())),
     }
 }
@@ -1031,8 +1048,7 @@ pub async fn runner_listing_checks(
     out.extend(runner_version_checks(&per, env!("CARGO_PKG_VERSION")));
     out.extend(runner_program_checks(&per, &layout.runner_names()));
     out.extend(runner_disk_checks(&per));
-    let all: Vec<lr_proto::RunnerInfo> = per.into_iter().flat_map(|(_, r)| r).collect();
-    out.extend(unmanaged_checks(&all, &HostHookFacts));
+    out.extend(unmanaged_checks_in(&per, &HostHookFacts));
     out
 }
 

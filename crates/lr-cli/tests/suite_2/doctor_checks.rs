@@ -714,7 +714,7 @@ fn the_disk_warning_comes_before_the_runner_stops_taking_orders() {
 }
 
 mod unmanaged_doctor {
-    use lr_cli::doctor::{unmanaged_checks, HookFacts, Status};
+    use lr_cli::doctor::{unmanaged_checks, unmanaged_checks_in, HookFacts, Status};
     use lr_cli::os_service::Os;
     use lr_core::{Timestamp, Zone};
     use lr_proto::{
@@ -1046,6 +1046,26 @@ mod unmanaged_doctor {
         assert!(!d.contains("if any"), "{d}");
     }
 
+    #[tokio::test]
+    async fn doctor_leaves_an_older_schema_broker_db_unchanged_and_says_it_is_unsupported() {
+        let dir = broker_db_with(&["ci-a"]).await;
+        let db = dir.path().join("broker.db");
+        {
+            let conn = rusqlite::Connection::open(&db).unwrap();
+            conn.pragma_update(None, "user_version", 1).unwrap();
+        }
+        let before = std::fs::read(&db).unwrap();
+        let found = lr_cli::doctor::runner_listing_checks(
+            &layout_of(&dir),
+            Vec::new(),
+            &[problem_of("local")],
+        )
+        .await;
+        assert_eq!(std::fs::read(&db).unwrap(), before);
+        let d = &found[0].detail;
+        assert!(d.contains("cannot be read") && d.contains("schema version 1"), "{d}");
+    }
+
     #[test]
     fn a_broker_db_that_cannot_be_looked_at_is_not_reported_as_missing() {
         use lr_cli::doctor::{broker_db_presence, LocalUnmanaged};
@@ -1122,6 +1142,33 @@ mod unmanaged_doctor {
                 && !found[0].detail.contains("in place"),
             "{:?}",
             found[0]
+        );
+    }
+
+    #[test]
+    fn doctor_does_not_inspect_this_machine_for_a_local_zone_runner_of_a_remote_broker() {
+        let mut facts = Facts::complete();
+        facts.files.clear();
+        facts.env = false;
+        let remote = unmanaged_checks_in(
+            &[("vps".to_string(), vec![runner(Some(NOW))])],
+            &facts,
+        );
+        assert_eq!(remote.len(), 1, "{remote:?}");
+        assert_eq!(remote[0].status, Status::Ok);
+        assert!(
+            remote[0].detail.contains("local files not checked")
+                && !remote[0].detail.contains("missing"),
+            "{:?}",
+            remote[0]
+        );
+        let local = unmanaged_checks_in(
+            &[(lr_hub::LOCAL_BROKER.to_string(), vec![runner(Some(NOW))])],
+            &facts,
+        );
+        assert!(
+            local.iter().any(|c| c.detail.contains("missing")),
+            "{local:?}"
         );
     }
 }
