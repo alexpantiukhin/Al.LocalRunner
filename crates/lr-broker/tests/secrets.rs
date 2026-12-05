@@ -425,3 +425,112 @@ async fn a_runner_restored_after_a_restart_has_not_reported_its_secrets_and_its_
         .unwrap_or_default()
         .contains("r2: secret registry_auth is not declared by the runner"),);
 }
+
+const HOUR_S: u64 = 3600;
+
+async fn an_hour_less_a_second_passes(h: &Harness, hub: &mut Conn, alive: &[&Conn]) {
+    let mut passed = 0;
+    while passed < HOUR_S - 1 {
+        let step = 10.min(HOUR_S - 1 - passed);
+        h.clock.advance(std::time::Duration::from_secs(step));
+        passed += step;
+        for r in alive {
+            r.send(&RunnerToBroker::Heartbeat { load: None }).await;
+        }
+        hub.send(&HubToBroker::Heartbeat).await;
+        let early = hub.sync().await;
+        assert!(
+            !early.iter().any(|m| matches!(m, BrokerToHub::Returned(_))),
+            "{early:?}"
+        );
+    }
+}
+
+async fn the_last_second(h: &Harness, hub: &mut Conn, alive: &[&Conn]) -> Vec<BrokerToHub> {
+    h.clock.advance(std::time::Duration::from_secs(1));
+    for r in alive {
+        r.send(&RunnerToBroker::Heartbeat { load: None }).await;
+    }
+    hub.send(&HubToBroker::Heartbeat).await;
+    hub.sync().await
+}
+
+#[tokio::test]
+async fn an_order_that_waits_only_for_a_runner_that_has_not_reported_is_given_back_after_an_hour() {
+    let h = Harness::start(ALLOW);
+    let old = h.member_runner("old", "10.0.0.8", older()).await;
+    old.close().await;
+    let mut hub = h.member_hub("ci-box", "ci", "10.0.0.21").await;
+    hub.until_runner("old", false).await;
+    hub.send(&order("j1", with_secrets(&["registry_auth"])))
+        .await;
+    assert_eq!(
+        hub.accepted().await.waiting.as_deref(),
+        Some("runner old has not reported its secrets yet")
+    );
+    an_hour_less_a_second_passes(&h, &mut hub, &[]).await;
+    h.clock.advance(std::time::Duration::from_secs(1));
+    hub.send(&HubToBroker::Heartbeat).await;
+    let back = returned(&mut hub).await;
+    assert_eq!(back.job.0, "j1");
+    assert_eq!(back.code, ReasonCode::Rejected(RejectReason::RunnerOffline));
+}
+
+#[tokio::test]
+async fn an_order_that_waits_for_an_offline_runner_and_one_that_has_not_reported_is_given_back_after_an_hour(
+) {
+    let h = Harness::start(ALLOW);
+    let r2 = h
+        .member_runner("r2", "10.0.0.7", declaring(&["registry_auth"]))
+        .await;
+    r2.close().await;
+    let old = h.member_runner("old", "10.0.0.8", older()).await;
+    old.close().await;
+    let mut hub = h.member_hub("ci-box", "ci", "10.0.0.21").await;
+    hub.until_runner("r2", false).await;
+    hub.until_runner("old", false).await;
+    hub.send(&order("j1", with_secrets(&["registry_auth"])))
+        .await;
+    assert_eq!(
+        hub.accepted().await.waiting.as_deref(),
+        Some("the matching runners are offline: r2; runner old has not reported its secrets yet")
+    );
+    an_hour_less_a_second_passes(&h, &mut hub, &[]).await;
+    h.clock.advance(std::time::Duration::from_secs(1));
+    hub.send(&HubToBroker::Heartbeat).await;
+    let back = returned(&mut hub).await;
+    assert_eq!(back.job.0, "j1");
+    assert_eq!(back.code, ReasonCode::Rejected(RejectReason::RunnerOffline));
+}
+
+#[tokio::test]
+async fn an_online_runner_that_reported_the_secret_keeps_the_order_off_the_offline_timer() {
+    let h = Harness::start(ALLOW);
+    let mut r1 = h
+        .member_runner("r1", "10.0.0.7", declaring(&["registry_auth"]))
+        .await;
+    let old = h.member_runner("old", "10.0.0.8", older()).await;
+    old.close().await;
+    let mut hub = h.member_hub("ci-box", "ci", "10.0.0.21").await;
+    hub.until_runner("old", false).await;
+    let mut long = with_secrets(&["registry_auth"]);
+    long.timeout_s = 7200;
+    hub.send(&order("j0", long)).await;
+    hub.accepted().await;
+    assert_eq!(r1.assign().await.job.0, "j0");
+    r1.send(&started("j0", 1)).await;
+    hub.send(&order("j1", with_secrets(&["registry_auth"])))
+        .await;
+    assert_eq!(
+        hub.accepted().await.waiting.as_deref(),
+        Some("the runner is busy")
+    );
+    an_hour_less_a_second_passes(&h, &mut hub, &[&r1]).await;
+    let late = the_last_second(&h, &mut hub, &[&r1]).await;
+    assert!(
+        !late.iter().any(|m| matches!(m, BrokerToHub::Returned(_))),
+        "{late:?}"
+    );
+    let row = h.job_row("ci-box", "j1").await.expect("the order is kept");
+    assert_eq!(row.job.state, JobState::Queued);
+}

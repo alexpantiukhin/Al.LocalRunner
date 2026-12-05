@@ -50,7 +50,6 @@ impl<'a> Planner<'a> {
         entry: &QueueEntry,
         slots: &[Slot<'_>],
     ) -> Result<Vec<(&'a RunnerView, Zone)>, Wait> {
-        let mut any = false;
         let mut any_online = false;
         let mut any_draining = false;
         let mut offline = Vec::new();
@@ -66,7 +65,6 @@ impl<'a> Planner<'a> {
                     continue;
                 }
             };
-            any = true;
             if !runner.online {
                 any_draining |= runner.draining;
                 offline.push(runner.name.clone());
@@ -77,24 +75,20 @@ impl<'a> Planner<'a> {
                 free.push((runner, zone));
             }
         }
-        if !any {
-            if unreported.is_empty() {
+        if !any_online {
+            if any_draining {
+                return Err(Wait::RunnerDraining);
+            }
+            if offline.is_empty() && unreported.is_empty() {
                 return Err(Wait::NoRunner);
             }
+            offline.sort();
+            offline.dedup();
             unreported.sort();
             unreported.dedup();
-            return Err(Wait::SecretsUnreported {
-                runners: unreported,
-            });
-        }
-        if !any_online {
-            return Err(match any_draining {
-                true => Wait::RunnerDraining,
-                false => {
-                    offline.sort();
-                    offline.dedup();
-                    Wait::RunnerOffline { runners: offline }
-                }
+            return Err(Wait::RunnerOffline {
+                runners: offline,
+                unreported,
             });
         }
         if free.is_empty() {

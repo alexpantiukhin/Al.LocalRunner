@@ -275,7 +275,8 @@ fn head_with_offline_runners_does_not_hold_the_pool() {
     assert_eq!(
         wait_of(&out, "head"),
         Some(&Wait::RunnerOffline {
-            runners: vec!["ios".into()]
+            runners: vec!["ios".into()],
+            unreported: Vec::new(),
         })
     );
     assert_eq!(out.reservation, None);

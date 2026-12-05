@@ -78,22 +78,20 @@ pub enum Wait {
     },
     /// Every runner that suits the order is busy.
     RunnerBusy,
-    /// Every runner that suits the order is offline.
+    /// No online runner that has reported its secrets suits the order; it waits only for
+    /// runners that are offline and would suit it, or that have not reported their secrets yet
+    /// and may declare them. Such an order is under the offline timer of the broker.
     RunnerOffline {
         /// Names of the offline runners that suit the order, sorted.
         runners: Vec<String>,
+        /// Names of the runners that have not reported their secrets yet, sorted.
+        unreported: Vec<String>,
     },
     /// Every runner that suits the order is draining: it takes no order until it stops or is
     /// started again.
     RunnerDraining,
     /// No registered runner suits the order.
     NoRunner,
-    /// No runner suits the order now, and these runners may: they have not reported their
-    /// secrets yet. The report settles it.
-    SecretsUnreported {
-        /// Names of the runners, sorted.
-        runners: Vec<String>,
-    },
     /// Starting now would delay the reserved start of the head order.
     HeadReserved {
         /// The head order.
@@ -174,23 +172,29 @@ impl fmt::Display for Wait {
                 disk_text(*needed_mb, true)
             ),
             Self::RunnerBusy => write!(f, "the runner is busy"),
-            Self::RunnerOffline { runners } => {
-                write!(
-                    f,
-                    "the matching runners are offline: {}",
-                    runners.join(", ")
-                )
+            Self::RunnerOffline {
+                runners,
+                unreported,
+            } => {
+                let mut parts = Vec::new();
+                if !runners.is_empty() {
+                    parts.push(format!(
+                        "the matching runners are offline: {}",
+                        runners.join(", ")
+                    ));
+                }
+                match unreported.as_slice() {
+                    [] => {}
+                    [one] => parts.push(format!("runner {one} has not reported its secrets yet")),
+                    many => parts.push(format!(
+                        "runners {} have not reported their secrets yet",
+                        many.join(", ")
+                    )),
+                }
+                f.write_str(&parts.join("; "))
             }
             Self::RunnerDraining => write!(f, "the matching runners are draining"),
             Self::NoRunner => write!(f, "no matching runner"),
-            Self::SecretsUnreported { runners } => match runners.as_slice() {
-                [one] => write!(f, "runner {one} has not reported its secrets yet"),
-                many => write!(
-                    f,
-                    "runners {} have not reported their secrets yet",
-                    many.join(", ")
-                ),
-            },
             Self::HeadReserved { head, at } => {
                 write!(f, "the start is reserved for {head} at {at}")
             }

@@ -7,7 +7,8 @@ use std::collections::HashSet;
 /// How long an order may wait for runners that are all offline before the broker gives it back.
 pub(crate) const OFFLINE_WAIT_S: u64 = 3600;
 
-const OFFLINE_HINT: &str = "every runner that suits the order stayed offline for an hour";
+const OFFLINE_HINT: &str =
+    "every runner that may take the order stayed offline, or did not report its secrets, for an hour";
 
 impl Engine {
     /// Remembers since when each queued order waits only for offline runners; an order that waits
