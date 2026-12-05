@@ -29,6 +29,8 @@ use windows_sys::Win32::System::Pipes::ImpersonateNamedPipeClient;
 use windows_sys::Win32::System::Threading::{GetCurrentThread, OpenThreadToken};
 
 const DIAL_TIMEOUT: Duration = Duration::from_secs(5);
+const FIRST_INSTANCE_ATTEMPTS: u32 = 10;
+const FIRST_INSTANCE_DELAY: Duration = Duration::from_millis(150);
 
 pub(crate) struct AccessState {
     sddl: String,
@@ -108,13 +110,38 @@ fn create(name: &str, sddl: &str, first: bool) -> Result<NamedPipeServer, NetErr
     server.map_err(|e| NetError::Io(format!("named pipe {name}: {e}")))
 }
 
+fn denied(e: &NetError) -> bool {
+    matches!(e, NetError::Io(text) if text.contains("(os error 5)"))
+}
+
+/// Creates the first instance of the pipe. Windows refuses it with access denied while an
+/// instance of the name is still open, such as the one a stopped broker has not yet let go
+/// of, so a restart retries `attempts` times, `delay` apart; the pipe stays a first instance,
+/// and when every attempt is refused the error of the last one is returned.
+async fn create_first(
+    name: &str,
+    sddl: &str,
+    attempts: u32,
+    delay: Duration,
+) -> Result<NamedPipeServer, NetError> {
+    let mut left = attempts.max(1);
+    loop {
+        left -= 1;
+        match create(name, sddl, true) {
+            Err(e) if denied(&e) && left > 0 => tokio::time::sleep(delay).await,
+            other => return other,
+        }
+    }
+}
+
 pub(crate) async fn listen(
     name: &str,
     access: &IpcAccess,
     tx: mpsc::Sender<StreamTransport>,
 ) -> Result<(JoinHandle<()>, AccessCell), NetError> {
     let sddl = sddl_off_runtime(access).await?;
-    let mut server = create(name, &sddl, true)?;
+    let mut server =
+        create_first(name, &sddl, FIRST_INSTANCE_ATTEMPTS, FIRST_INSTANCE_DELAY).await?;
     let cell: AccessCell = Arc::new(Mutex::new(AccessState {
         sddl,
         waiting: server.as_raw_handle() as usize,
@@ -257,4 +284,46 @@ pub(crate) async fn dial(
         access: PeerAccess::Local,
     };
     Ok(StreamTransport::new(pipe, peer))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn unique(tag: &str) -> String {
+        format!(r"\\.\pipe\lr-first-{tag}-{}", std::process::id())
+    }
+
+    fn own_sddl() -> String {
+        sddl(&IpcAccess::OwnerOnly).unwrap()
+    }
+
+    #[tokio::test]
+    async fn first_instance_is_created_once_the_blocking_instance_is_released() {
+        let name = unique("released");
+        let sddl = own_sddl();
+        let blocker = create(&name, &sddl, true).unwrap();
+        let (n, s) = (name.clone(), sddl.clone());
+        let retry = tokio::spawn(async move {
+            create_first(&n, &s, 100_000, Duration::from_millis(1))
+                .await
+                .map(|_| ())
+        });
+        tokio::task::yield_now().await;
+        drop(blocker);
+        retry
+            .await
+            .unwrap()
+            .expect("the retry succeeds once the instance is gone");
+    }
+
+    #[tokio::test]
+    async fn first_instance_stays_refused_while_another_holder_keeps_the_pipe() {
+        let name = unique("held");
+        let sddl = own_sddl();
+        let _holder = create(&name, &sddl, true).unwrap();
+        let refused = create_first(&name, &sddl, 3, Duration::from_millis(1)).await;
+        let error = refused.err().expect("a held pipe is not taken over");
+        assert!(denied(&error), "{error}");
+    }
 }
