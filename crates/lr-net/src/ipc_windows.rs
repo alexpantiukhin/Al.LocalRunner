@@ -323,7 +323,7 @@ mod tests {
         let sddl = own_sddl();
         let _holder = create(&name, &sddl, true).unwrap();
         let refused = create_first(&name, &sddl, 3, Duration::from_millis(1)).await;
-        let error = refused.err().expect("a held pipe is not taken over");
+        let error = refused.expect_err("a held pipe is not taken over");
         assert!(denied(&error), "{error}");
     }
 }
