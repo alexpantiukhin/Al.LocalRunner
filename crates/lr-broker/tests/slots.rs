@@ -1268,3 +1268,28 @@ async fn the_bound_does_not_present_the_slot_ttl_as_the_hold() {
         "{text}"
     );
 }
+
+#[tokio::test]
+async fn the_bound_with_a_slot_and_an_order_ahead_names_both_parts() {
+    let h = Harness::start("");
+    let (_r, _hook, mut agent) = held_with_a_waiting_order(&h, 3600).await;
+    agent.send(&order("j3", req(512, 1, 900))).await;
+    assert!(agent.accepted().await.waiting.is_some());
+    let ReadReply::Explain { text, detail, .. } = agent.read(explain_of("j3")).await else {
+        panic!("explain")
+    };
+    let detail = detail.expect("a capacity wait has a detail");
+    assert_eq!(detail.bound_s, 3600 + 600, "{detail:?}");
+    assert!(
+        detail
+            .blocking
+            .iter()
+            .any(|b| b.job == JobId("j2".into()) && !b.running && b.slot.is_none()),
+        "{detail:?}"
+    );
+    assert!(
+        text.contains("up to 1 h 10 min: 1 h 0 min of the remaining slot TTL plus 10 min of the timeouts of the jobs ahead, a ceiling and not a forecast"),
+        "{text}"
+    );
+    assert!(!text.contains("by the slot TTL"), "{text}");
+}

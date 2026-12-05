@@ -214,3 +214,18 @@ fn the_bound_does_not_present_the_slot_ttl_as_the_hold() {
     assert!(tail.contains("up to 5 h 54 min by the slot TTL"), "{tail}");
     assert!(!tail.contains("order ci (slot)"), "{tail}");
 }
+
+#[test]
+fn the_bound_with_a_slot_and_an_order_ahead_names_both_parts() {
+    use lr_cli::commands::view::wait_tail;
+    let mut view = slot_view();
+    let detail = view.queue[0].detail.as_mut().unwrap();
+    detail.blocking.push(blocker(Some("unit"), false, 0));
+    detail.bound_s = 21240 + 3600;
+    let tail = wait_tail(&view.queue[0]);
+    assert!(
+        tail.contains("up to 6 h 54 min: 5 h 54 min of the remaining slot TTL plus 1 h 0 min of the timeouts of the jobs ahead"),
+        "{tail}"
+    );
+    assert!(!tail.contains("by the slot TTL"), "{tail}");
+}

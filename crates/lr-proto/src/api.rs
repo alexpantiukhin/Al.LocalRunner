@@ -549,9 +549,26 @@ impl WaitDetail {
     /// ahead, the bound counts its time to live, so it is worded as the TTL ceiling.
     pub fn bound(&self) -> String {
         if self.blocking.iter().any(|b| b.slot.is_some()) {
+            let slot_s: u64 = self
+                .blocking
+                .iter()
+                .filter(|b| b.slot.is_some())
+                .map(|b| b.timeout_s.saturating_sub(b.elapsed_s))
+                .sum();
+            let rest_s = self.bound_s.saturating_sub(slot_s);
+            let released =
+                "the slot is released when the job of its runner ends, usually much sooner";
+            if rest_s == 0 {
+                return format!(
+                    "up to {} by the slot TTL, a ceiling and not a forecast: {released}",
+                    span(self.bound_s)
+                );
+            }
             return format!(
-                "up to {} by the slot TTL, a ceiling and not a forecast: the slot is released when the job of its runner ends, usually much sooner",
-                span(self.bound_s)
+                "up to {}: {} of the remaining slot TTL plus {} of the timeouts of the jobs ahead, a ceiling and not a forecast: {released}",
+                span(self.bound_s),
+                span(slot_s),
+                span(rest_s)
             );
         }
         format!(
