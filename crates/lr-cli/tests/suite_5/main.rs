@@ -3,7 +3,6 @@ mod common;
 
 mod secret_cmd;
 mod secrets_file;
-mod sender_gone;
 mod service_run;
 mod setup;
 mod small_cli_fixes;
