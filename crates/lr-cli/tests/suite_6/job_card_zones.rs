@@ -49,7 +49,10 @@ fn card(zones_default: bool) -> String {
 #[test]
 fn the_card_says_any_zone_when_zones_were_not_given() {
     let text = card(true);
-    assert!(text.contains("zones") && text.contains("any (default)"), "{text}");
+    assert!(
+        text.contains("zones") && text.contains("any (default)"),
+        "{text}"
+    );
     assert!(!text.contains("local, shared"), "{text}");
 }
 
