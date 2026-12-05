@@ -15,7 +15,7 @@ impl Engine {
     pub(crate) fn note_offline(&mut self, waiting: &[(lr_core::JobId, Wait)], now: Timestamp) {
         let offline: HashSet<JobKey> = waiting
             .iter()
-            .filter(|(_, wait)| matches!(wait, Wait::RunnerOffline))
+            .filter(|(_, wait)| matches!(wait, Wait::RunnerOffline { .. }))
             .filter_map(|(id, _)| {
                 self.queue
                     .iter()

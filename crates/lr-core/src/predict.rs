@@ -53,6 +53,7 @@ impl<'a> Planner<'a> {
         let mut any = false;
         let mut any_online = false;
         let mut any_draining = false;
+        let mut offline = Vec::new();
         let mut free = Vec::new();
         for runner in self.runners {
             let Ok(zone) = suitable(entry, runner, self.site) else {
@@ -61,6 +62,7 @@ impl<'a> Planner<'a> {
             any = true;
             if !runner.online {
                 any_draining |= runner.draining;
+                offline.push(runner.name.clone());
                 continue;
             }
             any_online = true;
@@ -74,7 +76,11 @@ impl<'a> Planner<'a> {
         if !any_online {
             return Err(match any_draining {
                 true => Wait::RunnerDraining,
-                false => Wait::RunnerOffline,
+                false => {
+                    offline.sort();
+                    offline.dedup();
+                    Wait::RunnerOffline { runners: offline }
+                }
             });
         }
         if free.is_empty() {

@@ -130,7 +130,12 @@ fn order_whose_suitable_runners_are_offline_waits() {
     off.online = false;
     assert!(check_runners(&e, std::slice::from_ref(&off), &site()).is_ok());
     let out = plan(&policy(8192, 8), &[e], &[off], &[]);
-    assert_eq!(out.waiting[0].1, Wait::RunnerOffline);
+    assert_eq!(
+        out.waiting[0].1,
+        Wait::RunnerOffline {
+            runners: vec!["off".into()]
+        }
+    );
 }
 
 #[test]

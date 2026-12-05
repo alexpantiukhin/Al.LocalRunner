@@ -79,7 +79,10 @@ pub enum Wait {
     /// Every runner that suits the order is busy.
     RunnerBusy,
     /// Every runner that suits the order is offline.
-    RunnerOffline,
+    RunnerOffline {
+        /// Names of the offline runners that suit the order, sorted.
+        runners: Vec<String>,
+    },
     /// Every runner that suits the order is draining: it takes no order until it stops or is
     /// started again.
     RunnerDraining,
@@ -165,7 +168,9 @@ impl fmt::Display for Wait {
                 disk_text(*needed_mb, true)
             ),
             Self::RunnerBusy => write!(f, "the runner is busy"),
-            Self::RunnerOffline => write!(f, "the matching runners are offline"),
+            Self::RunnerOffline { runners } => {
+                write!(f, "the matching runners are offline: {}", runners.join(", "))
+            }
             Self::RunnerDraining => write!(f, "the matching runners are draining"),
             Self::NoRunner => write!(f, "no matching runner"),
             Self::HeadReserved { head, at } => {

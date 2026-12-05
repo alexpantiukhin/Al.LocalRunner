@@ -272,7 +272,12 @@ fn head_with_offline_runners_does_not_hold_the_pool() {
     ];
     let out = plan(&policy(8192, 8), &queue, &[ios, runner("r1")], &[], 0);
     assert_eq!(started(&out), [pair("next", "r1")]);
-    assert_eq!(wait_of(&out, "head"), Some(&Wait::RunnerOffline));
+    assert_eq!(
+        wait_of(&out, "head"),
+        Some(&Wait::RunnerOffline {
+            runners: vec!["ios".into()]
+        })
+    );
     assert_eq!(out.reservation, None);
 }
 

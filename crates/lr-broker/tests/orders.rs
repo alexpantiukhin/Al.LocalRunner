@@ -204,7 +204,7 @@ async fn order_waits_when_every_suitable_runner_is_offline() {
     let a = hub.accepted().await;
     assert_eq!(
         a.waiting.as_deref(),
-        Some("the matching runners are offline")
+        Some("the matching runners are offline: r1")
     );
 }
 
