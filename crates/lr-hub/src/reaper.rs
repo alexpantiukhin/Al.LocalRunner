@@ -120,8 +120,7 @@ impl Reaper {
             }
             match liveness(inspector, w) {
                 Liveness::Dead => {
-                    self.suspects
-                        .insert(
+                    self.suspects.insert(
                         w.job.clone(),
                         now.plus_millis(self.timing.confirm.as_millis() as u64),
                     );
