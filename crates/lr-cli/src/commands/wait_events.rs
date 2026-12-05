@@ -179,7 +179,7 @@ pub async fn beat(every: std::time::Duration, pulse: &Pulse, mut out: impl FnMut
         tokio::select! {
             () = pulse.spoke.notified() => {}
             () = tokio::time::sleep(every) => {
-                out(heartbeat_line(began.elapsed().as_secs(), &pulse.state()));
+                out(heartbeat_line(began.elapsed().as_secs(), pulse.state()));
             }
         }
     }

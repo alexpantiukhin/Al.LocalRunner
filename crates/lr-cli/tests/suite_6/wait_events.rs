@@ -258,6 +258,7 @@ async fn forwarded_output_postpones_the_next_heartbeat() {
         sink("output\n");
     }
     assert_eq!(forwarded, ["output\n"]);
+    advance(Duration::ZERO).await;
     advance(Duration::from_secs(9)).await;
     assert!(lines.lock().unwrap().is_empty());
     advance(Duration::from_secs(1)).await;
