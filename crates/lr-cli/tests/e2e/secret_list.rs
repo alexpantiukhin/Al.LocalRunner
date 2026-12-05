@@ -49,7 +49,11 @@ async fn secret_list_shows_the_secrets_a_remote_runner_reports_and_filters_by_br
         hub_join(&laptop, &address, &code, Some("main".into())).await,
         Ok(0)
     );
-    laptop_roles.push(start_hub(&laptop, false).await.expect("the hub starts again"));
+    laptop_roles.push(
+        start_hub(&laptop, false)
+            .await
+            .expect("the hub starts again"),
+    );
     until_hub(&laptop, "the hub reaches both brokers", || async {
         let known = brokers(&laptop).await;
         let both = ["local", "main"]
