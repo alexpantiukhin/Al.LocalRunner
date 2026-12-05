@@ -37,7 +37,7 @@ async fn listed_until(layout: &Layout, dir: &TempDir, args: &[&str], wanted: &[&
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn secret_list_shows_the_secrets_a_remote_runner_reports_and_filters_by_broker() {
     let dir = TempDir::new("e2e-secret-list");
-    let (main, mut main_roles) = machine(&dir, "main", "", &["r1"], &runner_toml()).await;
+    let (main, main_roles) = machine(&dir, "main", "", &["r1"], &runner_toml()).await;
     let own_toml = runner_toml().replace(
         &format!("[secret.{SECRET_NAME}]"),
         &format!("[secret.{OWN_SECRET}]"),
