@@ -702,7 +702,7 @@ fn reason_words(code: &ReasonCode) -> &'static str {
         ReasonCode::Rejected(RejectReason::PoolCpu) => "asks for more CPU than the pool has",
         ReasonCode::Rejected(RejectReason::Timeout) => "timeout above the broker ceiling",
         ReasonCode::Rejected(RejectReason::RunnerOffline) => {
-            "the runners that suit it stayed offline for an hour"
+            "the runners that suit it stayed offline or had not reported their secrets for an hour"
         }
         ReasonCode::Rejected(_) => "refused by the broker policy",
         ReasonCode::Other(_) => "code of a newer version",

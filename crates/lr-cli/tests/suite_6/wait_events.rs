@@ -294,3 +294,61 @@ async fn an_order_whose_first_explanation_failed_keeps_the_aggregate_from_finish
     );
     task.abort();
 }
+
+#[test]
+fn a_hand_off_event_leaves_the_heartbeat_waiting_for_one_order_and_for_several() {
+    let handoffs = [
+        ReasonCode::Moved,
+        ReasonCode::Rejected(RejectReason::RunnerOffline),
+    ];
+    for reason in handoffs {
+        let job = JobId("j1".into());
+        let other = JobId("j2".into());
+        let pulse = Pulse::default();
+        pulse.expect(&job.0);
+        pulse.expect(&other.0);
+        pulse.observe(
+            &QueueEvent::JobStarted {
+                job: job.clone(),
+                runner: "r1".into(),
+            },
+            &job,
+        );
+        assert_eq!(pulse.state(), "running");
+        let handed = QueueEvent::JobFinished {
+            job: job.clone(),
+            state: JobState::Cancelled,
+            reason: Some(reason.clone()),
+        };
+        pulse.observe(&handed, &job);
+        assert_eq!(pulse.state(), "waiting", "{reason:?}");
+        let done = QueueEvent::JobFinished {
+            job: other.clone(),
+            state: JobState::Passed,
+            reason: None,
+        };
+        pulse.observe(&done, &other);
+        assert_eq!(pulse.state(), "waiting", "{reason:?}");
+        let single = Pulse::default();
+        single.expect(&job.0);
+        single.observe(&handed, &job);
+        assert_eq!(single.state(), "waiting", "{reason:?}");
+        single.observe(&done, &job);
+        assert_eq!(single.state(), "finished");
+    }
+}
+
+#[test]
+fn the_return_after_an_hour_names_both_causes() {
+    let job = JobId("j1".into());
+    let offline = QueueEvent::JobFinished {
+        job: job.clone(),
+        state: JobState::Cancelled,
+        reason: Some(ReasonCode::Rejected(RejectReason::RunnerOffline)),
+    };
+    let line = event_line(&offline, &job).unwrap();
+    assert!(
+        line.contains("offline") && line.contains("had not reported their secrets"),
+        "{line}"
+    );
+}

@@ -32,7 +32,7 @@ pub fn event_line(event: &QueueEvent, job: &JobId) -> Option<String> {
             reason: Some(ReasonCode::Rejected(RejectReason::RunnerOffline)),
             ..
         } if j == job => Some(
-            "returned: the runners that suit the order stayed offline for an hour, the hub looks for another broker or refuses it"
+            "returned: the runners that suit the order stayed offline or had not reported their secrets for an hour, the hub looks for another broker or refuses it"
                 .into(),
         ),
         QueueEvent::JobFinished { job: j, state, .. } if j == job => {
@@ -148,6 +148,11 @@ impl Pulse {
             QueueEvent::JobStarted { job: j, .. } if j == job => {
                 self.set_job_state(&job.0, "running")
             }
+            QueueEvent::JobFinished {
+                job: j,
+                reason: Some(ReasonCode::Moved | ReasonCode::Rejected(RejectReason::RunnerOffline)),
+                ..
+            } if j == job => self.set_job_state(&job.0, "waiting"),
             QueueEvent::JobFinished { job: j, .. } if j == job => {
                 self.set_job_state(&job.0, "finished")
             }
