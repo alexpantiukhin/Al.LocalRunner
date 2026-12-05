@@ -1067,6 +1067,13 @@ mod unmanaged_doctor {
             d.contains("cannot be read") && d.contains("schema version 1"),
             "{d}"
         );
+        let expected = lr_store::schema::BROKER.version.to_string();
+        assert!(
+            d.contains(&format!("not the {expected}"))
+                && d.contains("start the broker once")
+                && d.contains("upgrade this localrunner"),
+            "{d}"
+        );
     }
 
     #[test]

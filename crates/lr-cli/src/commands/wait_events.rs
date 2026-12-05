@@ -289,21 +289,53 @@ pub async fn track(layout: &Layout, jobs: Vec<JobId>, pulse: std::sync::Arc<Puls
     if client.send(&CliRequest::Events).await.is_err() {
         return std::future::pending().await;
     }
-    for job in &jobs {
+    let client = &client;
+    track_with(
+        &jobs,
+        &pulse,
+        |job| async move { explain_now(layout, &job).await.map(|(_, text)| text) },
+        || async move {
+            loop {
+                match client.recv::<CliReply>().await {
+                    Ok(CliReply::Event(e)) => return Some(e.event),
+                    Ok(_) => {}
+                    Err(_) => return None,
+                }
+            }
+        },
+    )
+    .await
+}
+
+/// The body of [`track`] over what it reads: `explain` gives the text the hub explains an order
+/// with, `next` the next event of the hub or `None` when the stream ends. An order whose
+/// explanation failed stays counted as waiting.
+pub async fn track_with<X, XF, R, RF>(
+    jobs: &[JobId],
+    pulse: &Pulse,
+    explain: X,
+    mut next: R,
+) -> !
+where
+    X: Fn(JobId) -> XF,
+    XF: std::future::Future<Output = Result<String, String>>,
+    R: FnMut() -> RF,
+    RF: std::future::Future<Output = Option<QueueEvent>>,
+{
+    for job in jobs {
         pulse.expect(&job.0);
     }
-    for job in &jobs {
-        if let Ok((_, text)) = explain_now(layout, job).await {
+    for job in jobs {
+        if let Ok(text) = explain(job.clone()).await {
             pulse.set_job_state(&job.0, phase_of(&text));
         }
     }
-    while let Ok(reply) = client.recv::<CliReply>().await {
-        let CliReply::Event(e) = reply else { continue };
-        for job in &jobs {
-            pulse.observe(&e.event, job);
+    while let Some(event) = next().await {
+        for job in jobs {
+            pulse.observe(&event, job);
         }
     }
-    std::future::pending::<()>().await
+    std::future::pending().await
 }
 
 async fn explain_now(layout: &Layout, job: &JobId) -> Result<(String, String), String> {

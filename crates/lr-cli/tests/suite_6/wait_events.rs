@@ -1,6 +1,6 @@
 use lr_cli::commands::wait_events::{
     beat, event_line, heartbeat_line, heartbeat_wanted, line_json, needs_reexplain, phase_of,
-    voiced, Pulse, HEARTBEAT_EVERY,
+    track_with, voiced, Pulse, HEARTBEAT_EVERY,
 };
 use lr_core::{JobId, JobState, StepState};
 use lr_proto::{QueueEvent, ReasonCode, RejectReason, StepView};
@@ -356,4 +356,58 @@ fn the_return_after_an_hour_names_both_causes() {
         line.contains("offline") && line.contains("had not reported their secrets"),
         "{line}"
     );
+}
+
+#[tokio::test(start_paused = true)]
+async fn track_keeps_an_order_whose_first_explanation_failed_as_waiting_and_the_heartbeat_goes_on() {
+    let a = JobId("a".into());
+    let b = JobId("b".into());
+    let pulse = Arc::new(Pulse::default());
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<QueueEvent>();
+    let jobs = vec![a.clone(), b.clone()];
+    let tracked = pulse.clone();
+    let task = tokio::spawn(async move {
+        track_with(
+            &jobs,
+            &tracked,
+            |job| async move {
+                if job.0 == "a" {
+                    Err("hub: no such job yet".to_string())
+                } else {
+                    Ok("waits for runner r1".to_string())
+                }
+            },
+            || async { rx.recv().await },
+        )
+        .await
+    });
+    let (lines, beating) = collected(Duration::from_secs(10), pulse.clone()).await;
+    assert_eq!(pulse.state(), "waiting");
+    tx.send(QueueEvent::JobFinished {
+        job: b.clone(),
+        state: JobState::Passed,
+        reason: None,
+    })
+    .unwrap();
+    advance(Duration::ZERO).await;
+    assert_eq!(pulse.state(), "waiting", "a is still tracked");
+    advance(Duration::from_secs(10)).await;
+    advance(Duration::from_secs(10)).await;
+    assert_eq!(
+        *lines.lock().unwrap(),
+        [
+            "still running, 10 s elapsed, state=waiting",
+            "still running, 20 s elapsed, state=waiting"
+        ]
+    );
+    tx.send(QueueEvent::JobFinished {
+        job: a.clone(),
+        state: JobState::Passed,
+        reason: None,
+    })
+    .unwrap();
+    advance(Duration::ZERO).await;
+    assert_eq!(pulse.state(), "finished");
+    task.abort();
+    beating.abort();
 }

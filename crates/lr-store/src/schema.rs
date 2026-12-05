@@ -251,7 +251,8 @@ pub fn open_read_only(path: &Path, schema: &Schema) -> Result<Connection, StoreE
             schema,
             format!(
                 "schema version {version} is not the {} this build reads without changing the file; \
-                 start the broker of the same release to migrate it, or use the matching localrunner",
+                 if the file is older, start the broker once with this build so that it migrates the file; \
+                 if it is newer, upgrade this localrunner; or use the localrunner release that wrote it",
                 schema.version
             ),
         ));
