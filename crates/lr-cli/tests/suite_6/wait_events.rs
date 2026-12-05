@@ -333,7 +333,12 @@ fn a_hand_off_event_leaves_the_heartbeat_waiting_for_one_order_and_for_several()
         single.expect(&job.0);
         single.observe(&handed, &job);
         assert_eq!(single.state(), "waiting", "{reason:?}");
-        single.observe(&done, &job);
+        let single_done = QueueEvent::JobFinished {
+            job: job.clone(),
+            state: JobState::Passed,
+            reason: None,
+        };
+        single.observe(&single_done, &job);
         assert_eq!(single.state(), "finished");
     }
 }

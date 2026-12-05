@@ -1063,7 +1063,10 @@ mod unmanaged_doctor {
         .await;
         assert_eq!(std::fs::read(&db).unwrap(), before);
         let d = &found[0].detail;
-        assert!(d.contains("cannot be read") && d.contains("schema version 1"), "{d}");
+        assert!(
+            d.contains("cannot be read") && d.contains("schema version 1"),
+            "{d}"
+        );
     }
 
     #[test]
@@ -1150,10 +1153,7 @@ mod unmanaged_doctor {
         let mut facts = Facts::complete();
         facts.files.clear();
         facts.env = false;
-        let remote = unmanaged_checks_in(
-            &[("vps".to_string(), vec![runner(Some(NOW))])],
-            &facts,
-        );
+        let remote = unmanaged_checks_in(&[("vps".to_string(), vec![runner(Some(NOW))])], &facts);
         assert_eq!(remote.len(), 1, "{remote:?}");
         assert_eq!(remote[0].status, Status::Ok);
         assert!(
