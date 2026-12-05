@@ -41,6 +41,11 @@ async fn doctor_names_elevation_busy_ports_and_a_broker_with_another_certificate
     )
     .unwrap();
 
+    let elevated = checks_with(&layout, true).await;
+    let rights = find(&elevated, "privileges");
+    assert_eq!(rights.status, Status::Warn);
+    assert!(rights.detail.contains("allow_elevated"), "{rights:?}");
+
     let identity = BrokerIdentity::generate().unwrap();
     let store = Arc::new(SqliteBrokerStore::open(&dir.path().join("broker.db")).unwrap());
     let registry = Arc::new(Registry::new(
@@ -73,10 +78,6 @@ async fn doctor_names_elevation_busy_ports_and_a_broker_with_another_certificate
 
     let ordinary = checks_with(&layout, false).await;
     assert_eq!(find(&ordinary, "privileges").status, Status::Ok);
-    let elevated = checks_with(&layout, true).await;
-    let rights = find(&elevated, "privileges");
-    assert_eq!(rights.status, Status::Warn);
-    assert!(rights.detail.contains("allow_elevated"), "{rights:?}");
 
     let port_check = find(&ordinary, &format!("port 127.0.0.1:{port}"));
     assert_eq!(port_check.status, Status::Warn, "{port_check:?}");
@@ -86,6 +87,7 @@ async fn doctor_names_elevation_busy_ports_and_a_broker_with_another_certificate
     assert!(pinned.detail.contains("wrong_fingerprint"), "{pinned:?}");
     let gone = find(&ordinary, "runner r2 broker");
     assert_eq!(gone.status, Status::Fail, "{gone:?}");
+    std::fs::remove_dir_all(layout.runner_dir("r2")).unwrap();
 
     let out = Command::new(env!("CARGO_BIN_EXE_localrunner"))
         .args(["doctor", "--json"])
