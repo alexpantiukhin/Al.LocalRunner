@@ -209,7 +209,10 @@ pub fn list_from_report(
     broker: Option<&str>,
 ) -> Result<Vec<String>, String> {
     let mut rows: Vec<(String, String, lr_proto::RunnerInfo)> = Vec::new();
-    for (from, runners) in per.into_iter().filter(|(b, _)| broker.is_none_or(|w| w == b)) {
+    for (from, runners) in per
+        .into_iter()
+        .filter(|(b, _)| broker.is_none_or(|w| w == b))
+    {
         for r in runners {
             let name = r.name.trim_start_matches("local:").to_string();
             if runner.is_none_or(|w| w == name) {

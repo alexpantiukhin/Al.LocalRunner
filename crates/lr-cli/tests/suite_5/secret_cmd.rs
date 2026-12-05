@@ -179,7 +179,6 @@ fn reporting_runner(name: &str, set: bool) -> lr_proto::RunnerInfo {
     }
 }
 
-
 fn broker(name: &str, runners: Vec<lr_proto::RunnerInfo>) -> (String, Vec<lr_proto::RunnerInfo>) {
     (name.to_string(), runners)
 }
@@ -210,10 +209,18 @@ fn secret_list_broker_flag_keeps_only_runners_of_that_broker() {
             broker("vps", vec![reporting_runner("b", true)]),
         ]
     };
-    let lines = list_from_report(per(), None, Some("vps")).unwrap().join("\n");
-    assert!(lines.contains("b  TOKEN") && !lines.contains("a  TOKEN"), "{lines}");
+    let lines = list_from_report(per(), None, Some("vps"))
+        .unwrap()
+        .join("\n");
+    assert!(
+        lines.contains("b  TOKEN") && !lines.contains("a  TOKEN"),
+        "{lines}"
+    );
     let lines = list_from_report(per(), None, None).unwrap().join("\n");
-    assert!(lines.contains("a  TOKEN") && lines.contains("b  TOKEN"), "{lines}");
+    assert!(
+        lines.contains("a  TOKEN") && lines.contains("b  TOKEN"),
+        "{lines}"
+    );
 }
 
 #[test]
