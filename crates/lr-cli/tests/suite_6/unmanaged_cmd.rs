@@ -988,12 +988,18 @@ fn write_hooks_with_max_wait_puts_it_into_the_acquire_hook_only_for_each_shell()
     };
     let unix = write_hooks_with(Os::Linux, &runner, Path::new("/opt/lr"), "ci", &flags).unwrap();
     let started = std::fs::read_to_string(&unix.started).unwrap();
-    assert!(started.contains("slot acquire 'ci' --max-wait 20s --log "), "{started}");
+    assert!(
+        started.contains("slot acquire 'ci' --max-wait 20s --log "),
+        "{started}"
+    );
     let completed = std::fs::read_to_string(&unix.completed).unwrap();
     assert!(!completed.contains("--max-wait"), "{completed}");
     let ps = write_hooks_with(Os::Windows, &runner, Path::new("C:\\lr.exe"), "ci", &flags).unwrap();
     let started = std::fs::read_to_string(&ps.started).unwrap();
-    assert!(started.contains("slot acquire 'ci' --max-wait 20s --log "), "{started}");
+    assert!(
+        started.contains("slot acquire 'ci' --max-wait 20s --log "),
+        "{started}"
+    );
     let completed = std::fs::read_to_string(&ps.completed).unwrap();
     assert!(!completed.contains("--max-wait"), "{completed}");
 }
@@ -1012,7 +1018,16 @@ fn write_hooks_without_max_wait_are_the_hooks_of_before() {
 fn unmanaged_add_parses_max_wait_and_refuses_an_invalid_duration() {
     use clap::Parser;
     use lr_cli::commands::{Cli, Command, UnmanagedAction};
-    let argv = ["localrunner", "unmanaged", "add", "ci", "--dir", "d", "--max-wait", "20s"];
+    let argv = [
+        "localrunner",
+        "unmanaged",
+        "add",
+        "ci",
+        "--dir",
+        "d",
+        "--max-wait",
+        "20s",
+    ];
     let Command::Unmanaged {
         action: UnmanagedAction::Add { max_wait, .. },
     } = Cli::try_parse_from(argv).unwrap().command
@@ -1020,7 +1035,16 @@ fn unmanaged_add_parses_max_wait_and_refuses_an_invalid_duration() {
         panic!("not unmanaged add");
     };
     assert_eq!(max_wait, Some(Duration::from_secs(20)));
-    let bad = ["localrunner", "unmanaged", "add", "ci", "--dir", "d", "--max-wait", "soon"];
+    let bad = [
+        "localrunner",
+        "unmanaged",
+        "add",
+        "ci",
+        "--dir",
+        "d",
+        "--max-wait",
+        "soon",
+    ];
     let err = Cli::try_parse_from(bad).unwrap_err().to_string();
     assert!(err.contains("--max-wait"), "{err}");
 }
