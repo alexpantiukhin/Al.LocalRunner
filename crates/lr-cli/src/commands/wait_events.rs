@@ -92,12 +92,93 @@ impl Place {
     }
 }
 
+/// How long `wait` may stay silent before it prints a line to say it is still waiting: an agent
+/// environment interrupts a command that prints nothing for about two minutes.
+pub const HEARTBEAT_EVERY: std::time::Duration = std::time::Duration::from_secs(60);
+
+/// The line printed once per silent interval: the time since the wait began and the state.
+pub fn heartbeat_line(elapsed_s: u64, state: &str) -> String {
+    format!("still running, {elapsed_s} s elapsed, state={state}")
+}
+
+/// The state `wait` reports in its heartbeat and the signal that resets its silence timer.
+#[derive(Debug)]
+pub struct Pulse {
+    state: std::sync::Mutex<String>,
+    spoke: tokio::sync::Notify,
+}
+
+impl Default for Pulse {
+    fn default() -> Self {
+        Pulse {
+            state: std::sync::Mutex::new("waiting".into()),
+            spoke: tokio::sync::Notify::new(),
+        }
+    }
+}
+
+impl Pulse {
+    /// Records that a line was printed: the silence starts again.
+    pub fn spoke(&self) {
+        self.spoke.notify_one();
+    }
+
+    /// Replaces the state the heartbeat names.
+    pub fn set_state(&self, state: &str) {
+        if let Ok(mut s) = self.state.lock() {
+            *s = state.to_string();
+        }
+    }
+
+    fn state(&self) -> String {
+        self.state.lock().map(|s| s.clone()).unwrap_or_default()
+    }
+}
+
+/// Hands `out` a [`heartbeat_line`] after every `every` of silence, until the caller drops this
+/// future; [`Pulse::spoke`] restarts the silence.
+pub async fn beat(every: std::time::Duration, pulse: &Pulse, mut out: impl FnMut(String)) {
+    let began = tokio::time::Instant::now();
+    loop {
+        tokio::select! {
+            () = pulse.spoke.notified() => {}
+            () = tokio::time::sleep(every) => {
+                out(heartbeat_line(began.elapsed().as_secs(), &pulse.state()));
+            }
+        }
+    }
+}
+
+/// Whether `wait` prints the heartbeat: not when both outputs are terminals, where a person sees
+/// the lines and the wait; not with `--json`, whose output stays as it is.
+pub fn heartbeat_wanted(json: bool, stdout_terminal: bool, stderr_terminal: bool) -> bool {
+    !json && !(stdout_terminal && stderr_terminal)
+}
+
+/// The heartbeat of `wait` to standard error, or never when [`heartbeat_wanted`] says no.
+pub async fn heartbeat(pulse: &Pulse, json: bool) {
+    use std::io::IsTerminal;
+    let wanted = heartbeat_wanted(
+        json,
+        std::io::stdout().is_terminal(),
+        std::io::stderr().is_terminal(),
+    );
+    if !wanted {
+        return std::future::pending().await;
+    }
+    beat(HEARTBEAT_EVERY, pulse, |line| {
+        let _ = writeln!(std::io::stderr(), "{line}");
+    })
+    .await
+}
+
 /// One JSON object for `text`.
 pub fn line_json(job: &JobId, text: &str) -> String {
     serde_json::json!({ "job": job, "event": text }).to_string()
 }
 
-fn print(job: &JobId, text: &str, json: bool) {
+fn print(job: &JobId, text: &str, json: bool, pulse: &Pulse) {
+    pulse.spoke();
     let line = if json {
         line_json(job, text)
     } else {
@@ -115,6 +196,7 @@ pub async fn watch(
     job: JobId,
     json: bool,
     place: std::sync::Arc<std::sync::Mutex<Place>>,
+    pulse: std::sync::Arc<Pulse>,
 ) {
     let Ok(client) = hub(layout).await else {
         return std::future::pending().await;
@@ -125,7 +207,7 @@ pub async fn watch(
     let mut last = String::new();
     let ask = |state: &mut String, text: String| {
         if *state != text {
-            print(&job, &text, json);
+            print(&job, &text, json, &pulse);
             *state = text;
         }
     };
@@ -136,6 +218,11 @@ pub async fn watch(
         let CliReply::Event(e) = reply else { continue };
         if let Ok(mut p) = place.lock() {
             p.observe(&e.event, &job);
+        }
+        match &e.event {
+            QueueEvent::JobStarted { job: j, .. } if *j == job => pulse.set_state("running"),
+            QueueEvent::JobFinished { job: j, .. } if *j == job => pulse.set_state("finished"),
+            _ => {}
         }
         if let Some(line) = event_line(&e.event, &job) {
             ask(&mut last, line);

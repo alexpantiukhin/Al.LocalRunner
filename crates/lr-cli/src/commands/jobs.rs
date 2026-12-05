@@ -508,7 +508,20 @@ pub async fn wait(
     let place = Arc::new(std::sync::Mutex::new(Place::default()));
     let mut stderr = std::io::stderr();
     let mut tail = Tail::new(WAIT_TAIL_LINES);
-    let watch = super::wait_events::watch(layout, job.clone(), json, place.clone());
+    let pulse = Arc::new(super::wait_events::Pulse::default());
+    let watch = {
+        let watching =
+            super::wait_events::watch(layout, job.clone(), json, place.clone(), pulse.clone());
+        let beating = async {
+            super::wait_events::heartbeat(&pulse, json).await;
+        };
+        async move {
+            tokio::select! {
+                () = watching => {}
+                () = beating => {}
+            }
+        }
+    };
     let ended = if full && !json {
         let mut stdout = std::io::stdout();
         let mut sink = |text: &str| {

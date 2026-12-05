@@ -1,4 +1,9 @@
-use lr_cli::commands::wait_events::{event_line, line_json, needs_reexplain};
+use lr_cli::commands::wait_events::{
+    beat, event_line, heartbeat_line, heartbeat_wanted, line_json, needs_reexplain, Pulse,
+    HEARTBEAT_EVERY,
+};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
 use lr_core::{JobId, JobState, StepState};
 use lr_proto::{QueueEvent, ReasonCode, RejectReason, StepView};
 
@@ -104,4 +109,81 @@ fn a_json_line_carries_the_job_and_the_text() {
     let value: serde_json::Value = serde_json::from_str(&line).unwrap();
     assert_eq!(value["job"], "j1");
     assert_eq!(value["event"], "running on runner r1");
+}
+
+fn collected(every: Duration, pulse: Arc<Pulse>) -> (Arc<Mutex<Vec<String>>>, tokio::task::JoinHandle<()>) {
+    let lines = Arc::new(Mutex::new(Vec::new()));
+    let sink = lines.clone();
+    let task = tokio::spawn(async move {
+        beat(every, &pulse, |l| sink.lock().unwrap().push(l)).await;
+    });
+    (lines, task)
+}
+
+async fn advance(by: Duration) {
+    tokio::time::advance(by).await;
+    for _ in 0..10 {
+        tokio::task::yield_now().await;
+    }
+}
+
+#[test]
+fn the_heartbeat_line_names_the_elapsed_seconds_and_the_state() {
+    assert_eq!(
+        heartbeat_line(120, "running"),
+        "still running, 120 s elapsed, state=running"
+    );
+    assert_eq!(HEARTBEAT_EVERY.as_secs(), 60);
+}
+
+#[test]
+fn the_heartbeat_is_silent_in_a_terminal_and_with_json() {
+    assert!(heartbeat_wanted(false, false, false));
+    assert!(heartbeat_wanted(false, true, false));
+    assert!(heartbeat_wanted(false, false, true));
+    assert!(!heartbeat_wanted(false, true, true));
+    assert!(!heartbeat_wanted(true, false, false));
+}
+
+#[tokio::test(start_paused = true)]
+async fn one_line_comes_per_silent_interval() {
+    let every = Duration::from_secs(10);
+    let (lines, task) = collected(every, Arc::new(Pulse::default()));
+    advance(Duration::from_secs(9)).await;
+    assert!(lines.lock().unwrap().is_empty());
+    advance(Duration::from_secs(1)).await;
+    assert_eq!(
+        *lines.lock().unwrap(),
+        ["still running, 10 s elapsed, state=waiting"]
+    );
+    advance(every).await;
+    assert_eq!(
+        *lines.lock().unwrap(),
+        [
+            "still running, 10 s elapsed, state=waiting",
+            "still running, 20 s elapsed, state=waiting"
+        ]
+    );
+    task.abort();
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_printed_line_restarts_the_silence_and_the_state_is_the_current_one() {
+    let every = Duration::from_secs(10);
+    let pulse = Arc::new(Pulse::default());
+    let (lines, task) = collected(every, pulse.clone());
+    advance(Duration::from_secs(9)).await;
+    pulse.set_state("running");
+    pulse.spoke();
+    advance(Duration::from_secs(9)).await;
+    assert!(
+        lines.lock().unwrap().is_empty(),
+        "a line 9 s ago restarted the silence"
+    );
+    advance(Duration::from_secs(1)).await;
+    assert_eq!(
+        *lines.lock().unwrap(),
+        ["still running, 19 s elapsed, state=running"]
+    );
+    task.abort();
 }
