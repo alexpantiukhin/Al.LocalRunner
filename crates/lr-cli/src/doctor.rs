@@ -937,7 +937,7 @@ pub async fn unmanaged_names_in(root: &Path) -> LocalUnmanaged {
     if let Some(early) = broker_db_presence(std::fs::metadata(&db).map(|_| ()), &db) {
         return early;
     }
-    let store = match lr_store::SqliteBrokerStore::open(&db) {
+    let store = match lr_store::SqliteBrokerStore::open_existing(&db) {
         Ok(s) => s,
         Err(e) => return LocalUnmanaged::Unreadable(format!("{}: {e}", db.display())),
     };

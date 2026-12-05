@@ -198,16 +198,28 @@ async fn doctor_names_the_unmanaged_runners_of_a_broker_that_went_away() {
 
     broker.stopped().await;
     broker_gone(&layout).await;
-    let detail = until_hub(&layout, "doctor to name the unmanaged runner", || async {
-        lr_cli::doctor::checks_with(&layout, false)
-            .await
-            .into_iter()
-            .find(|c| c.name == "unmanaged runners")
-            .map(|c| c.detail)
+    let checks = until_hub(&layout, "doctor to name the unmanaged runner", || async {
+        let checks = lr_cli::doctor::checks_with(&layout, false).await;
+        checks
+            .iter()
+            .any(|c| c.name == "unmanaged runners")
+            .then_some(checks)
     })
     .await;
+    let detail = &checks
+        .iter()
+        .find(|c| c.name == "unmanaged runners")
+        .expect("the unmanaged runners check")
+        .detail;
     assert!(detail.contains("ci-gone"), "{detail}");
     assert!(detail.contains("unknown"), "{detail}");
+    let rendered = lr_cli::doctor::report_lines(&checks, &lr_cli::render::Out::plain());
+    let line = rendered
+        .iter()
+        .find(|l| l.contains("unmanaged runners:"))
+        .unwrap_or_else(|| panic!("{rendered:?}"));
+    assert!(line.contains("ci-gone"), "{line}");
+    assert!(line.contains("unknown"), "{line}");
 
     hub_role.stopped().await;
     remove(dir).await;
