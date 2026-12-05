@@ -983,9 +983,12 @@ mod unmanaged_doctor {
     #[tokio::test]
     async fn doctor_names_unmanaged_runners_when_the_broker_is_unreachable() {
         let dir = broker_db_with(&["ci-a", "ci-b"]).await;
-        let found =
-            lr_cli::doctor::unmanaged_unreachable_for(&layout_of(&dir), &[problem_of("local")])
-                .await;
+        let found = lr_cli::doctor::runner_listing_checks(
+            &layout_of(&dir),
+            Vec::new(),
+            &[problem_of("local")],
+        )
+        .await;
         assert_eq!(found.len(), 1, "{found:?}");
         let d = &found[0].detail;
         assert!(d.contains("ci-a") && d.contains("ci-b"), "{d}");
@@ -996,9 +999,12 @@ mod unmanaged_doctor {
     #[tokio::test]
     async fn doctor_says_none_registered_when_the_unreachable_broker_has_no_unmanaged_rows() {
         let dir = broker_db_with(&[]).await;
-        let found =
-            lr_cli::doctor::unmanaged_unreachable_for(&layout_of(&dir), &[problem_of("local")])
-                .await;
+        let found = lr_cli::doctor::runner_listing_checks(
+            &layout_of(&dir),
+            Vec::new(),
+            &[problem_of("local")],
+        )
+        .await;
         let d = &found[0].detail;
         assert!(d.contains("none registered"), "{d}");
         assert!(!d.contains("if any"), "{d}");
@@ -1007,8 +1013,9 @@ mod unmanaged_doctor {
     #[tokio::test]
     async fn doctor_keeps_a_remote_broker_unknown_and_names_only_the_local_one() {
         let dir = broker_db_with(&["ci-a"]).await;
-        let found = lr_cli::doctor::unmanaged_unreachable_for(
+        let found = lr_cli::doctor::runner_listing_checks(
             &layout_of(&dir),
+            Vec::new(),
             &[problem_of("vps"), problem_of("local")],
         )
         .await;
@@ -1026,12 +1033,35 @@ mod unmanaged_doctor {
     #[tokio::test]
     async fn doctor_says_the_names_are_unknown_when_there_is_no_broker_db_here() {
         let dir = crate::common::TempDir::new("unmanaged-no-db");
-        let found =
-            lr_cli::doctor::unmanaged_unreachable_for(&layout_of(&dir), &[problem_of("local")])
-                .await;
+        let found = lr_cli::doctor::runner_listing_checks(
+            &layout_of(&dir),
+            Vec::new(),
+            &[problem_of("local")],
+        )
+        .await;
         let d = &found[0].detail;
         assert!(d.contains("unknown") && d.contains("no broker.db"), "{d}");
         assert!(!d.contains("if any"), "{d}");
+    }
+
+    #[test]
+    fn a_broker_db_that_cannot_be_looked_at_is_not_reported_as_missing() {
+        use lr_cli::doctor::{broker_db_presence, LocalUnmanaged};
+        use std::io::{Error, ErrorKind};
+        let db = Path::new("broker.db");
+        assert_eq!(broker_db_presence(Ok(()), db), None);
+        assert_eq!(
+            broker_db_presence(Err(Error::from(ErrorKind::NotFound)), db),
+            Some(LocalUnmanaged::NoDb)
+        );
+        let denied = broker_db_presence(Err(Error::from(ErrorKind::PermissionDenied)), db);
+        let Some(LocalUnmanaged::Unreadable(why)) = denied else {
+            panic!("{denied:?}")
+        };
+        assert!(
+            why.contains("broker.db") && why.contains("permission denied"),
+            "{why}"
+        );
     }
 
     #[tokio::test]
@@ -1042,9 +1072,12 @@ mod unmanaged_doctor {
             b"this is not a database at all, just text",
         )
         .unwrap();
-        let found =
-            lr_cli::doctor::unmanaged_unreachable_for(&layout_of(&dir), &[problem_of("local")])
-                .await;
+        let found = lr_cli::doctor::runner_listing_checks(
+            &layout_of(&dir),
+            Vec::new(),
+            &[problem_of("local")],
+        )
+        .await;
         let d = &found[0].detail;
         assert!(d.contains("cannot be read"), "{d}");
         assert!(!d.contains("no broker.db"), "{d}");

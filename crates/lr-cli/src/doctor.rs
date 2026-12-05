@@ -934,8 +934,8 @@ pub enum LocalUnmanaged {
 pub async fn unmanaged_names_in(root: &Path) -> LocalUnmanaged {
     use lr_abstractions::BrokerStore;
     let db = root.join("broker.db");
-    if !db.exists() {
-        return LocalUnmanaged::NoDb;
+    if let Some(early) = broker_db_presence(std::fs::metadata(&db).map(|_| ()), &db) {
+        return early;
     }
     let store = match lr_store::SqliteBrokerStore::open(&db) {
         Ok(s) => s,
@@ -944,6 +944,16 @@ pub async fn unmanaged_names_in(root: &Path) -> LocalUnmanaged {
     match store.unmanaged().await {
         Ok(rows) => LocalUnmanaged::Names(rows.into_iter().map(|r| r.name).collect()),
         Err(e) => LocalUnmanaged::Unreadable(format!("{}: {e}", db.display())),
+    }
+}
+
+/// What a look at `broker.db` already decides: `NoDb` for a missing file, `Unreadable` with the
+/// cause for any other error; `None` when the file is there and is to be opened.
+pub fn broker_db_presence(seen: std::io::Result<()>, db: &Path) -> Option<LocalUnmanaged> {
+    match seen {
+        Ok(()) => None,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Some(LocalUnmanaged::NoDb),
+        Err(e) => Some(LocalUnmanaged::Unreadable(format!("{}: {e}", db.display()))),
     }
 }
 
@@ -1005,14 +1015,25 @@ async fn runner_versions(layout: &Layout, out: &mut Vec<Check>) {
         return;
     };
     if let Ok((per, problems)) = crate::commands::read_cmd::fetch_runners(&client, None).await {
-        out.extend(unmanaged_unreachable_for(layout, &problems).await);
-        out.extend(runner_version_checks(&per, env!("CARGO_PKG_VERSION")));
-        out.extend(runner_program_checks(&per, &layout.runner_names()));
-        out.extend(runner_disk_checks(&per));
-        let all: Vec<lr_proto::RunnerInfo> = per.into_iter().flat_map(|(_, r)| r).collect();
-        out.extend(unmanaged_checks(&all, &HostHookFacts));
+        out.extend(runner_listing_checks(layout, per, &problems).await);
     }
     client.close().await;
+}
+
+/// The checks of the runners listing of the hub (`per` runners of the reachable brokers,
+/// `problems` of the others), in the order `doctor` prints them.
+pub async fn runner_listing_checks(
+    layout: &Layout,
+    per: Vec<(String, Vec<lr_proto::RunnerInfo>)>,
+    problems: &[String],
+) -> Vec<Check> {
+    let mut out = unmanaged_unreachable_for(layout, problems).await;
+    out.extend(runner_version_checks(&per, env!("CARGO_PKG_VERSION")));
+    out.extend(runner_program_checks(&per, &layout.runner_names()));
+    out.extend(runner_disk_checks(&per));
+    let all: Vec<lr_proto::RunnerInfo> = per.into_iter().flat_map(|(_, r)| r).collect();
+    out.extend(unmanaged_checks(&all, &HostHookFacts));
+    out
 }
 
 /// Runs every check of this node.
