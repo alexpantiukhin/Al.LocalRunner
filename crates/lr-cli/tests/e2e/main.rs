@@ -13,6 +13,7 @@ mod lifecycle;
 mod moved_broker;
 mod platform_refusal;
 mod queue;
+mod secret_list;
 mod secret_refusal;
 mod selection;
 mod senders;
