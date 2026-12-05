@@ -1,3 +1,4 @@
+use crate::common::hub_events::{until_online, HANG};
 use crate::common::TempDir;
 use lr_broker::BusEvent;
 use lr_cli::commands::jobs::hub;
@@ -9,10 +10,7 @@ use serde_json::Value;
 use std::future::Future;
 use std::path::Path;
 use std::process::Command;
-use std::time::Duration;
 use tokio::sync::broadcast::{error::RecvError, Receiver};
-
-const HANG: Duration = Duration::from_secs(20);
 
 fn layout(dir: &TempDir) -> Layout {
     let root = dir.path().join("state");
@@ -176,6 +174,7 @@ async fn status_jobs_and_brokers_filter_and_print_json_through_the_hub() {
     let hub_role = start_hub(&layout, false).await.expect("hub starts");
     let (runners, hello) = start_runner(&layout, &broker, "r1").await;
     hello.await;
+    until_online(&layout, "r1").await;
 
     let agent = crate::common::session("agent", Some("first"), &repo).unwrap();
     let mut other = agent.clone();
