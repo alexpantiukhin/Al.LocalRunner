@@ -2,10 +2,10 @@ use lr_cli::commands::wait_events::{
     beat, event_line, heartbeat_line, heartbeat_wanted, line_json, needs_reexplain, Pulse,
     HEARTBEAT_EVERY,
 };
-use std::sync::{Arc, Mutex};
-use std::time::Duration;
 use lr_core::{JobId, JobState, StepState};
 use lr_proto::{QueueEvent, ReasonCode, RejectReason, StepView};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 fn step(name: &str, state: StepState) -> StepView {
     StepView {
@@ -111,12 +111,18 @@ fn a_json_line_carries_the_job_and_the_text() {
     assert_eq!(value["event"], "running on runner r1");
 }
 
-fn collected(every: Duration, pulse: Arc<Pulse>) -> (Arc<Mutex<Vec<String>>>, tokio::task::JoinHandle<()>) {
+async fn collected(
+    every: Duration,
+    pulse: Arc<Pulse>,
+) -> (Arc<Mutex<Vec<String>>>, tokio::task::JoinHandle<()>) {
     let lines = Arc::new(Mutex::new(Vec::new()));
     let sink = lines.clone();
     let task = tokio::spawn(async move {
         beat(every, &pulse, |l| sink.lock().unwrap().push(l)).await;
     });
+    for _ in 0..10 {
+        tokio::task::yield_now().await;
+    }
     (lines, task)
 }
 
@@ -148,7 +154,7 @@ fn the_heartbeat_is_silent_in_a_terminal_and_with_json() {
 #[tokio::test(start_paused = true)]
 async fn one_line_comes_per_silent_interval() {
     let every = Duration::from_secs(10);
-    let (lines, task) = collected(every, Arc::new(Pulse::default()));
+    let (lines, task) = collected(every, Arc::new(Pulse::default())).await;
     advance(Duration::from_secs(9)).await;
     assert!(lines.lock().unwrap().is_empty());
     advance(Duration::from_secs(1)).await;
@@ -171,7 +177,7 @@ async fn one_line_comes_per_silent_interval() {
 async fn a_printed_line_restarts_the_silence_and_the_state_is_the_current_one() {
     let every = Duration::from_secs(10);
     let pulse = Arc::new(Pulse::default());
-    let (lines, task) = collected(every, pulse.clone());
+    let (lines, task) = collected(every, pulse.clone()).await;
     advance(Duration::from_secs(9)).await;
     pulse.set_state("running");
     pulse.spoke();
