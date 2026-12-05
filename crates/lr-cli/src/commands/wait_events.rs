@@ -101,20 +101,25 @@ pub fn heartbeat_line(elapsed_s: u64, state: &str) -> String {
     format!("still running, {elapsed_s} s elapsed, state={state}")
 }
 
-/// The state `wait` reports in its heartbeat and the signal that resets its silence timer.
-#[derive(Debug)]
-pub struct Pulse {
-    state: std::sync::Mutex<String>,
-    spoke: tokio::sync::Notify,
+/// The state of an order for the heartbeat, from the text the hub explains it with: it waits,
+/// it finished, else it runs.
+pub fn phase_of(text: &str) -> &'static str {
+    if text.starts_with("waits") {
+        "waiting"
+    } else if text.starts_with("finished") {
+        "finished"
+    } else {
+        "running"
+    }
 }
 
-impl Default for Pulse {
-    fn default() -> Self {
-        Pulse {
-            state: std::sync::Mutex::new("waiting".into()),
-            spoke: tokio::sync::Notify::new(),
-        }
-    }
+/// The state `wait` reports in its heartbeat and the signal that resets its silence timer. With
+/// several orders the state is the aggregate: `running` if any runs, `finished` when all are
+/// done, else `waiting`.
+#[derive(Debug, Default)]
+pub struct Pulse {
+    jobs: std::sync::Mutex<std::collections::BTreeMap<String, &'static str>>,
+    spoke: tokio::sync::Notify,
 }
 
 impl Pulse {
@@ -123,15 +128,46 @@ impl Pulse {
         self.spoke.notify_one();
     }
 
-    /// Replaces the state the heartbeat names.
-    pub fn set_state(&self, state: &str) {
-        if let Ok(mut s) = self.state.lock() {
-            *s = state.to_string();
+/// Records the state of one order.
+    pub fn set_job_state(&self, job: &str, state: &'static str) {
+        if let Ok(mut s) = self.jobs.lock() {
+            s.insert(job.to_string(), state);
         }
     }
 
-    fn state(&self) -> String {
-        self.state.lock().map(|s| s.clone()).unwrap_or_default()
+    /// Takes in `event` when it starts or finishes `job`.
+    pub fn observe(&self, event: &QueueEvent, job: &JobId) {
+        match event {
+            QueueEvent::JobStarted { job: j, .. } if j == job => {
+                self.set_job_state(&job.0, "running")
+            }
+            QueueEvent::JobFinished { job: j, .. } if j == job => {
+                self.set_job_state(&job.0, "finished")
+            }
+            _ => {}
+        }
+    }
+
+    /// The state the heartbeat names.
+    pub fn state(&self) -> &'static str {
+        let Ok(jobs) = self.jobs.lock() else {
+            return "waiting";
+        };
+        if jobs.values().any(|s| *s == "running") {
+            "running"
+        } else if !jobs.is_empty() && jobs.values().all(|s| *s == "finished") {
+            "finished"
+        } else {
+            "waiting"
+        }
+    }
+}
+
+/// Wraps `inner` so that the output it forwards also restarts the silence.
+pub fn voiced<'a>(pulse: &'a Pulse, mut inner: impl FnMut(&str) + 'a) -> impl FnMut(&str) + 'a {
+    move |text| {
+        pulse.spoke();
+        inner(text)
     }
 }
 
@@ -212,6 +248,7 @@ pub async fn watch(
         }
     };
     if let Ok((_, text)) = explain_now(layout, &job).await {
+        pulse.set_job_state(&job.0, phase_of(&text));
         ask(&mut last, text);
     }
     while let Ok(reply) = client.recv::<CliReply>().await {
@@ -219,17 +256,36 @@ pub async fn watch(
         if let Ok(mut p) = place.lock() {
             p.observe(&e.event, &job);
         }
-        match &e.event {
-            QueueEvent::JobStarted { job: j, .. } if *j == job => pulse.set_state("running"),
-            QueueEvent::JobFinished { job: j, .. } if *j == job => pulse.set_state("finished"),
-            _ => {}
-        }
+        pulse.observe(&e.event, &job);
         if let Some(line) = event_line(&e.event, &job) {
             ask(&mut last, line);
         } else if needs_reexplain(&e.event) && last.starts_with("waits") {
             if let Ok((_, text)) = explain_now(layout, &job).await {
                 ask(&mut last, text);
             }
+        }
+    }
+    std::future::pending::<()>().await
+}
+
+/// Follows the events of the hub for `jobs` and keeps their state in `pulse`, printing nothing;
+/// for a wait over several orders, which names no change of state itself.
+pub async fn track(layout: &Layout, jobs: Vec<JobId>, pulse: std::sync::Arc<Pulse>) {
+    let Ok(client) = hub(layout).await else {
+        return std::future::pending().await;
+    };
+    if client.send(&CliRequest::Events).await.is_err() {
+        return std::future::pending().await;
+    }
+    for job in &jobs {
+        if let Ok((_, text)) = explain_now(layout, job).await {
+            pulse.set_job_state(&job.0, phase_of(&text));
+        }
+    }
+    while let Ok(reply) = client.recv::<CliReply>().await {
+        let CliReply::Event(e) = reply else { continue };
+        for job in &jobs {
+            pulse.observe(&e.event, job);
         }
     }
     std::future::pending::<()>().await

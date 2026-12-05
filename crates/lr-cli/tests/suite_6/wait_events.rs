@@ -1,6 +1,6 @@
 use lr_cli::commands::wait_events::{
-    beat, event_line, heartbeat_line, heartbeat_wanted, line_json, needs_reexplain, Pulse,
-    HEARTBEAT_EVERY,
+    beat, event_line, heartbeat_line, heartbeat_wanted, line_json, needs_reexplain, phase_of,
+    voiced, Pulse, HEARTBEAT_EVERY,
 };
 use lr_core::{JobId, JobState, StepState};
 use lr_proto::{QueueEvent, ReasonCode, RejectReason, StepView};
@@ -179,7 +179,7 @@ async fn a_printed_line_restarts_the_silence_and_the_state_is_the_current_one() 
     let pulse = Arc::new(Pulse::default());
     let (lines, task) = collected(every, pulse.clone()).await;
     advance(Duration::from_secs(9)).await;
-    pulse.set_state("running");
+    pulse.set_job_state("j1", "running");
     pulse.spoke();
     advance(Duration::ZERO).await;
     advance(Duration::from_secs(9)).await;
@@ -192,5 +192,69 @@ async fn a_printed_line_restarts_the_silence_and_the_state_is_the_current_one() 
         *lines.lock().unwrap(),
         ["still running, 19 s elapsed, state=running"]
     );
+    task.abort();
+}
+
+#[tokio::test(start_paused = true)]
+async fn attaching_to_a_running_order_reports_running_from_the_first_line() {
+    assert_eq!(phase_of("waits for runner r1"), "waiting");
+    assert_eq!(phase_of("finished: passed"), "finished");
+    assert_eq!(phase_of("running on runner r1, step build"), "running");
+    let pulse = Arc::new(Pulse::default());
+    pulse.set_job_state("j1", phase_of("running on runner r1"));
+    let (lines, task) = collected(Duration::from_secs(10), pulse).await;
+    advance(Duration::from_secs(10)).await;
+    assert_eq!(
+        *lines.lock().unwrap(),
+        ["still running, 10 s elapsed, state=running"]
+    );
+    task.abort();
+}
+
+#[tokio::test(start_paused = true)]
+async fn several_orders_report_running_if_any_runs_and_finished_when_all_are_done() {
+    let (a, b) = (JobId("a".into()), JobId("b".into()));
+    let pulse = Arc::new(Pulse::default());
+    pulse.set_job_state("a", "waiting");
+    pulse.set_job_state("b", "waiting");
+    let (lines, task) = collected(Duration::from_secs(10), pulse.clone()).await;
+    advance(Duration::from_secs(10)).await;
+    pulse.observe(&QueueEvent::JobStarted { job: b.clone(), runner: "r1".into() }, &b);
+    advance(Duration::from_secs(10)).await;
+    let finished = |job: &JobId| QueueEvent::JobFinished {
+        job: job.clone(),
+        state: JobState::Passed,
+        reason: None,
+    };
+    pulse.observe(&finished(&b), &b);
+    assert_eq!(pulse.state(), "waiting");
+    pulse.observe(&finished(&a), &a);
+    assert_eq!(pulse.state(), "finished");
+    assert_eq!(
+        *lines.lock().unwrap(),
+        [
+            "still running, 10 s elapsed, state=waiting",
+            "still running, 20 s elapsed, state=running"
+        ]
+    );
+    task.abort();
+}
+
+#[tokio::test(start_paused = true)]
+async fn forwarded_output_postpones_the_next_heartbeat() {
+    let every = Duration::from_secs(10);
+    let pulse = Arc::new(Pulse::default());
+    let (lines, task) = collected(every, pulse.clone()).await;
+    let mut forwarded = Vec::new();
+    {
+        let mut sink = voiced(&pulse, |t: &str| forwarded.push(t.to_string()));
+        advance(Duration::from_secs(9)).await;
+        sink("output\n");
+    }
+    assert_eq!(forwarded, ["output\n"]);
+    advance(Duration::from_secs(9)).await;
+    assert!(lines.lock().unwrap().is_empty());
+    advance(Duration::from_secs(1)).await;
+    assert_eq!(lines.lock().unwrap().len(), 1);
     task.abort();
 }

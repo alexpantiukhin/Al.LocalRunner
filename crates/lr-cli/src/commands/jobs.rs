@@ -524,18 +524,18 @@ pub async fn wait(
     };
     let ended = if full && !json {
         let mut stdout = std::io::stdout();
-        let mut sink = |text: &str| {
+        let mut sink = super::wait_events::voiced(&pulse, |text: &str| {
             let _ = stdout.write_all(text.as_bytes());
             let _ = stdout.flush();
-        };
+        });
         tokio::select! {
             e = follow_resuming(layout, client, &job, &redactor, &mut sink, timeout) => e,
             () = watch => unreachable!("the watch never ends"),
         }
     } else if full {
-        let mut sink = |text: &str| {
+        let mut sink = super::wait_events::voiced(&pulse, |text: &str| {
             let _ = stderr.write_all(text.as_bytes());
-        };
+        });
         tokio::select! {
             e = follow_resuming(layout, client, &job, &redactor, &mut sink, timeout) => e,
             () = watch => unreachable!("the watch never ends"),
@@ -691,12 +691,21 @@ pub async fn wait_jobs(
     }
     let redactor = cli_redactor(layout);
     let local = tokio::task::LocalSet::new();
+    let pulse = Arc::new(super::wait_events::Pulse::default());
+    let tracked: Vec<JobId> = targets.iter().map(|(j, _)| j.clone()).collect();
     let mut clients = Vec::new();
     for (job, profile) in targets {
         clients.push((hub(layout).await?, job, profile));
     }
     local
         .run_until(async move {
+            let background = async {
+                tokio::select! {
+                    () = super::wait_events::track(layout, tracked, pulse.clone()) => {}
+                    () = super::wait_events::heartbeat(&pulse, json) => {}
+                }
+            };
+            let main = async {
             let mut set = tokio::task::JoinSet::new();
             for (client, job, profile) in clients {
                 let redactor = redactor.clone();
@@ -723,11 +732,17 @@ pub async fn wait_jobs(
                 let (job, profile, ended) = done.map_err(|e| e.to_string())?;
                 let (line, job_code) = wait_result(&job, profile.as_deref(), ended, json);
                 println!("{line}");
+                pulse.spoke();
                 if code == 0 {
                     code = job_code;
                 }
             }
             Ok(code)
+            };
+            tokio::select! {
+                result = main => result,
+                () = background => unreachable!("the heartbeat never ends"),
+            }
         })
         .await
 }
