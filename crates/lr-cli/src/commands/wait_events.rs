@@ -128,6 +128,13 @@ impl Pulse {
         self.spoke.notify_one();
     }
 
+    /// Counts `job` among the orders waited for, as waiting, unless its state is already known.
+    pub fn expect(&self, job: &str) {
+        if let Ok(mut s) = self.jobs.lock() {
+            s.entry(job.to_string()).or_insert("waiting");
+        }
+    }
+
     /// Records the state of one order.
     pub fn set_job_state(&self, job: &str, state: &'static str) {
         if let Ok(mut s) = self.jobs.lock() {
@@ -276,6 +283,9 @@ pub async fn track(layout: &Layout, jobs: Vec<JobId>, pulse: std::sync::Arc<Puls
     };
     if client.send(&CliRequest::Events).await.is_err() {
         return std::future::pending().await;
+    }
+    for job in &jobs {
+        pulse.expect(&job.0);
     }
     for job in &jobs {
         if let Ok((_, text)) = explain_now(layout, job).await {

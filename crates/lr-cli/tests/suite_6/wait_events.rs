@@ -265,3 +265,32 @@ async fn forwarded_output_postpones_the_next_heartbeat() {
     assert_eq!(lines.lock().unwrap().len(), 1);
     task.abort();
 }
+
+#[tokio::test(start_paused = true)]
+async fn an_order_whose_first_explanation_failed_keeps_the_aggregate_from_finished() {
+    let (a, b) = (JobId("a".into()), JobId("b".into()));
+    let pulse = Arc::new(Pulse::default());
+    pulse.expect("a");
+    pulse.expect("b");
+    pulse.set_job_state("b", phase_of("running on runner r1"));
+    let (lines, task) = collected(Duration::from_secs(10), pulse.clone()).await;
+    pulse.observe(
+        &QueueEvent::JobFinished {
+            job: b.clone(),
+            state: JobState::Passed,
+            reason: None,
+        },
+        &b,
+    );
+    assert_eq!(pulse.state(), "waiting", "{a} is not done");
+    advance(Duration::from_secs(10)).await;
+    advance(Duration::from_secs(10)).await;
+    assert_eq!(
+        *lines.lock().unwrap(),
+        [
+            "still running, 10 s elapsed, state=waiting",
+            "still running, 20 s elapsed, state=waiting"
+        ]
+    );
+    task.abort();
+}
