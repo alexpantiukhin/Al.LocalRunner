@@ -945,7 +945,9 @@ mod unmanaged_doctor {
             "{:?}",
             found[0]
         );
-        assert!(unmanaged_unreachable_checks(&[], &lr_cli::doctor::LocalUnmanaged::NoDb).is_empty());
+        assert!(
+            unmanaged_unreachable_checks(&[], &lr_cli::doctor::LocalUnmanaged::NoDb).is_empty()
+        );
     }
 
     async fn broker_db_with(rows: &[&str]) -> crate::common::TempDir {
@@ -1013,7 +1015,10 @@ mod unmanaged_doctor {
         assert_eq!(found.len(), 2, "{found:?}");
         let remote = &found[0].detail;
         assert!(remote.contains("broker vps"), "{remote}");
-        assert!(!remote.contains("ci-a") && !remote.contains("none registered"), "{remote}");
+        assert!(
+            !remote.contains("ci-a") && !remote.contains("none registered"),
+            "{remote}"
+        );
         assert!(remote.contains("another machine"), "{remote}");
         assert!(found[1].detail.contains("ci-a"), "{}", found[1].detail);
     }
@@ -1032,8 +1037,11 @@ mod unmanaged_doctor {
     #[tokio::test]
     async fn doctor_names_the_cause_when_the_broker_db_cannot_be_read() {
         let dir = crate::common::TempDir::new("unmanaged-bad-db");
-        std::fs::write(dir.path().join("broker.db"), b"this is not a database at all, just text")
-            .unwrap();
+        std::fs::write(
+            dir.path().join("broker.db"),
+            b"this is not a database at all, just text",
+        )
+        .unwrap();
         let found =
             lr_cli::doctor::unmanaged_unreachable_for(&layout_of(&dir), &[problem_of("local")])
                 .await;
