@@ -1071,29 +1071,9 @@ pub async fn run(cli: Cli) -> i32 {
             } => slot_cmd::acquire(&layout, &name, max_wait, &log).await,
             SlotAction::Release { name, log } => slot_cmd::release(&layout, &name, &log).await,
         }),
-        Command::Unmanaged { action } => Ok(match action {
-            UnmanagedAction::Add {
-                name,
-                kind,
-                dir,
-                ttl,
-                max_wait,
-            } => {
-                let env_state = std::env::var_os(crate::paths::STATE_DIR_ENV);
-                let flags = crate::unmanaged_hooks::HookFlags {
-                    max_wait,
-                    ..crate::unmanaged_hooks::HookFlags::resolved(
-                        &layout,
-                        state_flag.clone(),
-                        config_flag.clone(),
-                        env_state.as_deref(),
-                        crate::paths::default_root().as_deref(),
-                    )
-                };
-                unmanaged_cmd::add(&layout, &name, kind, dir.as_deref(), ttl, &flags).await
-            }
-            UnmanagedAction::Remove { name } => unmanaged_cmd::remove(&layout, &name).await,
-        }),
+        Command::Unmanaged { action } => {
+            Ok(unmanaged_cmd::run(&layout, action, state_flag.clone(), config_flag.clone()).await)
+        }
         Command::Client { action } => match action {
             ClientAction::List => {
                 let result = admin_cmd::simple(&layout, lr_proto::AdminRequest::ClientList).await;

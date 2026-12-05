@@ -991,20 +991,6 @@ fn full_hook(os: Os, exe: &str, name: &str, verb: &str, wait: &str, log: &Path) 
     }
 }
 
-fn parse_add(argv: &[&str]) -> (Duration, Option<Duration>) {
-    use clap::Parser;
-    use lr_cli::commands::{Cli, Command, UnmanagedAction};
-    let mut all = vec!["localrunner", "unmanaged", "add", "ci", "--dir", "d"];
-    all.extend_from_slice(argv);
-    let Command::Unmanaged {
-        action: UnmanagedAction::Add { ttl, max_wait, .. },
-    } = Cli::try_parse_from(all).unwrap().command
-    else {
-        panic!("not unmanaged add");
-    };
-    (ttl, max_wait)
-}
-
 #[test]
 fn write_hooks_with_max_wait_writes_the_exact_started_hook_and_an_unchanged_completed_hook() {
     let dir = TempDir::new("hooks-max-wait");
@@ -1076,28 +1062,34 @@ fn unmanaged_add_refuses_an_invalid_max_wait_with_the_duration_message() {
 
 #[tokio::test]
 async fn unmanaged_add_with_max_wait_from_the_command_line_writes_it_into_the_hook_file() {
+    use clap::Parser;
+    use lr_cli::commands::unmanaged_cmd::run_with;
+    use lr_cli::commands::{Cli, Command};
     let dir = TempDir::new("add-max-wait");
     let layout = layout(&dir);
     let runner = spaced_runner_dir(&dir);
-    let (ttl, max_wait) = parse_add(&["--ttl", "90s", "--max-wait", "20s"]);
-    assert_eq!(ttl, Duration::from_secs(90));
-    let flags = HookFlags {
-        max_wait,
-        ..HookFlags::default()
+    let dir_arg = runner.display().to_string();
+    let Command::Unmanaged { action } = Cli::try_parse_from([
+        "localrunner",
+        "unmanaged",
+        "add",
+        "ci",
+        "--dir",
+        &dir_arg,
+        "--ttl",
+        "90s",
+        "--max-wait",
+        "20s",
+    ])
+    .unwrap()
+    .command
+    else {
+        panic!("not unmanaged");
     };
     let exe = exe();
     let listener = broker(&layout).await;
     let (out, request) = tokio::join!(
-        add_with_flags(
-            &layout,
-            &exe,
-            Os::current(),
-            "ci",
-            UnmanagedKindArg::Actions,
-            Some(&runner),
-            ttl,
-            &flags
-        ),
+        run_with(&layout, &exe, Os::current(), action, None, None, None, None),
         serve(&listener, done("ci", None))
     );
     assert_eq!(out.code, 0, "{out:?}");
