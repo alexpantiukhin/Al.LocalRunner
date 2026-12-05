@@ -49,8 +49,9 @@ pub struct Capabilities {
     pub accept: Accept,
     /// Command names the owner declared for clients limited to named commands.
     pub commands: BTreeSet<String>,
-    /// Names of the `[secret.*]` the runner declares; `None` when the runner does not report
-    /// them (an older one), which counts as fitting.
+    /// Names of the `[secret.*]` the runner declares; `None` when the runner has not reported
+    /// them (an older one, or one restored from the broker database that has not reconnected),
+    /// which counts as "may declare": see [`MismatchReason::SecretsUnreported`].
     pub secrets: Option<BTreeSet<String>>,
     /// Names the runner provides to a job through `[job_env]` or `inherit`; `None` when the
     /// runner does not report them.
@@ -136,6 +137,11 @@ pub enum MismatchReason {
         /// Secret name.
         name: String,
     },
+    /// The order asks for secrets and the runner has not reported which it declares. The
+    /// runner may declare them: it does not start the order, but an order that only this
+    /// keeps from a runner is accepted and waits until the runner reports
+    /// ([`Mismatch::awaits_secrets`]).
+    SecretsUnreported,
     /// An environment variable the order needs is not provided by the runner.
     EnvMissing {
         /// Variable name.
@@ -196,6 +202,7 @@ impl fmt::Display for MismatchReason {
             Self::SecretMissing { name } => {
                 write!(f, "secret {name} is not declared by the runner")
             }
+            Self::SecretsUnreported => write!(f, "the runner has not reported its secrets yet"),
             Self::EnvMissing { name } => {
                 write!(
                     f,
@@ -234,6 +241,17 @@ impl fmt::Display for Mismatch {
 }
 
 impl std::error::Error for Mismatch {}
+
+impl Mismatch {
+    /// Whether the only thing that keeps the runner from the order is that it has not
+    /// reported its secrets yet: the runner may still take the order, so intake accepts it and
+    /// it waits for the report.
+    pub fn awaits_secrets(&self) -> bool {
+        self.reasons
+            .iter()
+            .all(|r| matches!(r, MismatchReason::SecretsUnreported))
+    }
+}
 
 /// Checks that a runner has everything the order requires (spec 4, 3.10, 3.11).
 ///
@@ -302,10 +320,14 @@ pub fn satisfies(caps: &Capabilities, req: &Requirements) -> Result<(), Mismatch
             reasons.push(MismatchReason::CommandMissing { name: name.clone() });
         }
     }
-    if let Some(declared) = &caps.secrets {
-        for name in req.secrets.iter().filter(|n| !declared.contains(*n)) {
-            reasons.push(MismatchReason::SecretMissing { name: name.clone() });
+    match &caps.secrets {
+        Some(declared) => {
+            for name in req.secrets.iter().filter(|n| !declared.contains(*n)) {
+                reasons.push(MismatchReason::SecretMissing { name: name.clone() });
+            }
         }
+        None if !req.secrets.is_empty() => reasons.push(MismatchReason::SecretsUnreported),
+        None => {}
     }
     if let Some(provided) = &caps.job_env {
         for name in req.env.iter().filter(|n| !provided.contains(*n)) {

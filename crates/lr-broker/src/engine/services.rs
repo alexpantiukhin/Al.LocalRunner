@@ -36,6 +36,7 @@ impl Engine {
                 name: name.to_string(),
             },
         );
+        self.recheck_secrets().await;
         self.plan().await;
     }
 

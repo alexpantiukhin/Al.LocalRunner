@@ -728,3 +728,81 @@ async fn with_zone_query_all_a_farther_broker_that_starts_now_wins_over_a_busy_n
     until(&far, "order placed", || far.orders().len() == 1).await;
     assert!(lan.orders().is_empty());
 }
+
+fn needs(secret: &str) -> lr_core::Requirements {
+    lr_core::Requirements {
+        platform: Some("linux".into()),
+        timeout_s: 60,
+        mem_mb: 512,
+        cpu: 1,
+        disk_mb: 0,
+        programs: Vec::new(),
+        tags: std::collections::BTreeSet::new(),
+        exclusive: std::collections::BTreeSet::new(),
+        services: Vec::new(),
+        secrets: [secret.to_string()].into(),
+        cache: Vec::new(),
+        zones: None,
+        commands: Default::default(),
+        variant_gate: Default::default(),
+        env: Default::default(),
+    }
+}
+
+fn declaring_runner(name: &str, online: bool, version: Option<&str>, secrets: &[&str]) -> RunnerCaps {
+    let mut c = caps(&["linux"], None);
+    c.version = version.map(str::to_string);
+    c.secrets = secrets
+        .iter()
+        .map(|s| {
+            let secret = lr_proto::WireSecret {
+                source: "env".into(),
+                set: true,
+                checked_at: None,
+            };
+            (s.to_string(), secret)
+        })
+        .collect();
+    RunnerCaps {
+        name: name.into(),
+        online,
+        zone: Zone::Lan,
+        caps: c,
+    }
+}
+
+#[test]
+fn a_secret_no_known_runner_declares_fits_none_and_the_figures_name_it() {
+    let runners = [
+        declaring_runner("r1", true, Some("0.25.0"), &["registry_read"]),
+        declaring_runner("r2", false, Some("0.25.0"), &[]),
+    ];
+    let req = needs("registry_auth");
+    let why = lr_hub::select::suitable(&runners, &req).unwrap_err();
+    assert!(
+        why.contains("r1: secret registry_auth is not declared by the runner"),
+        "{why}"
+    );
+    assert!(!lr_hub::select::fits_when_back(&runners, &req));
+}
+
+#[test]
+fn a_runner_that_has_not_reported_its_secrets_may_take_the_order_later() {
+    let runners = [
+        declaring_runner("r1", true, Some("0.25.0"), &["registry_read"]),
+        declaring_runner("old", true, Some("0.17.0"), &[]),
+    ];
+    let req = needs("registry_auth");
+    let why = lr_hub::select::suitable(&runners, &req).unwrap_err();
+    assert!(
+        why.contains("old: the runner has not reported its secrets yet"),
+        "{why}"
+    );
+    assert!(lr_hub::select::fits_when_back(&runners, &req));
+}
+
+#[test]
+fn an_offline_runner_that_declares_the_secret_fits_when_back() {
+    let runners = [declaring_runner("r2", false, Some("0.25.0"), &["registry_auth"])];
+    assert!(lr_hub::select::fits_when_back(&runners, &needs("registry_auth")));
+}

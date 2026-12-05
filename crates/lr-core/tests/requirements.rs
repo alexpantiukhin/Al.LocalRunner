@@ -497,7 +497,9 @@ fn secrets_and_cache_do_not_affect_placement() {
         "[profile.p]\ncommand = \"x\"\ntimeout_s = 9\nsecrets = [\"s\"]\ncache = [\"c\"]\n",
         Some("linux"),
     );
-    assert!(satisfies(&runner(), &r).is_ok());
+    let mut caps = runner();
+    caps.secrets = Some(set(&["s"]));
+    assert!(satisfies(&caps, &r).is_ok());
 }
 
 #[test]
@@ -606,7 +608,25 @@ fn a_runner_that_does_not_declare_a_secret_or_a_variable_does_not_fit_and_names_
 }
 
 #[test]
-fn a_runner_that_reports_no_names_is_unknown_and_fits() {
+fn a_runner_that_reports_no_secret_names_may_declare_them_and_is_awaited() {
     let r = req(NEEDS_NAMES, Some("linux"));
+    let m = satisfies(&runner(), &r).unwrap_err();
+    assert_eq!(m.reasons, [MismatchReason::SecretsUnreported]);
+    assert!(m.awaits_secrets());
+    assert_eq!(m.to_string(), "the runner has not reported its secrets yet");
+}
+
+#[test]
+fn a_runner_that_reports_no_names_fits_an_order_without_secrets() {
+    let mut r = req(NEEDS_NAMES, Some("linux"));
+    r.secrets.clear();
     assert!(satisfies(&runner(), &r).is_ok());
+}
+
+#[test]
+fn a_runner_that_has_not_reported_and_also_lacks_memory_is_not_awaited() {
+    let mut r = req(NEEDS_NAMES, Some("linux"));
+    r.mem_mb = u64::MAX;
+    let m = satisfies(&runner(), &r).unwrap_err();
+    assert!(!m.awaits_secrets());
 }

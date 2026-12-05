@@ -88,6 +88,12 @@ pub enum Wait {
     RunnerDraining,
     /// No registered runner suits the order.
     NoRunner,
+    /// No runner suits the order now, and these runners may: they have not reported their
+    /// secrets yet. The report settles it.
+    SecretsUnreported {
+        /// Names of the runners, sorted.
+        runners: Vec<String>,
+    },
     /// Starting now would delay the reserved start of the head order.
     HeadReserved {
         /// The head order.
@@ -177,6 +183,14 @@ impl fmt::Display for Wait {
             }
             Self::RunnerDraining => write!(f, "the matching runners are draining"),
             Self::NoRunner => write!(f, "no matching runner"),
+            Self::SecretsUnreported { runners } => match runners.as_slice() {
+                [one] => write!(f, "runner {one} has not reported its secrets yet"),
+                many => write!(
+                    f,
+                    "runners {} have not reported their secrets yet",
+                    many.join(", ")
+                ),
+            },
             Self::HeadReserved { head, at } => {
                 write!(f, "the start is reserved for {head} at {at}")
             }

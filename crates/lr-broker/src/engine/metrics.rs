@@ -39,6 +39,7 @@ pub(crate) fn saturation_reason(wait: &Wait) -> Option<&'static str> {
         Wait::RunnerOffline { .. }
         | Wait::RunnerDraining
         | Wait::NoRunner
+        | Wait::SecretsUnreported { .. }
         | Wait::HeadReserved { .. }
         | Wait::ForeignLoad { .. }
         | Wait::LowDisk { .. } => None,
@@ -53,7 +54,7 @@ pub(crate) fn wait_code(wait: &Wait) -> &'static str {
         Wait::LowDisk { .. } => "low_disk",
         Wait::RunnerOffline { .. } => "offline",
         Wait::RunnerDraining => "draining",
-        Wait::NoRunner => "no_runner",
+        Wait::NoRunner | Wait::SecretsUnreported { .. } => "no_runner",
         Wait::HeadReserved { .. } => "reserved",
         other => saturation_reason(other).unwrap_or("rule"),
     }

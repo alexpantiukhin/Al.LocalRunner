@@ -37,7 +37,9 @@ async fn secret_not_allowed_for_label_rejected() {
 #[tokio::test]
 async fn allowed_secret_names_travel_in_the_assignment() {
     let h = Harness::start(ALLOW);
-    let mut r = h.member_runner("r1", "10.0.0.7", linux()).await;
+    let mut r = h
+        .member_runner("r1", "10.0.0.7", declaring(&["registry_auth", "signing_key"]))
+        .await;
     let mut hub = h.member_hub("ci-box", "ci", "10.0.0.21").await;
     hub.send(&order(
         "j1",
@@ -123,7 +125,9 @@ async fn empty_label_matches_only_clients_without_a_label() {
 #[tokio::test]
 async fn secret_missing_on_the_runner_ends_the_job_with_its_reason() {
     let h = Harness::start(ALLOW);
-    let mut r = h.member_runner("r1", "10.0.0.7", linux()).await;
+    let mut r = h
+        .member_runner("r1", "10.0.0.7", declaring(&["registry_auth"]))
+        .await;
     let mut hub = h.member_hub("ci-box", "ci", "10.0.0.21").await;
     hub.send(&order("j1", with_secrets(&["registry_auth"])))
         .await;
@@ -292,4 +296,128 @@ async fn an_order_for_a_secret_only_an_offline_runner_declares_waits() {
     );
     let row = h.job_row("ci-box", "j1").await.expect("the order is kept");
     assert_eq!(row.job.state, JobState::Queued);
+}
+
+async fn returned(hub: &mut Conn) -> Returned {
+    loop {
+        if let BrokerToHub::Returned(r) = hub.hub().await {
+            return r;
+        }
+    }
+}
+
+fn older() -> WireCapabilities {
+    let mut caps = declaring(&["registry_auth"]);
+    caps.version = Some("0.17.0".into());
+    caps
+}
+
+#[tokio::test]
+async fn an_order_for_a_secret_an_older_runner_may_declare_waits_and_names_it() {
+    let h = Harness::start(ALLOW);
+    let _r1 = h
+        .member_runner("r1", "10.0.0.7", declaring(&["registry_read"]))
+        .await;
+    let _old = h.member_runner("old", "10.0.0.8", older()).await;
+    let mut hub = h.member_hub("ci-box", "ci", "10.0.0.21").await;
+    hub.until_runner("old", true).await;
+    hub.send(&order("j1", with_secrets(&["registry_auth"])))
+        .await;
+    let a = hub.accepted().await;
+    assert_eq!(
+        a.waiting.as_deref(),
+        Some("runner old has not reported its secrets yet")
+    );
+    let row = h.job_row("ci-box", "j1").await.expect("the order is kept");
+    assert_eq!(row.job.state, JobState::Queued);
+}
+
+#[tokio::test]
+async fn a_waiting_order_is_refused_when_the_last_runner_that_may_supply_its_secret_reports_others(
+) {
+    let h = Harness::start(ALLOW);
+    let _r1 = h
+        .member_runner("r1", "10.0.0.7", declaring(&["registry_read"]))
+        .await;
+    let old = h.member_runner("old", "10.0.0.8", older()).await;
+    let mut hub = h.member_hub("ci-box", "ci", "10.0.0.21").await;
+    hub.until_runner("old", true).await;
+    hub.send(&order("j1", with_secrets(&["registry_auth"])))
+        .await;
+    hub.accepted().await;
+    hub.send(&order("j2", req(512, 1, 60))).await;
+    hub.accepted().await;
+    old.send(&RunnerToBroker::CapabilitiesUpdate(CapabilitiesUpdate {
+        capabilities: declaring(&["registry_read"]),
+    }))
+    .await;
+    let back = returned(&mut hub).await;
+    assert_eq!(back.job.0, "j1");
+    assert_eq!(
+        back.code,
+        ReasonCode::Rejected(RejectReason::NoMatchingRunner)
+    );
+    let detail = back.detail.unwrap_or_default();
+    assert!(
+        detail.contains("old: secret registry_auth is not declared by the runner"),
+        "{detail}"
+    );
+    assert!(
+        detail.contains("r1: secret registry_auth is not declared by the runner"),
+        "{detail}"
+    );
+    h.assert_recorded_rejection("ci-box", "j1", "rejected_no_matching_runner")
+        .await;
+    assert_ne!(
+        h.job_row("ci-box", "j2").await.expect("kept").job.state,
+        JobState::Cancelled
+    );
+}
+
+#[tokio::test]
+async fn a_waiting_order_starts_when_the_runner_reports_the_secret() {
+    let h = Harness::start(ALLOW);
+    let mut old = h.member_runner("old", "10.0.0.8", older()).await;
+    let mut hub = h.member_hub("ci-box", "ci", "10.0.0.21").await;
+    hub.until_runner("old", true).await;
+    hub.send(&order("j1", with_secrets(&["registry_auth"])))
+        .await;
+    hub.accepted().await;
+    old.send(&RunnerToBroker::CapabilitiesUpdate(CapabilitiesUpdate {
+        capabilities: declaring(&["registry_auth"]),
+    }))
+    .await;
+    assert_eq!(old.assign().await.job.0, "j1");
+}
+
+#[tokio::test]
+async fn a_runner_restored_after_a_restart_has_not_reported_its_secrets_and_its_report_settles_the_order(
+) {
+    let h = Harness::start(ALLOW);
+    let r2 = h
+        .member_runner("r2", "10.0.0.8", declaring(&["registry_auth"]))
+        .await;
+    r2.close().await;
+    let h = h.restart().await;
+    let mut hub = h.member_hub("ci-box", "ci", "10.0.0.21").await;
+    hub.until_runner("r2", false).await;
+    hub.send(&order("j1", with_secrets(&["registry_auth"])))
+        .await;
+    assert_eq!(
+        hub.accepted().await.waiting.as_deref(),
+        Some("runner r2 has not reported its secrets yet")
+    );
+    let _r2 = h
+        .member_runner("r2", "10.0.0.8", declaring(&["registry_read"]))
+        .await;
+    let back = returned(&mut hub).await;
+    assert_eq!(
+        back.code,
+        ReasonCode::Rejected(RejectReason::NoMatchingRunner)
+    );
+    assert!(
+        back.detail
+            .unwrap_or_default()
+            .contains("r2: secret registry_auth is not declared by the runner"),
+    );
 }

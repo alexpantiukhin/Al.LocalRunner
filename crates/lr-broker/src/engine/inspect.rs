@@ -9,6 +9,18 @@ use lr_proto::{
 };
 use std::collections::BTreeSet;
 
+/// The capabilities of a runner as the hub matches them: a runner restored from the database
+/// that has not reconnected reads as one that has not reported its secrets, as the broker
+/// reads it.
+fn hub_caps(viewer: &Viewer, slot: &RunnerSlot) -> WireCapabilities {
+    let mut caps = caps_for(viewer, slot);
+    if slot.caps.secrets.is_none() {
+        caps.version = None;
+        caps.secrets.clear();
+    }
+    caps
+}
+
 fn caps_for(viewer: &Viewer, slot: &RunnerSlot) -> WireCapabilities {
     let mut caps = slot.wire.clone();
     let own = caps.machine.as_ref().is_some_and(|m| m.0 == viewer.key);
@@ -224,7 +236,7 @@ impl Engine {
                 zone: self
                     .site
                     .zone_between(&client.endpoint, &client.label, &slot.endpoint, name),
-                caps: caps_for(&viewer, slot),
+                caps: hub_caps(&viewer, slot),
             })
             .collect();
         self.send(

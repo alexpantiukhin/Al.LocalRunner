@@ -120,6 +120,7 @@ pub fn check_runners(
     for runner in candidates {
         match suitable(entry, runner, site) {
             Ok(_) => return Ok(()),
+            Err(m) if m.awaits_secrets() => return Ok(()),
             Err(m) => mismatches.push((runner.name.clone(), m)),
         }
     }
