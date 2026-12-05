@@ -978,73 +978,139 @@ fn hooks_carry_the_state_directory_the_environment_gave() {
     assert_eq!(empty, HookFlags::default());
 }
 
+fn full_hook(os: Os, exe: &str, name: &str, verb: &str, wait: &str, log: &Path) -> String {
+    let log = log.display();
+    if os == Os::Windows {
+        format!(
+            "# localrunner unmanaged hook {name}\r\n& '{exe}' slot {verb} '{name}'{wait} --log '{log}'\r\nexit $LASTEXITCODE\r\n"
+        )
+    } else {
+        format!(
+            "#!/bin/sh\n# localrunner unmanaged hook {name}\n'{exe}' slot {verb} '{name}'{wait} --log '{log}'\nexit $?\n"
+        )
+    }
+}
+
+fn parse_add(argv: &[&str]) -> (Duration, Option<Duration>) {
+    use clap::Parser;
+    use lr_cli::commands::{Cli, Command, UnmanagedAction};
+    let mut all = vec!["localrunner", "unmanaged", "add", "ci", "--dir", "d"];
+    all.extend_from_slice(argv);
+    let Command::Unmanaged {
+        action: UnmanagedAction::Add { ttl, max_wait, .. },
+    } = Cli::try_parse_from(all).unwrap().command
+    else {
+        panic!("not unmanaged add");
+    };
+    (ttl, max_wait)
+}
+
 #[test]
-fn write_hooks_with_max_wait_puts_it_into_the_acquire_hook_only_for_each_shell() {
+fn write_hooks_with_max_wait_writes_the_exact_started_hook_and_an_unchanged_completed_hook() {
     let dir = TempDir::new("hooks-max-wait");
     let runner = spaced_runner_dir(&dir);
     let flags = HookFlags {
         max_wait: Some(Duration::from_secs(20)),
         ..HookFlags::default()
     };
-    let unix = write_hooks_with(Os::Linux, &runner, Path::new("/opt/lr"), "ci", &flags).unwrap();
-    let started = std::fs::read_to_string(&unix.started).unwrap();
-    assert!(
-        started.contains("slot acquire 'ci' --max-wait 20s --log "),
-        "{started}"
-    );
-    let completed = std::fs::read_to_string(&unix.completed).unwrap();
-    assert!(!completed.contains("--max-wait"), "{completed}");
-    let ps = write_hooks_with(Os::Windows, &runner, Path::new("C:\\lr.exe"), "ci", &flags).unwrap();
-    let started = std::fs::read_to_string(&ps.started).unwrap();
-    assert!(
-        started.contains("slot acquire 'ci' --max-wait 20s --log "),
-        "{started}"
-    );
-    let completed = std::fs::read_to_string(&ps.completed).unwrap();
-    assert!(!completed.contains("--max-wait"), "{completed}");
+    for (os, exe) in [(Os::Linux, "/opt/lr"), (Os::Windows, "C:\\lr.exe")] {
+        let files = write_hooks_with(os, &runner, Path::new(exe), "ci", &flags).unwrap();
+        assert_eq!(
+            std::fs::read_to_string(&files.started).unwrap(),
+            full_hook(os, exe, "ci", "acquire", " --max-wait 20s", &files.log)
+        );
+        assert_eq!(
+            std::fs::read_to_string(&files.completed).unwrap(),
+            full_hook(os, exe, "ci", "release", "", &files.log)
+        );
+    }
 }
 
 #[test]
-fn write_hooks_without_max_wait_are_the_hooks_of_before() {
+fn write_hooks_without_max_wait_are_byte_for_byte_the_hooks_of_before() {
     let dir = TempDir::new("hooks-no-max-wait");
-    let with_none =
-        write_hooks_with(Os::Linux, dir.path(), &exe(), "ci", &HookFlags::default()).unwrap();
-    let text = std::fs::read_to_string(&with_none.started).unwrap();
-    assert!(!text.contains("--max-wait"), "{text}");
-    assert!(text.contains(" slot acquire 'ci' --log "), "{text}");
+    let runner = spaced_runner_dir(&dir);
+    for (os, exe) in [(Os::Linux, "/opt/lr"), (Os::Windows, "C:\\lr.exe")] {
+        let files =
+            write_hooks_with(os, &runner, Path::new(exe), "ci", &HookFlags::default()).unwrap();
+        assert_eq!(
+            std::fs::read_to_string(&files.started).unwrap(),
+            full_hook(os, exe, "ci", "acquire", "", &files.log)
+        );
+        assert_eq!(
+            std::fs::read_to_string(&files.completed).unwrap(),
+            full_hook(os, exe, "ci", "release", "", &files.log)
+        );
+    }
 }
 
 #[test]
-fn unmanaged_add_parses_max_wait_and_refuses_an_invalid_duration() {
+fn unmanaged_add_refuses_an_invalid_max_wait_with_the_duration_message() {
     use clap::Parser;
-    use lr_cli::commands::{Cli, Command, UnmanagedAction};
-    let argv = [
-        "localrunner",
-        "unmanaged",
-        "add",
-        "ci",
-        "--dir",
-        "d",
-        "--max-wait",
-        "20s",
-    ];
-    let Command::Unmanaged {
-        action: UnmanagedAction::Add { max_wait, .. },
-    } = Cli::try_parse_from(argv).unwrap().command
-    else {
-        panic!("not unmanaged add");
+    use lr_cli::commands::Cli;
+    let err = |value: &str| {
+        Cli::try_parse_from([
+            "localrunner",
+            "unmanaged",
+            "add",
+            "ci",
+            "--dir",
+            "d",
+            "--max-wait",
+            value,
+        ])
+        .unwrap_err()
+        .to_string()
     };
-    assert_eq!(max_wait, Some(Duration::from_secs(20)));
-    let bad = [
-        "localrunner",
-        "unmanaged",
-        "add",
-        "ci",
-        "--dir",
-        "d",
-        "--max-wait",
-        "soon",
-    ];
-    let err = Cli::try_parse_from(bad).unwrap_err().to_string();
-    assert!(err.contains("--max-wait"), "{err}");
+    assert!(
+        err("soon").contains("`soon` is not a duration: use `90s`, `15m` or `2h`"),
+        "{}",
+        err("soon")
+    );
+    assert!(
+        err("0s").contains("`0s` is zero: give a duration above zero"),
+        "{}",
+        err("0s")
+    );
+}
+
+#[tokio::test]
+async fn unmanaged_add_with_max_wait_from_the_command_line_writes_it_into_the_hook_file() {
+    let dir = TempDir::new("add-max-wait");
+    let layout = layout(&dir);
+    let runner = spaced_runner_dir(&dir);
+    let (ttl, max_wait) = parse_add(&["--ttl", "90s", "--max-wait", "20s"]);
+    assert_eq!(ttl, Duration::from_secs(90));
+    let flags = HookFlags {
+        max_wait,
+        ..HookFlags::default()
+    };
+    let exe = exe();
+    let listener = broker(&layout).await;
+    let (out, request) = tokio::join!(
+        add_with_flags(
+            &layout,
+            &exe,
+            Os::current(),
+            "ci",
+            UnmanagedKindArg::Actions,
+            Some(&runner),
+            ttl,
+            &flags
+        ),
+        serve(&listener, done("ci", None))
+    );
+    assert_eq!(out.code, 0, "{out:?}");
+    let HubToBroker::UnmanagedAdd(add) = request else {
+        panic!("{request:?}");
+    };
+    assert_eq!(add.ttl_s, 90);
+    let files = HookFiles::of(Os::current(), &runner);
+    let started = std::fs::read_to_string(&files.started).unwrap();
+    assert!(
+        started.contains(" slot acquire 'ci' --max-wait 20s --log "),
+        "{started}"
+    );
+    let completed = std::fs::read_to_string(&files.completed).unwrap();
+    assert!(!completed.contains("--max-wait"), "{completed}");
 }
