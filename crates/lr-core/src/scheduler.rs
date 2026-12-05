@@ -169,7 +169,11 @@ impl fmt::Display for Wait {
             ),
             Self::RunnerBusy => write!(f, "the runner is busy"),
             Self::RunnerOffline { runners } => {
-                write!(f, "the matching runners are offline: {}", runners.join(", "))
+                write!(
+                    f,
+                    "the matching runners are offline: {}",
+                    runners.join(", ")
+                )
             }
             Self::RunnerDraining => write!(f, "the matching runners are draining"),
             Self::NoRunner => write!(f, "no matching runner"),

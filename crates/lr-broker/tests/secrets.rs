@@ -223,7 +223,6 @@ async fn not_allowed_secret_lists_the_labels_that_have_entries() {
     );
 }
 
-
 fn declaring(secrets: &[&str]) -> WireCapabilities {
     let mut caps = linux();
     caps.version = Some("0.25.0".into());
@@ -244,7 +243,9 @@ fn declaring(secrets: &[&str]) -> WireCapabilities {
 #[tokio::test]
 async fn an_order_for_a_secret_no_known_runner_declares_is_refused_at_intake() {
     let h = Harness::start(ALLOW);
-    let _r1 = h.member_runner("r1", "10.0.0.7", declaring(&["registry_read"])).await;
+    let _r1 = h
+        .member_runner("r1", "10.0.0.7", declaring(&["registry_read"]))
+        .await;
     let mut small = declaring(&[]);
     small.mem_mb = 256;
     let r2 = h.member_runner("r2", "10.0.0.8", small).await;
@@ -254,10 +255,7 @@ async fn an_order_for_a_secret_no_known_runner_declares_is_refused_at_intake() {
     hub.send(&order("j1", with_secrets(&["registry_auth"])))
         .await;
     let r = hub.rejected().await;
-    assert_eq!(
-        r.code,
-        ReasonCode::Rejected(RejectReason::NoMatchingRunner)
-    );
+    assert_eq!(r.code, ReasonCode::Rejected(RejectReason::NoMatchingRunner));
     assert!(
         r.detail
             .contains("r1: secret registry_auth is not declared by the runner"),
