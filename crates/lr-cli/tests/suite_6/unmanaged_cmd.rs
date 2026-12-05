@@ -577,6 +577,7 @@ fn write_hooks_with_flags_puts_them_before_slot_quoted_for_each_shell() {
     let flags = HookFlags {
         state_dir: Some(PathBuf::from("/var/lib/my state/o'brien")),
         config_dir: Some(PathBuf::from("/etc/my config")),
+        max_wait: None,
     };
     let unix = write_hooks_with(Os::Linux, &runner, Path::new("/opt/lr"), "ci", &flags).unwrap();
     for (path, verb) in [(&unix.started, "acquire"), (&unix.completed, "release")] {
@@ -589,6 +590,7 @@ fn write_hooks_with_flags_puts_them_before_slot_quoted_for_each_shell() {
     let flags = HookFlags {
         state_dir: Some(PathBuf::from("C:\\Users\\o'brien\\my state")),
         config_dir: None,
+        max_wait: None,
     };
     let ps = write_hooks_with(Os::Windows, &runner, Path::new("C:\\lr.exe"), "ci", &flags).unwrap();
     let text = std::fs::read_to_string(&ps.completed).unwrap();
@@ -631,6 +633,7 @@ async fn add_with_flags_writes_absolute_flags_into_the_scripts_and_a_rerun_repla
     let flags = HookFlags {
         state_dir: Some(state.clone()),
         config_dir: None,
+        max_wait: None,
     };
     let exe = exe();
     let none = HookFlags::default();
@@ -790,6 +793,7 @@ async fn a_failed_add_prints_a_retry_command_with_the_quoted_path_and_the_flags_
     let flags = HookFlags {
         state_dir: Some(state.clone()),
         config_dir: None,
+        max_wait: None,
     };
     let listener = broker(&first_layout).await;
     let exe = exe();
@@ -972,4 +976,51 @@ fn hooks_carry_the_state_directory_the_environment_gave() {
         Some(&default),
     );
     assert_eq!(empty, HookFlags::default());
+}
+
+#[test]
+fn write_hooks_with_max_wait_puts_it_into_the_acquire_hook_only_for_each_shell() {
+    let dir = TempDir::new("hooks-max-wait");
+    let runner = spaced_runner_dir(&dir);
+    let flags = HookFlags {
+        max_wait: Some(Duration::from_secs(20)),
+        ..HookFlags::default()
+    };
+    let unix = write_hooks_with(Os::Linux, &runner, Path::new("/opt/lr"), "ci", &flags).unwrap();
+    let started = std::fs::read_to_string(&unix.started).unwrap();
+    assert!(started.contains("slot acquire 'ci' --max-wait 20s --log "), "{started}");
+    let completed = std::fs::read_to_string(&unix.completed).unwrap();
+    assert!(!completed.contains("--max-wait"), "{completed}");
+    let ps = write_hooks_with(Os::Windows, &runner, Path::new("C:\\lr.exe"), "ci", &flags).unwrap();
+    let started = std::fs::read_to_string(&ps.started).unwrap();
+    assert!(started.contains("slot acquire 'ci' --max-wait 20s --log "), "{started}");
+    let completed = std::fs::read_to_string(&ps.completed).unwrap();
+    assert!(!completed.contains("--max-wait"), "{completed}");
+}
+
+#[test]
+fn write_hooks_without_max_wait_are_the_hooks_of_before() {
+    let dir = TempDir::new("hooks-no-max-wait");
+    let with_none =
+        write_hooks_with(Os::Linux, dir.path(), &exe(), "ci", &HookFlags::default()).unwrap();
+    let text = std::fs::read_to_string(&with_none.started).unwrap();
+    assert!(!text.contains("--max-wait"), "{text}");
+    assert!(text.contains(" slot acquire 'ci' --log "), "{text}");
+}
+
+#[test]
+fn unmanaged_add_parses_max_wait_and_refuses_an_invalid_duration() {
+    use clap::Parser;
+    use lr_cli::commands::{Cli, Command, UnmanagedAction};
+    let argv = ["localrunner", "unmanaged", "add", "ci", "--dir", "d", "--max-wait", "20s"];
+    let Command::Unmanaged {
+        action: UnmanagedAction::Add { max_wait, .. },
+    } = Cli::try_parse_from(argv).unwrap().command
+    else {
+        panic!("not unmanaged add");
+    };
+    assert_eq!(max_wait, Some(Duration::from_secs(20)));
+    let bad = ["localrunner", "unmanaged", "add", "ci", "--dir", "d", "--max-wait", "soon"];
+    let err = Cli::try_parse_from(bad).unwrap_err().to_string();
+    assert!(err.contains("--max-wait"), "{err}");
 }

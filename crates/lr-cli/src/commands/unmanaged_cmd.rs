@@ -141,6 +141,7 @@ pub async fn add_with_flags(
         (Ok(state_dir), Ok(config_dir)) => HookFlags {
             state_dir,
             config_dir,
+            max_wait: flags.max_wait,
         },
         (Err(e), _) | (_, Err(e)) => return Reported::fail(e),
     };
@@ -191,8 +192,12 @@ pub async fn add_with_flags(
             } else {
                 format!(" --ttl {}s", ttl.as_secs())
             };
+            let wait_flag = flags
+                .max_wait
+                .map(|w| format!(" --max-wait {}s", w.as_secs()))
+                .unwrap_or_default();
             let retry = format!(
-                "localrunner{} unmanaged add {name} --dir {}{ttl_flag}",
+                "localrunner{} unmanaged add {name} --dir {}{ttl_flag}{wait_flag}",
                 flags.quoted(os),
                 quote(os, &dir.display().to_string())
             );

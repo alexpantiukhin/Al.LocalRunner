@@ -601,6 +601,10 @@ pub enum UnmanagedAction {
         /// How long a held slot lives without `slot release`: `90s`, `15m` or `2h`.
         #[arg(long, value_name = "TIME", default_value = "6h", value_parser = super::upgrade_cmd::parse_duration)]
         ttl: std::time::Duration,
+        /// Write `--max-wait` into the `job-started` hook: it gives up after this long (`90s`,
+        /// `15m`, `2h`) and fails the job; without it the hook waits as long as the job lets it.
+        #[arg(long, value_name = "TIME", value_parser = super::upgrade_cmd::parse_duration)]
+        max_wait: Option<std::time::Duration>,
     },
     /// Unregister runner NAME, give its slot back and delete the hook files and `.env` lines
     /// `unmanaged add` wrote.

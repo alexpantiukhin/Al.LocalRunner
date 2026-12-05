@@ -70,6 +70,9 @@ pub struct HookFlags {
     pub state_dir: Option<PathBuf>,
     /// `--config-dir` of the registration.
     pub config_dir: Option<PathBuf>,
+    /// `--max-wait` of the acquire hook (`job-started`); none, the hook waits as long as the job
+    /// lets it.
+    pub max_wait: Option<std::time::Duration>,
 }
 
 impl HookFlags {
@@ -89,6 +92,7 @@ impl HookFlags {
         HookFlags {
             state_dir: state_flag.or_else(|| from_env.then(|| layout.root.clone())),
             config_dir: config_flag,
+            max_wait: None,
         }
     }
 
@@ -118,9 +122,13 @@ impl HookFlags {
 
 fn script(os: Os, exe: &Path, flags: &HookFlags, verb: &str, name: &str, log: &Path) -> String {
     let (exe, log, name) = (exe.display().to_string(), log.display().to_string(), name);
+    let wait = match (verb, flags.max_wait) {
+        ("acquire", Some(w)) => format!(" --max-wait {}s", w.as_secs()),
+        _ => String::new(),
+    };
     if os == Os::Windows {
         format!(
-            "{MARKER}{name}\r\n& {}{} slot {verb} {} --log {}\r\nexit $LASTEXITCODE\r\n",
+            "{MARKER}{name}\r\n& {}{} slot {verb} {}{wait} --log {}\r\nexit $LASTEXITCODE\r\n",
             ps_quote(&exe),
             flags.words(ps_quote),
             ps_quote(name),
@@ -128,7 +136,7 @@ fn script(os: Os, exe: &Path, flags: &HookFlags, verb: &str, name: &str, log: &P
         )
     } else {
         format!(
-            "#!/bin/sh\n{MARKER}{name}\n{}{} slot {verb} {} --log {}\nexit $?\n",
+            "#!/bin/sh\n{MARKER}{name}\n{}{} slot {verb} {}{wait} --log {}\nexit $?\n",
             sh_quote(&exe),
             flags.words(sh_quote),
             sh_quote(name),
