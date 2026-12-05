@@ -183,7 +183,10 @@ async fn dead_sender_stays_active_until_the_confirmation_and_is_then_cancelled_a
     assert!(rig.active(&running).await.is_some());
     rig.step(1).await;
     until(&local, "both cancelled", || local.cancels().len() == 2).await;
-    assert!(local.cancels().iter().all(|c| c.code == ReasonCode::SenderGone));
+    assert!(local
+        .cancels()
+        .iter()
+        .all(|c| c.code == ReasonCode::SenderGone));
 }
 
 #[test]
