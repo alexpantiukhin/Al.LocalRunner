@@ -6,12 +6,13 @@ fn plugin() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../plugin")
 }
 
-const SKILLS: [&str; 9] = [
+const SKILLS: [&str; 10] = [
     "autostart-runner",
     "down-runner",
     "install-runner",
     "remove-runner",
     "repo-setup",
+    "request-improvement",
     "run",
     "status-runner",
     "up-runner",
