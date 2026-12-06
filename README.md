@@ -126,6 +126,7 @@ Restart the agent session, then ask in plain words:
 | "start the runners" | `up-runner` | starts the hub, the broker and the runners |
 | "run the tests through the runner" | `run` | puts the task into the queue and reads the result |
 | "set up localrunner in this repository" | `repo-setup` | interviews, writes the profiles file and `temp/` in `.gitignore` after you confirm each diff, checks it with `profile check` |
+| "I have suggestions for localrunner", "report a problem" | `request-improvement` | keeps what belongs to localrunner, checks open and closed issues for duplicates, groups the rest and files English issues after you confirm (a maintainer also gets the priority label; without `gh` it prints a draft and a link) |
 | "show the queue" | `status-runner` | queue, jobs, runners, history, dashboard |
 | "stop the runners", "turn autostart on" | `down-runner`, `autostart-runner` | stop the roles, switch autostart |
 | "remove a runner", "uninstall localrunner" | `remove-runner` | removes a runner or a client from the broker and revokes its key, or uninstalls the machine (`--purge` only on your explicit word) |
