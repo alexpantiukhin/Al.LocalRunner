@@ -991,7 +991,13 @@ fn a_finished_record_of_the_history_gives_the_end_and_the_place_of_a_forgotten_o
     s.exit_code = Some(0);
     s.platform = Some("linux".into());
     let ended = ended_of(&s).unwrap();
-    assert!(matches!(ended, Ended::Exit { state: JobState::Passed, .. }));
+    assert!(matches!(
+        ended,
+        Ended::Exit {
+            state: JobState::Passed,
+            ..
+        }
+    ));
     let mut place = Place::default();
     place.fill("vps", &s);
     assert_eq!(place.runner.as_deref(), Some("vps:r1"));
@@ -1003,5 +1009,9 @@ fn a_finished_record_of_the_history_gives_the_end_and_the_place_of_a_forgotten_o
     assert!(ended_of(&summary("j10", JobState::Running)).is_none());
     place.runner = Some("local:kept".into());
     place.fill("local", &s);
-    assert_eq!(place.runner.as_deref(), Some("local:kept"), "what the events told stays");
+    assert_eq!(
+        place.runner.as_deref(),
+        Some("local:kept"),
+        "what the events told stays"
+    );
 }
