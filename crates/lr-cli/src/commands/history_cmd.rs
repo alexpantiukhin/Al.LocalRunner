@@ -255,6 +255,23 @@ pub fn when(t: Option<Timestamp>) -> String {
     t.map_or("-".into(), format_time)
 }
 
+/// The operating system of `runner` as its broker reports it now; `None` when the order has no
+/// runner, the runner was removed or it did not tell.
+pub async fn runner_os_of(
+    client: &IpcClient,
+    broker: &str,
+    runner: &Option<String>,
+) -> Option<String> {
+    let name = runner.as_deref()?;
+    match read(client, broker, ReadRequest::Runners).await {
+        Ok(ReadReply::Runners { runners, .. }) => runners
+            .into_iter()
+            .find(|r| r.name == name)
+            .and_then(|r| r.caps.os),
+        _ => None,
+    }
+}
+
 /// The card of `history show` without colors; see [`show_lines_for`].
 pub fn show_lines(broker: &str, d: &JobDetail) -> Vec<String> {
     show_lines_for(broker, d, &Out::plain())
@@ -262,6 +279,17 @@ pub fn show_lines(broker: &str, d: &JobDetail) -> Vec<String> {
 
 /// The card of `history show`: a label and a value per line, then a table of the steps.
 pub fn show_lines_for(broker: &str, d: &JobDetail, out: &Out) -> Vec<String> {
+    show_lines_on(broker, d, out, None)
+}
+
+/// [`show_lines_for`] with the operating system of the runner that ran the order, read from the
+/// runner record at display time.
+pub fn show_lines_on(
+    broker: &str,
+    d: &JobDetail,
+    out: &Out,
+    runner_os: Option<&str>,
+) -> Vec<String> {
     let s = &d.summary;
     let source = source_name(d.source.or(s.source));
     let exit = s.exit_code.map_or("-".into(), |c| c.to_string());
@@ -293,6 +321,7 @@ pub fn show_lines_for(broker: &str, d: &JobDetail, out: &Out) -> Vec<String> {
     card.row("os user", dash(&d.os_user));
     card.row("platform", dash(&s.platform));
     card.row("runner", runner_shown(broker, &s.runner));
+    card.row("runner os", runner_os.unwrap_or("-"));
     card.row_opt("zone", s.zone.map(|z| z.as_str().to_string()));
     card.row_opt("priority", s.priority.map(|p| p.to_string()));
     card.row_opt("rule", s.rule.clone());
@@ -434,24 +463,32 @@ pub async fn history(layout: &Layout, f: HistoryFilters) -> Result<i32, String> 
     Ok(0)
 }
 
-/// The full record of `job` from the first broker that has it.
+/// The full record of `job` from the broker that holds it: a broker that gave the order back
+/// keeps only an empty record that says `moved`, so the record of another broker wins over it.
 pub async fn find_job(
     client: &IpcClient,
     broker: Option<&str>,
     job: &JobId,
 ) -> Result<(String, JobDetail), String> {
     let (names, mut problems) = reachable(client, broker).await?;
+    let mut moved: Option<(String, JobDetail)> = None;
     for b in names {
         let req = ReadRequest::HistoryShow {
             job: job.clone(),
             client: None,
         };
         match read(client, &b, req).await {
+            Ok(ReadReply::Job(d)) if is_moved(&d.summary) => {
+                moved.get_or_insert((b, *d));
+            }
             Ok(ReadReply::Job(d)) => return Ok((b, *d)),
             Ok(ReadReply::NotFound { .. }) => {}
             Ok(other) => problems.push(problem(&b, &other)),
             Err(e) => problems.push(e),
         }
+    }
+    if let Some(found) = moved {
+        return Ok(found);
     }
     problems.insert(
         0,
@@ -464,12 +501,16 @@ pub async fn find_job(
 pub async fn show(layout: &Layout, a: ShowArgs) -> Result<i32, String> {
     let client = hub(layout).await?;
     let found = find_job(&client, a.broker.as_deref(), &JobId(a.job)).await;
+    let os = match &found {
+        Ok((broker, detail)) => runner_os_of(&client, broker, &detail.summary.runner).await,
+        Err(_) => None,
+    };
     client.close().await;
     let (broker, detail) = found?;
     if a.json {
-        print_json(&json!({ "broker": broker, "job": detail }))?;
+        print_json(&json!({ "broker": broker, "runner_os": os, "job": detail }))?;
     } else {
-        for line in show_lines_for(&broker, &detail, &Out::detect()) {
+        for line in show_lines_on(&broker, &detail, &Out::detect(), os.as_deref()) {
             println!("{line}");
         }
     }

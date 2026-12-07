@@ -1,4 +1,4 @@
-use lr_cli::commands::history_cmd::{history_lines, show_lines};
+use lr_cli::commands::history_cmd::{history_lines, show_lines, show_lines_on};
 use lr_cli::commands::jobs::mine_line;
 use lr_cli::commands::read_cmd::runner_card;
 use lr_cli::commands::view::{add_ages, status_json};
@@ -112,6 +112,22 @@ fn the_card_shows_the_reason_and_peaks_only_when_known() {
     );
     let bare = show_lines("local", &detail(summary(None))).join("\n");
     assert!(!bare.contains("peak"), "{bare}");
+}
+
+#[test]
+fn the_card_names_the_os_of_the_runner_and_a_dash_without_it() {
+    let d = detail(summary(None));
+    let with = show_lines_on("local", &d, &Out::plain(), Some("Ubuntu 24.04")).join("\n");
+    assert!(
+        with.lines()
+            .any(|l| has_run(l, &["runner", "os", "Ubuntu", "24.04"])),
+        "{with}"
+    );
+    let without = show_lines("local", &d).join("\n");
+    assert!(
+        without.lines().any(|l| has_run(l, &["runner", "os", "-"])),
+        "{without}"
+    );
 }
 
 #[test]

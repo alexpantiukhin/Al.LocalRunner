@@ -60,6 +60,12 @@ pub fn needs_reexplain(event: &QueueEvent) -> bool {
 pub struct Place {
     /// The runner it started on (with its broker when the hub names it).
     pub runner: Option<String>,
+    /// The broker that holds the record of the order, when the history told it.
+    pub broker: Option<String>,
+    /// The platform the order asked for, when the history told it.
+    pub platform: Option<String>,
+    /// The operating system of that runner, read from its record when the history was read.
+    pub runner_os: Option<String>,
     /// A broker gave the order back and it started at another one.
     pub moved: bool,
 }
@@ -77,6 +83,21 @@ impl Place {
                 ..
             } if j == job => self.moved = true,
             _ => {}
+        }
+    }
+
+    /// Takes in the record the history of `broker` holds for the order: the runner it ran on and
+    /// the platform, without replacing what the events already told.
+    pub fn fill(&mut self, broker: &str, s: &lr_proto::JobSummary) {
+        if self.runner.is_none() {
+            self.runner = s
+                .runner
+                .is_some()
+                .then(|| super::history_cmd::runner_shown(broker, &s.runner));
+        }
+        self.broker.get_or_insert_with(|| broker.to_string());
+        if self.platform.is_none() {
+            self.platform.clone_from(&s.platform);
         }
     }
 

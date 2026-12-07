@@ -825,16 +825,18 @@ impl Job<'_> {
             let local = &self.running.runners;
             let any_answers = move || async move {
                 let mut any = false;
+                let mut answering = Vec::new();
                 for n in names {
                     if roles.runner_answers(n).await {
                         any = true;
+                        answering.push(n.clone());
                         let _ = roles
                             .stop_runner(n, down_mode(cancel), Some(DrainReason::Upgrade))
                             .await;
                     }
                 }
                 if any && watching {
-                    refresh_jobs(roles, shown, started, local).await;
+                    refresh_jobs(roles, shown, started, local, &answering).await;
                 }
                 any
             };
@@ -954,6 +956,7 @@ async fn refresh_jobs(
     shown: &Mutex<(WaitProgress, tokio::time::Instant)>,
     started: tokio::time::Instant,
     local: &std::collections::BTreeSet<String>,
+    answering: &[String],
 ) {
     let now = tokio::time::Instant::now();
     if now < shown.lock().unwrap().1 {
@@ -964,7 +967,7 @@ async fn refresh_jobs(
     shown.1 = now + JOBS_REFRESH;
     let Some(jobs) = jobs else { return };
     let jobs = super::upgrade_jobs::own(jobs, local);
-    if let Some(line) = shown.0.observe(&jobs, now - started) {
+    if let Some(line) = shown.0.observe_with(&jobs, now - started, answering) {
         println!("{line}");
     }
 }

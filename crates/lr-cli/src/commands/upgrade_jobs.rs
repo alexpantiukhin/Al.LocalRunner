@@ -283,19 +283,46 @@ impl WaitProgress {
     /// The line to print for the jobs running `elapsed` after the wait began: when the set of
     /// jobs changed or a minute passed since the last line; otherwise nothing.
     pub fn observe(&mut self, jobs: &[RunningJob], elapsed: std::time::Duration) -> Option<String> {
+        self.observe_with(jobs, elapsed, &[])
+    }
+
+    /// [`WaitProgress::observe`] with the runners that still answer: the line names them, so a
+    /// wait that outlasts the jobs says what it is waiting for. A runner that has no job left
+    /// still hands its result to the broker, runs its cleanup hooks and stops its services
+    /// before it exits.
+    pub fn observe_with(
+        &mut self,
+        jobs: &[RunningJob],
+        elapsed: std::time::Duration,
+        answering: &[String],
+    ) -> Option<String> {
         let ids: BTreeSet<String> = jobs.iter().map(|j| j.job.clone()).collect();
         if ids == self.jobs && elapsed < self.printed + PROGRESS_EVERY {
             return None;
         }
         self.jobs = ids;
         self.printed = elapsed;
+        let draining = match answering {
+            [] => String::new(),
+            names => format!("; still draining: {}", names.join(", ")),
+        };
         if jobs.is_empty() {
-            return Some("the jobs have finished, waiting for the runners to stop".into());
+            return Some(match answering {
+                [] => "the jobs have finished, waiting for the runners to stop".into(),
+                names => format!(
+                    "the jobs have finished, waiting for the runners to stop: {} (a runner first runs its cleanup hooks, hands the result to the broker and stops its services)",
+                    names.join(", ")
+                ),
+            });
         }
         let longest = jobs.iter().filter_map(|j| j.running_ms).max();
         Some(match longest {
-            Some(ms) => format!("waiting for {}, running {}", jobs_word(jobs.len()), age(ms)),
-            None => format!("waiting for {}", jobs_word(jobs.len())),
+            Some(ms) => format!(
+                "waiting for {}, running {}{draining}",
+                jobs_word(jobs.len()),
+                age(ms)
+            ),
+            None => format!("waiting for {}{draining}", jobs_word(jobs.len())),
         })
     }
 }

@@ -322,6 +322,19 @@ impl Profile {
         out
     }
 
+    /// How the commands of the profile (the common steps, the zone variants and the filtered
+    /// variants) use the argument `name`.
+    pub fn arg_use(&self, name: &str) -> crate::profile_bind::ArgUse {
+        let commands: Vec<&str> = self
+            .steps
+            .iter()
+            .chain(self.zone_steps.values().flat_map(|z| z.steps.iter()))
+            .chain(self.variants.iter().flat_map(|v| v.steps.iter()))
+            .map(|s| s.command.as_str())
+            .collect();
+        crate::profile_bind::arg_use(&commands, &self.args, name)
+    }
+
     /// Whether a zone variant has other step names than the common steps.
     pub(crate) fn steps_names_differ_from_variants(&self) -> bool {
         let names = |s: &[StepSpec]| s.iter().map(|x| x.name.clone()).collect::<Vec<_>>();

@@ -220,6 +220,83 @@ async fn follow_to_end_with(
     }
 }
 
+/// What the hub answers to `wait` for an order it no longer holds.
+const NOT_HELD: &str = "is not known to this hub";
+
+/// The record of `job` in the history of the brokers: the broker that holds it and its summary.
+async fn recorded(
+    layout: &Layout,
+    job: &JobId,
+) -> Option<(String, lr_proto::JobSummary, Option<String>)> {
+    let client = hub(layout).await.ok()?;
+    let found = super::history_cmd::find_job(&client, None, job).await;
+    let os = match &found {
+        Ok((broker, detail)) => {
+            super::history_cmd::runner_os_of(&client, broker, &detail.summary.runner).await
+        }
+        Err(_) => None,
+    };
+    client.close().await;
+    found
+        .ok()
+        .map(|(broker, detail)| (broker, detail.summary, os))
+}
+
+/// How a finished record ended, as `wait` would have seen it; `None` while the order is not over.
+pub fn ended_of(s: &lr_proto::JobSummary) -> Option<Ended> {
+    if super::history_cmd::is_rejected(s) {
+        return Some(Ended::Rejected);
+    }
+    s.state.is_final().then(|| Ended::Exit {
+        state: s.state,
+        exit_code: s.exit_code,
+        reason: s.reason.clone(),
+    })
+}
+
+/// The answer of `wait` for an order the hub has forgotten: the end read from the history of the
+/// brokers, with where it ran, or the error of the hub with the command that works.
+async fn from_history(
+    layout: &Layout,
+    job: &JobId,
+    hub_error: String,
+) -> Result<(Ended, Place), String> {
+    if !hub_error.contains(NOT_HELD) {
+        return Err(hub_error);
+    }
+    match recorded(layout, job).await {
+        Some((broker, s, os)) => match ended_of(&s) {
+            Some(ended) => {
+                let mut place = Place::default();
+                place.fill(&broker, &s);
+                place.runner_os = os;
+                Ok((ended, place))
+            }
+            None => Err(format!(
+                "job {job} is not known to this hub, but broker {broker} lists it as {:?}: see: localrunner history show {job}",
+                s.state
+            )),
+        },
+        None => Err(hub_error),
+    }
+}
+
+/// The notice of `wait` that its answer comes from the history, not from the hub.
+fn history_notice(job: &JobId) -> String {
+    format!("job {job} finished earlier and is no longer held by the hub; the result is read from the history (log: localrunner log {job}, record: localrunner history show {job})")
+}
+
+/// `place` with the runner and the broker read from the history when the events did not tell.
+async fn placed(layout: &Layout, job: &JobId, ended: &Ended, mut place: Place) -> Place {
+    if ended.finished() && place.runner.is_none() {
+        if let Some((broker, s, os)) = recorded(layout, job).await {
+            place.fill(&broker, &s);
+            place.runner_os = os;
+        }
+    }
+    place
+}
+
 /// The `wait --json` line: the job, its final state, exit code and reason (`null` when the
 /// hub refused the order).
 pub fn ended_json(job: &JobId, ended: &Ended) -> serde_json::Value {
@@ -254,6 +331,9 @@ pub fn ended_json_at(job: &JobId, ended: &Ended, place: &Place) -> serde_json::V
         "finished": ended.finished(),
         "stopped_because": ended.stopped_because(),
         "runner": place.runner,
+        "broker": place.broker,
+        "platform": place.platform,
+        "runner_os": place.runner_os,
         "moved": place.moved,
     })
 }
@@ -563,8 +643,18 @@ pub async fn wait(
             let _ = stderr.write_all(hint.as_bytes());
         }
     }
-    let ended = ended?;
     let place = place.lock().map(|p| p.clone()).unwrap_or_default();
+    let (ended, place) = match ended {
+        Ok(ended) => {
+            let place = placed(layout, &job, &ended, place).await;
+            (ended, place)
+        }
+        Err(e) => {
+            let (ended, place) = from_history(layout, &job, e).await?;
+            eprintln!("{}", history_notice(&job));
+            (ended, place)
+        }
+    };
     if let Some(notice) = ended.stop_notice(&job) {
         eprintln!("{notice}");
     } else if let Some(line) = place.line(&job) {
@@ -645,8 +735,19 @@ pub fn wait_result(
     ended: Result<Ended, String>,
     json: bool,
 ) -> (String, i32) {
+    wait_result_at(job, profile, ended, &Place::default(), json)
+}
+
+/// [`wait_result`] with where the order ran, for the JSON line.
+pub fn wait_result_at(
+    job: &JobId,
+    profile: Option<&str>,
+    ended: Result<Ended, String>,
+    place: &Place,
+    json: bool,
+) -> (String, i32) {
     match (ended, json) {
-        (Ok(e), true) => (ended_json(job, &e).to_string(), e.process_code()),
+        (Ok(e), true) => (ended_json_at(job, &e, place).to_string(), e.process_code()),
         (Ok(e), false) => (wait_line(job, profile, &e), e.process_code()),
         (Err(why), true) => (
             serde_json::json!({ "job": job, "state": null, "exit_code": null, "reason": null, "error": why })
@@ -731,7 +832,18 @@ pub async fn wait_jobs(
                 let mut code = 0;
                 while let Some(done) = set.join_next().await {
                     let (job, profile, ended) = done.map_err(|e| e.to_string())?;
-                    let (line, job_code) = wait_result(&job, profile.as_deref(), ended, json);
+                    let (ended, place) = match ended {
+                        Ok(e) => {
+                            let place = placed(layout, &job, &e, Place::default()).await;
+                            (Ok(e), place)
+                        }
+                        Err(why) => match from_history(layout, &job, why).await {
+                            Ok((e, place)) => (Ok(e), place),
+                            Err(why) => (Err(why), Place::default()),
+                        },
+                    };
+                    let (line, job_code) =
+                        wait_result_at(&job, profile.as_deref(), ended, &place, json);
                     println!("{line}");
                     pulse.spoke();
                     if code == 0 {
