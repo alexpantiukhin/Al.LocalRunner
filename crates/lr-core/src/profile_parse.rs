@@ -531,7 +531,7 @@ fn build(
             return Err(ProfileError::invalid(
                 &name,
                 &format!("variant.{}", v.name),
-                &steps_mismatch(
+                steps_mismatch(
                     &format!("variant.{}", v.name),
                     "the common steps",
                     &v.steps,
@@ -657,7 +657,7 @@ fn check_variant_names(
                 return Err(ProfileError::invalid(
                     profile,
                     &format!("zone.{zone}"),
-                    &steps_mismatch(&format!("zone.{zone}"), who, &v.steps, r),
+                    steps_mismatch(&format!("zone.{zone}"), who, &v.steps, r),
                 ))
             }
             Some(_) => {}

@@ -1478,3 +1478,23 @@ async fn a_step_that_finishes_returns_its_result_to_the_caller() {
         Some(5)
     );
 }
+
+#[test]
+fn the_wait_names_the_runners_that_still_drain() {
+    use std::time::Duration;
+    let secs = Duration::from_secs;
+    let (mut progress, _) = WaitProgress::start(&busy());
+    let r1 = ["r1".to_string()];
+    assert_eq!(
+        progress
+            .observe_with(&[job("j1", 12)], secs(60), &r1)
+            .as_deref(),
+        Some("waiting for 1 job, running 12 min; still draining: r1")
+    );
+    let line = progress.observe_with(&[], secs(70), &r1).unwrap();
+    assert!(
+        line.starts_with("the jobs have finished, waiting for the runners to stop: r1")
+            && line.contains("cleanup hooks"),
+        "{line}"
+    );
+}
