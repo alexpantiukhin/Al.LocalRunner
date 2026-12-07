@@ -1006,6 +1006,13 @@ fn a_finished_record_of_the_history_gives_the_end_and_the_place_of_a_forgotten_o
     assert_eq!(json["runner"], "vps:r1");
     assert_eq!(json["broker"], "vps");
     assert_eq!(json["platform"], "linux");
+    assert!(json["runner_os"].is_null());
+    place.runner_os = Some("Ubuntu 24.04".into());
+    assert_eq!(
+        ended_json_at(&s.job, &ended, &place)["runner_os"],
+        "Ubuntu 24.04"
+    );
+    place.runner_os = None;
     assert!(ended_of(&summary("j10", JobState::Running)).is_none());
     place.runner = Some("local:kept".into());
     place.fill("local", &s);

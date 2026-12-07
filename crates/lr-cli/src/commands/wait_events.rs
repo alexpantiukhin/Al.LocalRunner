@@ -64,6 +64,8 @@ pub struct Place {
     pub broker: Option<String>,
     /// The platform the order asked for, when the history told it.
     pub platform: Option<String>,
+    /// The operating system of that runner, read from its record when the history was read.
+    pub runner_os: Option<String>,
     /// A broker gave the order back and it started at another one.
     pub moved: bool,
 }

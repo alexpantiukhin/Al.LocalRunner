@@ -224,11 +224,22 @@ async fn follow_to_end_with(
 const NOT_HELD: &str = "is not known to this hub";
 
 /// The record of `job` in the history of the brokers: the broker that holds it and its summary.
-async fn recorded(layout: &Layout, job: &JobId) -> Option<(String, lr_proto::JobSummary)> {
+async fn recorded(
+    layout: &Layout,
+    job: &JobId,
+) -> Option<(String, lr_proto::JobSummary, Option<String>)> {
     let client = hub(layout).await.ok()?;
     let found = super::history_cmd::find_job(&client, None, job).await;
+    let os = match &found {
+        Ok((broker, detail)) => {
+            super::history_cmd::runner_os_of(&client, broker, &detail.summary.runner).await
+        }
+        Err(_) => None,
+    };
     client.close().await;
-    found.ok().map(|(broker, detail)| (broker, detail.summary))
+    found
+        .ok()
+        .map(|(broker, detail)| (broker, detail.summary, os))
 }
 
 /// How a finished record ended, as `wait` would have seen it; `None` while the order is not over.
@@ -254,10 +265,11 @@ async fn from_history(
         return Err(hub_error);
     }
     match recorded(layout, job).await {
-        Some((broker, s)) => match ended_of(&s) {
+        Some((broker, s, os)) => match ended_of(&s) {
             Some(ended) => {
                 let mut place = Place::default();
                 place.fill(&broker, &s);
+                place.runner_os = os;
                 Ok((ended, place))
             }
             None => Err(format!(
@@ -277,8 +289,9 @@ fn history_notice(job: &JobId) -> String {
 /// `place` with the runner and the broker read from the history when the events did not tell.
 async fn placed(layout: &Layout, job: &JobId, ended: &Ended, mut place: Place) -> Place {
     if ended.finished() && place.runner.is_none() {
-        if let Some((broker, s)) = recorded(layout, job).await {
+        if let Some((broker, s, os)) = recorded(layout, job).await {
             place.fill(&broker, &s);
+            place.runner_os = os;
         }
     }
     place
@@ -320,6 +333,7 @@ pub fn ended_json_at(job: &JobId, ended: &Ended, place: &Place) -> serde_json::V
         "runner": place.runner,
         "broker": place.broker,
         "platform": place.platform,
+        "runner_os": place.runner_os,
         "moved": place.moved,
     })
 }
