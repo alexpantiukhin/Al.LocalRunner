@@ -175,6 +175,37 @@ fn render(text: &str, specs: &[ArgSpec], values: &Values) -> Result<String, Stri
     Ok(out)
 }
 
+/// How the commands of a profile use one argument.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ArgUse {
+    /// A `{name}` outside an optional segment: a missing value makes the command unbindable.
+    Always,
+    /// `{name}` stands only inside optional segments `{? ...}`: without a value they drop out.
+    OptionalOnly,
+    /// No command mentions the argument.
+    Never,
+}
+
+/// How `commands` use the argument `name` of `specs`.
+pub fn arg_use(commands: &[&str], specs: &[ArgSpec], name: &str) -> ArgUse {
+    let values: Values = specs
+        .iter()
+        .filter(|s| s.name != name)
+        .map(|s| (s.name.clone(), "x".to_string()))
+        .collect();
+    let plain = commands
+        .iter()
+        .any(|c| render(c, specs, &values).is_err_and(|n| n == name));
+    if plain {
+        ArgUse::Always
+    } else if commands.iter().any(|c| c.contains(&format!("{{{name}}}"))) {
+        ArgUse::OptionalOnly
+    } else {
+        ArgUse::Never
+    }
+}
+
 fn mentions_arg(text: &str, specs: &[ArgSpec]) -> bool {
     specs
         .iter()

@@ -434,24 +434,32 @@ pub async fn history(layout: &Layout, f: HistoryFilters) -> Result<i32, String> 
     Ok(0)
 }
 
-/// The full record of `job` from the first broker that has it.
+/// The full record of `job` from the broker that holds it: a broker that gave the order back
+/// keeps only an empty record that says `moved`, so the record of another broker wins over it.
 pub async fn find_job(
     client: &IpcClient,
     broker: Option<&str>,
     job: &JobId,
 ) -> Result<(String, JobDetail), String> {
     let (names, mut problems) = reachable(client, broker).await?;
+    let mut moved: Option<(String, JobDetail)> = None;
     for b in names {
         let req = ReadRequest::HistoryShow {
             job: job.clone(),
             client: None,
         };
         match read(client, &b, req).await {
+            Ok(ReadReply::Job(d)) if is_moved(&d.summary) => {
+                moved.get_or_insert((b, *d));
+            }
             Ok(ReadReply::Job(d)) => return Ok((b, *d)),
             Ok(ReadReply::NotFound { .. }) => {}
             Ok(other) => problems.push(problem(&b, &other)),
             Err(e) => problems.push(e),
         }
+    }
+    if let Some(found) = moved {
+        return Ok(found);
     }
     problems.insert(
         0,

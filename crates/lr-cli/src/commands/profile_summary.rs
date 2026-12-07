@@ -45,8 +45,11 @@ pub struct VariantSummary {
 pub struct ArgSummary {
     /// The name, the `{name}` of the command templates.
     pub name: String,
-    /// The submitter must pass it: the profile gives no default.
+    /// The submitter must pass it: the profile gives no default and a command uses it outside
+    /// an optional segment.
     pub required: bool,
+    /// How the commands use it: `always`, `optional_only` (only inside `{? ...}`) or `never`.
+    pub used: lr_core::ArgUse,
     /// The value used when none is given.
     pub default: Option<String>,
     /// The regular expression a whole value must match.
@@ -59,14 +62,25 @@ pub struct ArgSummary {
 
 impl ArgSummary {
     /// The summary of one declaration.
-    pub fn of(a: &lr_core::ArgSpec) -> ArgSummary {
+    pub fn of(p: &Profile, a: &lr_core::ArgSpec) -> ArgSummary {
+        let used = p.arg_use(&a.name);
         ArgSummary {
             name: a.name.clone(),
-            required: a.required(),
+            required: a.required() && used == lr_core::ArgUse::Always,
+            used,
             default: a.default.clone(),
             pattern: a.pattern.clone(),
             one_of: a.one_of.clone(),
             many: a.many,
+        }
+    }
+
+    /// Where the commands use it: `always`, `optional segments only` or `never`.
+    pub fn used_text(&self) -> &'static str {
+        match self.used {
+            lr_core::ArgUse::Always => "always",
+            lr_core::ArgUse::OptionalOnly => "optional segments only",
+            lr_core::ArgUse::Never => "never",
         }
     }
 
@@ -88,11 +102,13 @@ pub fn arg_lines(name: &str, args: &[ArgSummary], out: &crate::render::Out) -> V
             "profile {name} takes no arguments: `--arg` is refused for it"
         )];
     }
-    let mut table = crate::render::Table::new(&["NAME", "REQUIRED", "DEFAULT", "ACCEPTS", "MANY"]);
+    let mut table =
+        crate::render::Table::new(&["NAME", "REQUIRED", "USED", "DEFAULT", "ACCEPTS", "MANY"]);
     for a in args {
         table.row(vec![
             crate::render::Cell::plain(a.name.clone()),
             crate::render::Cell::plain(if a.required { "yes" } else { "no" }),
+            crate::render::Cell::plain(a.used_text()),
             crate::render::Cell::plain(a.default.clone().unwrap_or_else(|| "-".into())),
             crate::render::Cell::plain(a.accepts()),
             crate::render::Cell::plain(if a.many { "yes" } else { "no" }),
@@ -226,6 +242,44 @@ fn run_flags(p: &Profile) -> Vec<&'static str> {
         .collect()
 }
 
+/// The longest command line cmd.exe runs, in characters.
+pub const CMD_LINE_LIMIT: usize = 8191;
+
+/// Warnings for the steps whose command, expanded with every argument given, is longer than
+/// [`CMD_LINE_LIMIT`]: a local run on Windows would fail with `The command line is too long`.
+pub fn command_line_warnings(p: &Profile) -> Vec<String> {
+    let sets = std::iter::once(("steps".to_string(), p.steps.clone()))
+        .chain(
+            p.zone_steps
+                .iter()
+                .map(|(z, v)| (format!("zone {z}"), v.steps.clone())),
+        )
+        .chain(
+            p.variants
+                .iter()
+                .map(|v| (format!("variant {}", v.name), v.steps.clone())),
+        );
+    let mut out = Vec::new();
+    for (set, mut steps) in sets {
+        if !p.args.is_empty() {
+            let mut expanded = steps.clone();
+            if preview_args(&mut expanded, &p.args, true).is_ok() {
+                steps = expanded;
+            }
+        }
+        for s in steps {
+            let len = s.command.chars().count();
+            if len > CMD_LINE_LIMIT {
+                out.push(format!(
+                    "profile {}, {set}, step {}: the command is {len} characters long once expanded, more than {CMD_LINE_LIMIT}, the limit of cmd.exe: a local run on Windows fails with `The command line is too long`; move it into a script",
+                    p.name, s.name
+                ));
+            }
+        }
+    }
+    out
+}
+
 /// Warnings for profiles that leave values to the run without naming the profile of the full run.
 pub fn run_warnings(list: &[ProfileSummary]) -> Vec<String> {
     list.iter()
@@ -318,7 +372,7 @@ pub fn summarize(p: &Profile) -> ProfileSummary {
             .map(|z| z.iter().map(ToString::to_string).collect())
             .unwrap_or_default(),
         args: p.args.iter().map(|a| a.name.clone()).collect(),
-        arg_specs: p.args.iter().map(ArgSummary::of).collect(),
+        arg_specs: p.args.iter().map(|a| ArgSummary::of(p, a)).collect(),
         labels: p.labels.clone(),
         expansions: expansions(p),
     }

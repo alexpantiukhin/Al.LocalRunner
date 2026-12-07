@@ -20,6 +20,17 @@ default = "debug"
 many = true
 default = "x"
 
+[profile.opt]
+command = "cargo test{? --package {package}}{? {test}}"
+timeout_s = 60
+mem_mb = 128
+cpu = 1
+
+[profile.opt.args.package]
+
+[profile.opt.args.test]
+many = true
+
 [profile.plain]
 command = "echo"
 timeout_s = 60
@@ -30,7 +41,7 @@ cpu = 1
 fn specs(profile: &str) -> Vec<ArgSummary> {
     let parsed = lr_core::parse_profile_file(FILE).unwrap();
     let p = parsed.profiles.iter().find(|p| p.name == profile).unwrap();
-    p.args.iter().map(ArgSummary::of).collect()
+    p.args.iter().map(|a| ArgSummary::of(p, a)).collect()
 }
 
 #[test]
@@ -84,4 +95,28 @@ fn profile_show_takes_a_name_and_json() {
     ])
     .is_ok());
     assert!(lr_cli::commands::Cli::try_parse_from(["localrunner", "profile", "show"]).is_err());
+}
+
+#[test]
+fn an_argument_used_only_in_optional_segments_is_not_required() {
+    let a = specs("opt");
+    assert!(a.iter().all(|s| !s.required && s.default.is_none()), "{a:?}");
+    assert!(a.iter().all(|s| s.used == lr_core::ArgUse::OptionalOnly), "{a:?}");
+    let required = specs("unit");
+    let by = |n: &str| required.iter().find(|s| s.name == n).unwrap().clone();
+    assert_eq!(by("ref").used, lr_core::ArgUse::Always);
+    let lines = arg_lines("opt", &a, &Out::plain()).join("\n");
+    assert!(lines.contains("optional segments only"), "{lines}");
+}
+
+#[test]
+fn a_command_longer_than_the_cmd_exe_limit_is_warned_about() {
+    let long = "x".repeat(8200);
+    let file = format!("[profile.big]\ncommand = \"echo {long}\"\ntimeout_s = 60\nmem_mb = 128\ncpu = 1\n[profile.small]\ncommand = \"echo\"\ntimeout_s = 60\nmem_mb = 128\ncpu = 1\n");
+    let parsed = lr_core::parse_profile_file(&file).unwrap();
+    let find = |n: &str| parsed.profiles.iter().find(|p| p.name == n).unwrap();
+    let warnings = lr_cli::commands::profile_summary::command_line_warnings(find("big"));
+    assert_eq!(warnings.len(), 1, "{warnings:?}");
+    assert!(warnings[0].contains("8191") && warnings[0].contains("profile big"), "{warnings:?}");
+    assert!(lr_cli::commands::profile_summary::command_line_warnings(find("small")).is_empty());
 }

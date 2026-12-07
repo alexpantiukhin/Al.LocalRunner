@@ -531,7 +531,12 @@ fn build(
             return Err(ProfileError::invalid(
                 &name,
                 &format!("variant.{}", v.name),
-                "the steps of every variant must have the same names, in the same order, as the common steps",
+                &steps_mismatch(
+                    &format!("variant.{}", v.name),
+                    "the common steps",
+                    &v.steps,
+                    &steps,
+                ),
             ));
         }
     }
@@ -645,23 +650,41 @@ fn check_variant_names(
     common: Option<&Vec<StepSpec>>,
     variants: &BTreeMap<Zone, ZoneSteps>,
 ) -> Result<(), ProfileError> {
-    let names = |s: &Vec<StepSpec>| s.iter().map(|x| x.name.clone()).collect::<Vec<_>>();
-    let mut reference = common.map(names);
+    let mut reference: Option<(&str, &Vec<StepSpec>)> = common.map(|c| ("the common steps", c));
     for (zone, v) in variants {
-        let own = names(&v.steps);
-        match &reference {
-            Some(r) if *r != own => {
+        match reference {
+            Some((who, r)) if !same_names(r, &v.steps) => {
                 return Err(ProfileError::invalid(
                     profile,
                     &format!("zone.{zone}"),
-                    "the steps of every zone variant must have the same names, in the same order, as the common steps",
+                    &steps_mismatch(&format!("zone.{zone}"), who, &v.steps, r),
                 ))
             }
             Some(_) => {}
-            None => reference = Some(own),
+            None => reference = Some(("the steps of the first zone variant", &v.steps)),
         }
     }
     Ok(())
+}
+
+fn same_names(a: &[StepSpec], b: &[StepSpec]) -> bool {
+    a.len() == b.len() && a.iter().zip(b).all(|(x, y)| x.name == y.name)
+}
+
+/// The message of a variant whose step names differ from the reference steps: both lists are
+/// named, and a profile with only `command` is told that its one step is called `run`.
+fn steps_mismatch(variant: &str, who: &str, found: &[StepSpec], expected: &[StepSpec]) -> String {
+    let list = |s: &[StepSpec]| {
+        format!(
+            "[{}]",
+            s.iter().map(|x| x.name.as_str()).collect::<Vec<_>>().join(", ")
+        )
+    };
+    format!(
+        "{variant} has steps {}; {who} are {}; the steps of every variant must have the same names, in the same order (a single `command` is one step named `run`)",
+        list(found),
+        list(expected)
+    )
 }
 
 fn program(raw: RawProgram) -> Program {

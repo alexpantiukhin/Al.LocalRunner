@@ -2,8 +2,8 @@
 
 use super::args::ProfileAction;
 use super::profile_summary::{
-    fit_lines, run_warnings, summarize, summary_lines_for, totals, totals_line, BrokerFits,
-    Problem, ProfileFits, ProfileSummary,
+    command_line_warnings, fit_lines, run_warnings, summarize, summary_lines_for, totals,
+    totals_line, BrokerFits, Problem, ProfileFits, ProfileSummary,
 };
 use crate::ipc_client::IpcClient;
 use crate::paths::Layout;
@@ -339,7 +339,7 @@ pub fn show(profile: &str, file: Option<&Path>, json: bool) -> Result<i32, Strin
     let specs: Vec<super::profile_summary::ArgSummary> = found
         .args
         .iter()
-        .map(super::profile_summary::ArgSummary::of)
+        .map(|a| super::profile_summary::ArgSummary::of(found, a))
         .collect();
     if json {
         println!(
@@ -478,6 +478,7 @@ pub async fn check(
     let (platform_refused, platform_notes) =
         platform_findings(&profiles, shape.platform.as_deref());
     let run_lines = run_warnings(&summaries);
+    let length_lines: Vec<String> = profiles.iter().flat_map(command_line_warnings).collect();
     let mut problems: Vec<Problem> = Vec::new();
     let finding =
         |profile: &str, check: &'static str, level: &'static str, message: String| Problem {
@@ -510,9 +511,16 @@ pub async fn check(
     for w in &run_lines {
         problems.push(finding("", "run", "warning", w.clone()));
     }
+    for w in &length_lines {
+        problems.push(finding("", "command", "warning", w.clone()));
+    }
     let counted = totals(profiles.len() + broken.len(), &problems);
     let ok = counted.passes(strict);
-    let variant_lines: Vec<String> = variant_lines.into_iter().chain(run_lines).collect();
+    let variant_lines: Vec<String> = variant_lines
+        .into_iter()
+        .chain(run_lines)
+        .chain(length_lines)
+        .collect();
     if json {
         let doc = serde_json::json!({
             "file": path.display().to_string(),
