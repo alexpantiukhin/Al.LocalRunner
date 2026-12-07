@@ -100,8 +100,14 @@ fn profile_show_takes_a_name_and_json() {
 #[test]
 fn an_argument_used_only_in_optional_segments_is_not_required() {
     let a = specs("opt");
-    assert!(a.iter().all(|s| !s.required && s.default.is_none()), "{a:?}");
-    assert!(a.iter().all(|s| s.used == lr_core::ArgUse::OptionalOnly), "{a:?}");
+    assert!(
+        a.iter().all(|s| !s.required && s.default.is_none()),
+        "{a:?}"
+    );
+    assert!(
+        a.iter().all(|s| s.used == lr_core::ArgUse::OptionalOnly),
+        "{a:?}"
+    );
     let required = specs("unit");
     let by = |n: &str| required.iter().find(|s| s.name == n).unwrap().clone();
     assert_eq!(by("ref").used, lr_core::ArgUse::Always);
@@ -117,6 +123,9 @@ fn a_command_longer_than_the_cmd_exe_limit_is_warned_about() {
     let find = |n: &str| parsed.profiles.iter().find(|p| p.name == n).unwrap();
     let warnings = lr_cli::commands::profile_summary::command_line_warnings(find("big"));
     assert_eq!(warnings.len(), 1, "{warnings:?}");
-    assert!(warnings[0].contains("8191") && warnings[0].contains("profile big"), "{warnings:?}");
+    assert!(
+        warnings[0].contains("8191") && warnings[0].contains("profile big"),
+        "{warnings:?}"
+    );
     assert!(lr_cli::commands::profile_summary::command_line_warnings(find("small")).is_empty());
 }

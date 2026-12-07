@@ -677,7 +677,10 @@ fn steps_mismatch(variant: &str, who: &str, found: &[StepSpec], expected: &[Step
     let list = |s: &[StepSpec]| {
         format!(
             "[{}]",
-            s.iter().map(|x| x.name.as_str()).collect::<Vec<_>>().join(", ")
+            s.iter()
+                .map(|x| x.name.as_str())
+                .collect::<Vec<_>>()
+                .join(", ")
         )
     };
     format!(

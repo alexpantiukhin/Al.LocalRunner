@@ -657,7 +657,10 @@ fn a_full_link_to_a_broken_profile_breaks_the_linking_profile_only() {
 fn a_zone_variant_with_other_step_names_lists_both_name_lists() {
     let text = "[profile.p]\ntimeout_s = 5\ncommand = \"a\"\n[profile.p.zone.remote]\nsteps = [{ name = \"fetch\", command = \"f\" }, { name = \"build\", command = \"b\" }]\n";
     let err = parse_profiles(text).unwrap_err().to_string();
-    assert!(err.contains("zone.remote has steps [fetch, build]"), "{err}");
+    assert!(
+        err.contains("zone.remote has steps [fetch, build]"),
+        "{err}"
+    );
     assert!(err.contains("the common steps are [run]"), "{err}");
     assert!(err.contains("named `run`"), "{err}");
 }
