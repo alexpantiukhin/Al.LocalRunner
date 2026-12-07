@@ -124,7 +124,8 @@ fn wait_json_names_the_final_state_exit_code_and_reason() {
         ended_json(&job, &failed),
         serde_json::json!({
             "job": "j-1", "state": "failed", "exit_code": 3, "reason": null,
-            "finished": true, "stopped_because": null, "runner": null, "moved": false
+            "finished": true, "stopped_because": null, "runner": null, "broker": null,
+            "platform": null, "moved": false
         })
     );
     assert_eq!(failed.process_code(), 3);
