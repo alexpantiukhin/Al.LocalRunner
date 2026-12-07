@@ -982,3 +982,26 @@ fn a_status_from_an_older_broker_has_no_output_age() {
     let back: RunningView = serde_json::from_value(running).unwrap();
     assert_eq!(back.last_output_ago_ms, None);
 }
+
+#[test]
+fn a_finished_record_of_the_history_gives_the_end_and_the_place_of_a_forgotten_order() {
+    use lr_cli::commands::jobs::{ended_json_at, ended_of, Ended};
+    use lr_cli::commands::wait_events::Place;
+    let mut s = summary("j9", JobState::Passed);
+    s.exit_code = Some(0);
+    s.platform = Some("linux".into());
+    let ended = ended_of(&s).unwrap();
+    assert!(matches!(ended, Ended::Exit { state: JobState::Passed, .. }));
+    let mut place = Place::default();
+    place.fill("vps", &s);
+    assert_eq!(place.runner.as_deref(), Some("vps:r1"));
+    assert_eq!(place.broker.as_deref(), Some("vps"));
+    let json = ended_json_at(&s.job, &ended, &place);
+    assert_eq!(json["runner"], "vps:r1");
+    assert_eq!(json["broker"], "vps");
+    assert_eq!(json["platform"], "linux");
+    assert!(ended_of(&summary("j10", JobState::Running)).is_none());
+    place.runner = Some("local:kept".into());
+    place.fill("local", &s);
+    assert_eq!(place.runner.as_deref(), Some("local:kept"), "what the events told stays");
+}

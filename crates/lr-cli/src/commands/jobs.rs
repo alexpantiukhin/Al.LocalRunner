@@ -232,7 +232,7 @@ async fn recorded(layout: &Layout, job: &JobId) -> Option<(String, lr_proto::Job
 }
 
 /// How a finished record ended, as `wait` would have seen it; `None` while the order is not over.
-fn ended_of(s: &lr_proto::JobSummary) -> Option<Ended> {
+pub fn ended_of(s: &lr_proto::JobSummary) -> Option<Ended> {
     if super::history_cmd::is_rejected(s) {
         return Some(Ended::Rejected);
     }
