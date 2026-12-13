@@ -147,7 +147,7 @@ steps = [{ name = "a", command = "x", timeout_s = 5 }, { name = "b", command = "
 #[test]
 fn zero_timeout_rejected_as_no_unlimited_run() {
     let text = "[profile.p]
-zones = ["local", "shared", "lan", "remote"]
+zones = [\"local\", \"shared\", \"lan\", \"remote\"]
 command = \"a\"
 timeout_s = 0
 ";
@@ -157,7 +157,7 @@ timeout_s = 0
 #[test]
 fn zero_step_timeout_rejected() {
     let text = "[profile.p]
-zones = ["local", "shared", "lan", "remote"]
+zones = [\"local\", \"shared\", \"lan\", \"remote\"]
 timeout_s = 9
 steps = [{ name = \"a\", command = \"x\", timeout_s = 0 }]
 ";
@@ -177,7 +177,7 @@ steps = []
 #[test]
 fn empty_command_rejected() {
     let text = "[profile.p]
-zones = ["local", "shared", "lan", "remote"]
+zones = [\"local\", \"shared\", \"lan\", \"remote\"]
 timeout_s = 9
 command = \"  \"
 ";
@@ -187,7 +187,7 @@ command = \"  \"
 #[test]
 fn unknown_zone_rejected() {
     let text = "[profile.p]
-zones = ["local", "shared", "lan", "remote"]
+zones = [\"local\", \"shared\", \"lan\", \"remote\"]
 timeout_s = 9
 command = \"a\"
 zone = \"moon\"
@@ -198,7 +198,7 @@ zone = \"moon\"
 #[test]
 fn a_zone_variant_with_another_key_names_the_key_and_what_a_variant_takes() {
     let text = "[profile.p]
-zones = ["local", "shared", "lan", "remote"]
+zones = [\"local\", \"shared\", \"lan\", \"remote\"]
 timeout_s = 9
 command = \"a\"
 [profile.p.zone.remote]
@@ -215,7 +215,7 @@ timeout_s = 5
 #[test]
 fn unknown_key_rejected_with_profile_name() {
     let text = "[profile.p]
-zones = ["local", "shared", "lan", "remote"]
+zones = [\"local\", \"shared\", \"lan\", \"remote\"]
 timeout_s = 9
 command = \"a\"
 level = \"heavy\"
@@ -237,7 +237,7 @@ fn broken_toml_is_a_syntax_error() {
 #[test]
 fn single_command_becomes_one_step() {
     let p = one("[profile.p]
-zones = ["local", "shared", "lan", "remote"]
+zones = [\"local\", \"shared\", \"lan\", \"remote\"]
 command = \"cargo test\"
 timeout_s = 900
 ");
@@ -250,7 +250,7 @@ timeout_s = 900
 #[test]
 fn profile_without_platforms_resolves_for_any_platform() {
     let p = one("[profile.p]
-zones = ["local", "shared", "lan", "remote"]
+zones = [\"local\", \"shared\", \"lan\", \"remote\"]
 command = \"a\"
 timeout_s = 9
 ");
@@ -312,7 +312,7 @@ steps = [{ name = "s", command = "c", timeout_s = 1 }]
 #[test]
 fn platform_without_override_keeps_profile_command() {
     let p = one("[profile.p]
-zones = ["local", "shared", "lan", "remote"]
+zones = [\"local\", \"shared\", \"lan\", \"remote\"]
 command = \"a\"
 timeout_s = 9
 platforms = [\"linux\", \"macos\"]
@@ -349,7 +349,7 @@ fn unlisted_platform_error_names_the_listed_values_in_every_path() {
 #[test]
 fn listed_platforms_reject_unlisted_platform() {
     let p = one("[profile.p]
-zones = ["local", "shared", "lan", "remote"]
+zones = [\"local\", \"shared\", \"lan\", \"remote\"]
 command = \"a\"
 timeout_s = 9
 platforms = [\"linux\"]
@@ -452,7 +452,7 @@ fn needs_set_can_supply_timeout() {
     let text = "[needs.n]
 timeout_s = 77
 [profile.a]
-zones = ["local", "shared", "lan", "remote"]
+zones = [\"local\", \"shared\", \"lan\", \"remote\"]
 needs = \"n\"
 command = \"x\"
 ";
@@ -462,7 +462,7 @@ command = \"x\"
 #[test]
 fn unknown_needs_set_rejected() {
     let text = "[profile.a]
-zones = ["local", "shared", "lan", "remote"]
+zones = [\"local\", \"shared\", \"lan\", \"remote\"]
 needs = \"ghost\"
 command = \"x\"
 timeout_s = 1
@@ -542,7 +542,7 @@ disk_mb = 9000
 #[test]
 fn zero_timeout_in_platform_override_rejected() {
     let text = "[profile.p]
-zones = ["local", "shared", "lan", "remote"]
+zones = [\"local\", \"shared\", \"lan\", \"remote\"]
 command = \"x\"
 timeout_s = 9
 [profile.p.platform.ios]
@@ -556,7 +556,7 @@ fn unknown_key_in_needs_set_rejected() {
     let text = "[needs.n]
 level = \"x\"
 [profile.p]
-zones = ["local", "shared", "lan", "remote"]
+zones = [\"local\", \"shared\", \"lan\", \"remote\"]
 command = \"x\"
 timeout_s = 1
 ";
@@ -568,7 +568,7 @@ fn needs_set_supplies_platforms() {
     let text = "[needs.n]
 platforms = [\"linux\"]
 [profile.p]
-zones = ["local", "shared", "lan", "remote"]
+zones = [\"local\", \"shared\", \"lan\", \"remote\"]
 needs = \"n\"
 command = \"x\"
 timeout_s = 1
