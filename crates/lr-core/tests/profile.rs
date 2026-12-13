@@ -696,7 +696,7 @@ fn zone_only_profile_needs_no_zone_key() {
 #[test]
 fn needs_set_zones_satisfy_the_requirement() {
     let listed = "[needs.n]\nzones = [\"local\"]\n[profile.p]\nneeds = \"n\"\ntimeout_s = 5\ncommand = \"a\"\n";
-    assert_eq!(one(listed).zones, Some(vec![Zone::Local]));
+    assert_eq!(one(listed).zones, Some(Zone::up_to(Zone::Local)));
     let max = "[needs.n]\nzone = \"lan\"\n[profile.p]\nneeds = \"n\"\ntimeout_s = 5\ncommand = \"a\"\n";
     assert_eq!(one(max).zones, Some(Zone::up_to(Zone::Lan)));
 }
