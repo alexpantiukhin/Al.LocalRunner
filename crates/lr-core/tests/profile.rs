@@ -2,6 +2,7 @@ use lr_core::{parse_profile_file, parse_profiles, resolve_for_platform, Profile,
 
 const SPEC_EXAMPLES: &str = r#"
 [profile.rust-unit]
+zones = ["local", "shared", "lan", "remote"]
 command = "cargo test --workspace"
 timeout_s = 900
 mem_mb = 4096
@@ -9,6 +10,7 @@ cpu = 4
 tags = ["cargo"]
 
 [profile.android-tier]
+zones = ["local", "shared", "lan", "remote"]
 command = "pwsh scripts/android-tier.ps1"
 timeout_s = 3600
 mem_mb = 12288
@@ -19,6 +21,7 @@ exclusive = ["gradle", "emulator"]
 
 const GATE: &str = r#"
 [profile.rust-gate]
+zones = ["local", "shared", "lan", "remote"]
 timeout_s = 1800
 tags = ["cargo"]
 steps = [
@@ -65,6 +68,7 @@ fn step_example_profile_parses() {
 fn command_and_steps_together_rejected() {
     let text = r#"
 [profile.both]
+zones = ["local", "shared", "lan", "remote"]
 command = "a"
 timeout_s = 10
 steps = [{ name = "s", command = "b", timeout_s = 5 }]
@@ -75,6 +79,7 @@ steps = [{ name = "s", command = "b", timeout_s = 5 }]
 #[test]
 fn neither_command_nor_steps_rejected() {
     let text = "[profile.none]
+zones = ["local", "shared", "lan", "remote"]
 timeout_s = 10
 ";
     assert_eq!(invalid(text), ("none".into(), "command".into()));
@@ -82,9 +87,9 @@ timeout_s = 10
 
 #[test]
 fn a_profile_without_timeout_memory_and_cpu_leaves_them_to_the_run() {
-    let u = one("[profile.p]\ncommand = \"a\"\n").undeclared();
+    let u = one("[profile.p]\nzones = [\"local\", \"shared\", \"lan\", \"remote\"]\ncommand = \"a\"\n").undeclared();
     assert!(u.timeout && u.mem && u.cpu);
-    let p = one("[profile.p]\ncommand = \"a\"\ntimeout_s = 9\nmem_mb = 1\ncpu = 1\n");
+    let p = one("[profile.p]\nzones = [\"local\", \"shared\", \"lan\", \"remote\"]\ncommand = \"a\"\ntimeout_s = 9\nmem_mb = 1\ncpu = 1\n");
     assert!(p.undeclared().is_empty());
     assert_eq!(p.job_timeout_s(), 9);
 }
@@ -93,6 +98,7 @@ fn a_profile_without_timeout_memory_and_cpu_leaves_them_to_the_run() {
 fn steps_with_their_own_values_declare_them_without_the_profile() {
     let text = r#"
 [profile.p]
+zones = ["local", "shared", "lan", "remote"]
 steps = [
   { name = "a", command = "x", timeout_s = 5, mem_mb = 100, cpu = 1 },
   { name = "b", command = "y", timeout_s = 7, mem_mb = 200, cpu = 2 },
@@ -103,6 +109,7 @@ steps = [
     assert_eq!(p.job_timeout_s(), 12);
     let partial = r#"
 [profile.p]
+zones = ["local", "shared", "lan", "remote"]
 steps = [
   { name = "a", command = "x", timeout_s = 5, mem_mb = 100, cpu = 1 },
   { name = "b", command = "y", timeout_s = 7 },
@@ -114,15 +121,15 @@ steps = [
 
 #[test]
 fn full_must_name_a_profile_that_declares_everything() {
-    let ok = "[profile.all]\ncommand = \"a\"\ntimeout_s = 9\nmem_mb = 1\ncpu = 1\n[profile.one]\ncommand = \"a\"\nfull = \"all\"\n";
+    let ok = "[profile.all]\nzones = [\"local\", \"shared\", \"lan\", \"remote\"]\ncommand = \"a\"\ntimeout_s = 9\nmem_mb = 1\ncpu = 1\n[profile.one]\nzones = [\"local\", \"shared\", \"lan\", \"remote\"]\ncommand = \"a\"\nfull = \"all\"\n";
     assert_eq!(parse_profiles(ok).unwrap().len(), 2);
-    let own = "[profile.one]\ncommand = \"a\"\nfull = \"one\"\n";
+    let own = "[profile.one]\nzones = [\"local\", \"shared\", \"lan\", \"remote\"]\ncommand = \"a\"\nfull = \"one\"\n";
     assert_eq!(invalid(own), ("one".into(), "full".into()));
-    let unknown = "[profile.one]\ncommand = \"a\"\nfull = \"nope\"\n";
+    let unknown = "[profile.one]\nzones = [\"local\", \"shared\", \"lan\", \"remote\"]\ncommand = \"a\"\nfull = \"nope\"\n";
     assert_eq!(invalid(unknown), ("one".into(), "full".into()));
-    let lacking = "[profile.all]\ncommand = \"a\"\ntimeout_s = 9\n[profile.one]\ncommand = \"a\"\nfull = \"all\"\n";
+    let lacking = "[profile.all]\nzones = [\"local\", \"shared\", \"lan\", \"remote\"]\ncommand = \"a\"\ntimeout_s = 9\n[profile.one]\nzones = [\"local\", \"shared\", \"lan\", \"remote\"]\ncommand = \"a\"\nfull = \"all\"\n";
     assert_eq!(invalid(lacking), ("one".into(), "full".into()));
-    let chain = "[profile.all]\ncommand = \"a\"\ntimeout_s = 9\nmem_mb = 1\ncpu = 1\nfull = \"x\"\n[profile.x]\ncommand = \"a\"\ntimeout_s = 9\nmem_mb = 1\ncpu = 1\n[profile.one]\ncommand = \"a\"\nfull = \"all\"\n";
+    let chain = "[profile.all]\nzones = [\"local\", \"shared\", \"lan\", \"remote\"]\ncommand = \"a\"\ntimeout_s = 9\nmem_mb = 1\ncpu = 1\nfull = \"x\"\n[profile.x]\nzones = [\"local\", \"shared\", \"lan\", \"remote\"]\ncommand = \"a\"\ntimeout_s = 9\nmem_mb = 1\ncpu = 1\n[profile.one]\nzones = [\"local\", \"shared\", \"lan\", \"remote\"]\ncommand = \"a\"\nfull = \"all\"\n";
     assert_eq!(invalid(chain), ("one".into(), "full".into()));
 }
 
@@ -130,6 +137,7 @@ fn full_must_name_a_profile_that_declares_everything() {
 fn missing_step_timeout_rejected() {
     let text = r#"
 [profile.p]
+zones = ["local", "shared", "lan", "remote"]
 timeout_s = 100
 steps = [{ name = "a", command = "x", timeout_s = 5 }, { name = "b", command = "y" }]
 "#;
@@ -139,6 +147,7 @@ steps = [{ name = "a", command = "x", timeout_s = 5 }, { name = "b", command = "
 #[test]
 fn zero_timeout_rejected_as_no_unlimited_run() {
     let text = "[profile.p]
+zones = ["local", "shared", "lan", "remote"]
 command = \"a\"
 timeout_s = 0
 ";
@@ -148,6 +157,7 @@ timeout_s = 0
 #[test]
 fn zero_step_timeout_rejected() {
     let text = "[profile.p]
+zones = ["local", "shared", "lan", "remote"]
 timeout_s = 9
 steps = [{ name = \"a\", command = \"x\", timeout_s = 0 }]
 ";
@@ -157,6 +167,7 @@ steps = [{ name = \"a\", command = \"x\", timeout_s = 0 }]
 #[test]
 fn empty_steps_rejected() {
     let text = "[profile.p]
+zones = ["local", "shared", "lan", "remote"]
 timeout_s = 9
 steps = []
 ";
@@ -166,6 +177,7 @@ steps = []
 #[test]
 fn empty_command_rejected() {
     let text = "[profile.p]
+zones = ["local", "shared", "lan", "remote"]
 timeout_s = 9
 command = \"  \"
 ";
@@ -175,6 +187,7 @@ command = \"  \"
 #[test]
 fn unknown_zone_rejected() {
     let text = "[profile.p]
+zones = ["local", "shared", "lan", "remote"]
 timeout_s = 9
 command = \"a\"
 zone = \"moon\"
@@ -185,6 +198,7 @@ zone = \"moon\"
 #[test]
 fn a_zone_variant_with_another_key_names_the_key_and_what_a_variant_takes() {
     let text = "[profile.p]
+zones = ["local", "shared", "lan", "remote"]
 timeout_s = 9
 command = \"a\"
 [profile.p.zone.remote]
@@ -201,6 +215,7 @@ timeout_s = 5
 #[test]
 fn unknown_key_rejected_with_profile_name() {
     let text = "[profile.p]
+zones = ["local", "shared", "lan", "remote"]
 timeout_s = 9
 command = \"a\"
 level = \"heavy\"
@@ -222,6 +237,7 @@ fn broken_toml_is_a_syntax_error() {
 #[test]
 fn single_command_becomes_one_step() {
     let p = one("[profile.p]
+zones = ["local", "shared", "lan", "remote"]
 command = \"cargo test\"
 timeout_s = 900
 ");
@@ -234,6 +250,7 @@ timeout_s = 900
 #[test]
 fn profile_without_platforms_resolves_for_any_platform() {
     let p = one("[profile.p]
+zones = ["local", "shared", "lan", "remote"]
 command = \"a\"
 timeout_s = 9
 ");
@@ -242,6 +259,7 @@ timeout_s = 9
 
 const MULTI: &str = r#"
 [profile.app]
+zones = ["local", "shared", "lan", "remote"]
 command = "build-all"
 timeout_s = 600
 mem_mb = 2048
@@ -281,6 +299,7 @@ fn platform_override_replaces_steps() {
 fn platform_override_with_command_and_steps_rejected() {
     let text = r#"
 [profile.p]
+zones = ["local", "shared", "lan", "remote"]
 command = "a"
 timeout_s = 9
 [profile.p.platform.ios]
@@ -293,6 +312,7 @@ steps = [{ name = "s", command = "c", timeout_s = 1 }]
 #[test]
 fn platform_without_override_keeps_profile_command() {
     let p = one("[profile.p]
+zones = ["local", "shared", "lan", "remote"]
 command = \"a\"
 timeout_s = 9
 platforms = [\"linux\", \"macos\"]
@@ -329,6 +349,7 @@ fn unlisted_platform_error_names_the_listed_values_in_every_path() {
 #[test]
 fn listed_platforms_reject_unlisted_platform() {
     let p = one("[profile.p]
+zones = ["local", "shared", "lan", "remote"]
 command = \"a\"
 timeout_s = 9
 platforms = [\"linux\"]
@@ -348,6 +369,7 @@ fn step_timeout_inside_job_timeout() {
 fn step_override_of_tags_and_cpu_parses() {
     let text = r#"
 [profile.p]
+zones = ["local", "shared", "lan", "remote"]
 timeout_s = 100
 tags = ["a"]
 steps = [{ name = "s", command = "x", timeout_s = 5, cpu = 2, tags = ["b"], secrets = ["k"] }]
@@ -360,6 +382,7 @@ steps = [{ name = "s", command = "x", timeout_s = 5, cpu = 2, tags = ["b"], secr
 
 const FAILING: &str = r#"
 [profile.p]
+zones = ["local", "shared", "lan", "remote"]
 timeout_s = 100
 steps = [
   { name = "a", command = "x", timeout_s = 5 },
@@ -382,6 +405,7 @@ fn failed_step_skips_the_rest() {
 fn continue_on_failure_keeps_the_rest_queued() {
     let text = r#"
 [profile.p]
+zones = ["local", "shared", "lan", "remote"]
 timeout_s = 100
 steps = [
   { name = "a", command = "x", timeout_s = 5, continue_on_failure = true },
@@ -405,11 +429,13 @@ cpu = 4
 tags = ["gradle"]
 
 [profile.a]
+zones = ["local", "shared", "lan", "remote"]
 needs = "heavy"
 command = "x"
 timeout_s = 10
 
 [profile.b]
+zones = ["local", "shared", "lan", "remote"]
 needs = "heavy"
 command = "x"
 timeout_s = 10
@@ -426,6 +452,7 @@ fn needs_set_can_supply_timeout() {
     let text = "[needs.n]
 timeout_s = 77
 [profile.a]
+zones = ["local", "shared", "lan", "remote"]
 needs = \"n\"
 command = \"x\"
 ";
@@ -435,6 +462,7 @@ command = \"x\"
 #[test]
 fn unknown_needs_set_rejected() {
     let text = "[profile.a]
+zones = ["local", "shared", "lan", "remote"]
 needs = \"ghost\"
 command = \"x\"
 timeout_s = 1
@@ -446,6 +474,7 @@ timeout_s = 1
 fn programs_accept_names_and_checked_entries() {
     let text = r#"
 [profile.p]
+zones = ["local", "shared", "lan", "remote"]
 command = "x"
 timeout_s = 1
 programs = ["git", "adb", { name = "gradle", check = "gradle --version" }]
@@ -461,6 +490,7 @@ programs = ["git", "adb", { name = "gradle", check = "gradle --version" }]
 fn project_fields_cache_services_secrets_zone_parse() {
     let text = r#"
 [profile.p]
+zones = ["local", "shared", "lan", "remote"]
 command = "x"
 timeout_s = 1
 cache = ["gradle", "cargo"]
@@ -481,6 +511,7 @@ disk_mb = 51200
 fn override_with_only_timeout_moves_single_step_timeout() {
     let text = r#"
 [profile.p]
+zones = ["local", "shared", "lan", "remote"]
 command = "x"
 timeout_s = 100
 [profile.p.platform.ios]
@@ -495,6 +526,7 @@ timeout_s = 500
 fn override_replaces_cpu_and_disk() {
     let text = r#"
 [profile.p]
+zones = ["local", "shared", "lan", "remote"]
 command = "x"
 timeout_s = 100
 cpu = 1
@@ -510,6 +542,7 @@ disk_mb = 9000
 #[test]
 fn zero_timeout_in_platform_override_rejected() {
     let text = "[profile.p]
+zones = ["local", "shared", "lan", "remote"]
 command = \"x\"
 timeout_s = 9
 [profile.p.platform.ios]
@@ -523,6 +556,7 @@ fn unknown_key_in_needs_set_rejected() {
     let text = "[needs.n]
 level = \"x\"
 [profile.p]
+zones = ["local", "shared", "lan", "remote"]
 command = \"x\"
 timeout_s = 1
 ";
@@ -534,6 +568,7 @@ fn needs_set_supplies_platforms() {
     let text = "[needs.n]
 platforms = [\"linux\"]
 [profile.p]
+zones = ["local", "shared", "lan", "remote"]
 needs = \"n\"
 command = \"x\"
 timeout_s = 1
@@ -547,6 +582,7 @@ timeout_s = 1
 fn duplicate_step_names_rejected() {
     let text = r#"
 [profile.p]
+zones = ["local", "shared", "lan", "remote"]
 timeout_s = 100
 steps = [
   { name = "a", command = "x", timeout_s = 5 },
@@ -558,6 +594,7 @@ steps = [
 
 const VARIANTS: &str = r#"
 [profile.t]
+zones = ["local", "shared", "lan", "remote"]
 timeout_s = 60
 command = "echo common"
 [profile.t.variant.linux-remote]
@@ -609,15 +646,15 @@ fn the_zones_of_variants_have_steps() {
 
 #[test]
 fn a_variant_with_an_unknown_key_or_zone_names_it() {
-    let bad_key = "[profile.t]\ntimeout_s = 5\ncommand = \"a\"\n[profile.t.variant.v]\nwhen = { colour = [\"red\"] }\ncommand = \"b\"\n";
+    let bad_key = "[profile.t]\nzones = [\"local\", \"shared\", \"lan\", \"remote\"]\ntimeout_s = 5\ncommand = \"a\"\n[profile.t.variant.v]\nwhen = { colour = [\"red\"] }\ncommand = \"b\"\n";
     let err = parse_profiles(bad_key).unwrap_err().to_string();
     assert!(err.contains("variant.v") && err.contains("colour"), "{err}");
-    let bad_zone = "[profile.t]\ntimeout_s = 5\ncommand = \"a\"\n[profile.t.variant.v]\nwhen = { zone = [\"moon\"] }\ncommand = \"b\"\n";
+    let bad_zone = "[profile.t]\nzones = [\"local\", \"shared\", \"lan\", \"remote\"]\ntimeout_s = 5\ncommand = \"a\"\n[profile.t.variant.v]\nwhen = { zone = [\"moon\"] }\ncommand = \"b\"\n";
     let err = parse_profiles(bad_zone).unwrap_err().to_string();
     assert!(err.contains("variant.v"), "{err}");
 }
 
-const ONE_BROKEN: &str = "[profile.good]\ntimeout_s = 5\ncommand = \"a\"\n[profile.new]\ntimeout_s = 5\ncommand = \"b\"\nbrand_new_key = 1\n";
+const ONE_BROKEN: &str = "[profile.good]\nzones = [\"local\", \"shared\", \"lan\", \"remote\"]\ntimeout_s = 5\ncommand = \"a\"\n[profile.new]\nzones = [\"local\", \"shared\", \"lan\", \"remote\"]\ntimeout_s = 5\ncommand = \"b\"\nbrand_new_key = 1\n";
 
 #[test]
 fn an_unknown_key_breaks_only_its_own_profile() {
@@ -631,7 +668,7 @@ fn an_unknown_key_breaks_only_its_own_profile() {
 
 #[test]
 fn the_strict_parse_refuses_the_file_with_the_message_of_the_broken_profile() {
-    let alone = "[profile.new]\ntimeout_s = 5\ncommand = \"b\"\nbrand_new_key = 1\n";
+    let alone = "[profile.new]\nzones = [\"local\", \"shared\", \"lan\", \"remote\"]\ntimeout_s = 5\ncommand = \"b\"\nbrand_new_key = 1\n";
     let want = parse_profiles(alone).unwrap_err().to_string();
     assert_eq!(parse_profiles(ONE_BROKEN).unwrap_err().to_string(), want);
 }
@@ -646,7 +683,7 @@ fn invalid_toml_still_refuses_the_whole_file() {
 
 #[test]
 fn a_full_link_to_a_broken_profile_breaks_the_linking_profile_only() {
-    let text = "[profile.a]\ntimeout_s = 5\ncommand = \"a\"\nfull = \"b\"\n[profile.b]\ntimeout_s = 5\ncommand = \"b\"\nnope = 1\n[profile.c]\ntimeout_s = 5\ncommand = \"c\"\n";
+    let text = "[profile.a]\nzones = [\"local\", \"shared\", \"lan\", \"remote\"]\ntimeout_s = 5\ncommand = \"a\"\nfull = \"b\"\n[profile.b]\nzones = [\"local\", \"shared\", \"lan\", \"remote\"]\ntimeout_s = 5\ncommand = \"b\"\nnope = 1\n[profile.c]\nzones = [\"local\", \"shared\", \"lan\", \"remote\"]\ntimeout_s = 5\ncommand = \"c\"\n";
     let file = lr_core::parse_profile_file(text).unwrap();
     let good: Vec<&str> = file.profiles.iter().map(|p| p.name.as_str()).collect();
     let bad: Vec<&str> = file.broken.iter().map(|b| b.name.as_str()).collect();
@@ -655,7 +692,7 @@ fn a_full_link_to_a_broken_profile_breaks_the_linking_profile_only() {
 
 #[test]
 fn a_zone_variant_with_other_step_names_lists_both_name_lists() {
-    let text = "[profile.p]\ntimeout_s = 5\ncommand = \"a\"\n[profile.p.zone.remote]\nsteps = [{ name = \"fetch\", command = \"f\", timeout_s = 1 }, { name = \"build\", command = \"b\", timeout_s = 1 }]\n";
+    let text = "[profile.p]\nzones = [\"local\", \"shared\", \"lan\", \"remote\"]\ntimeout_s = 5\ncommand = \"a\"\n[profile.p.zone.remote]\nsteps = [{ name = \"fetch\", command = \"f\", timeout_s = 1 }, { name = \"build\", command = \"b\", timeout_s = 1 }]\n";
     let err = parse_profiles(text).unwrap_err().to_string();
     assert!(
         err.contains("zone.remote has steps [fetch, build]"),
