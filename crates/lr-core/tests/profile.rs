@@ -1,4 +1,4 @@
-use lr_core::{parse_profiles, resolve_for_platform, Profile, ProfileError, StepState, Zone};
+use lr_core::{parse_profile_file, parse_profiles, resolve_for_platform, Profile, ProfileError, StepState, Zone};
 
 const SPEC_EXAMPLES: &str = r#"
 [profile.rust-unit]
@@ -663,4 +663,56 @@ fn a_zone_variant_with_other_step_names_lists_both_name_lists() {
     );
     assert!(err.contains("the common steps are [run]"), "{err}");
     assert!(err.contains("named `run`"), "{err}");
+}
+
+#[test]
+fn common_block_without_zone_is_refused() {
+    let text = "[profile.p]\ntimeout_s = 5\ncommand = \"a\"\n";
+    match parse_profiles(text).unwrap_err() {
+        ProfileError::Invalid {
+            profile,
+            field,
+            reason,
+        } => {
+            assert_eq!(profile, "p");
+            assert_eq!(field, "zones");
+            assert!(
+                reason.contains("zones = [\"local\", \"shared\"]"),
+                "{reason}"
+            );
+        }
+        other => panic!("expected Invalid, got {other:?}"),
+    }
+}
+
+#[test]
+fn zone_only_profile_needs_no_zone_key() {
+    let text = "[profile.p]\ntimeout_s = 5\n[profile.p.zone.local]\ncommand = \"a\"\n";
+    let p = one(text);
+    assert!(!p.common);
+    assert_eq!(p.zones, None);
+}
+
+#[test]
+fn needs_set_zones_satisfy_the_requirement() {
+    let listed = "[needs.n]\nzones = [\"local\"]\n[profile.p]\nneeds = \"n\"\ntimeout_s = 5\ncommand = \"a\"\n";
+    assert_eq!(one(listed).zones, Some(vec![Zone::Local]));
+    let max = "[needs.n]\nzone = \"lan\"\n[profile.p]\nneeds = \"n\"\ntimeout_s = 5\ncommand = \"a\"\n";
+    assert_eq!(one(max).zones, Some(Zone::up_to(Zone::Lan)));
+}
+
+#[test]
+fn zone_table_with_common_block_still_requires_key() {
+    let text = "[profile.p]\ntimeout_s = 5\ncommand = \"a\"\n[profile.p.zone.remote]\ncommand = \"b\"\n";
+    assert_eq!(invalid(text), ("p".into(), "zones".into()));
+}
+
+#[test]
+fn one_bad_profile_leaves_the_others_usable() {
+    let text = "[profile.bad]\ntimeout_s = 5\ncommand = \"a\"\n[profile.good]\ntimeout_s = 5\nzones = [\"local\"]\ncommand = \"b\"\n";
+    let file = parse_profile_file(text).unwrap();
+    assert_eq!(file.broken.len(), 1);
+    assert_eq!(file.broken[0].name, "bad");
+    assert_eq!(file.profiles.len(), 1);
+    assert_eq!(file.profiles[0].name, "good");
 }
