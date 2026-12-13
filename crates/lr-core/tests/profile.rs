@@ -187,7 +187,6 @@ command = \"  \"
 #[test]
 fn unknown_zone_rejected() {
     let text = "[profile.p]
-zones = [\"local\", \"shared\", \"lan\", \"remote\"]
 timeout_s = 9
 command = \"a\"
 zone = \"moon\"
@@ -490,7 +489,6 @@ programs = ["git", "adb", { name = "gradle", check = "gradle --version" }]
 fn project_fields_cache_services_secrets_zone_parse() {
     let text = r#"
 [profile.p]
-zones = ["local", "shared", "lan", "remote"]
 command = "x"
 timeout_s = 1
 cache = ["gradle", "cargo"]
