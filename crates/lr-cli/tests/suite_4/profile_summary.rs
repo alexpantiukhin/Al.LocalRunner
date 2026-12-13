@@ -128,7 +128,9 @@ fn a_command_profile_is_summarized() {
         "{l:?}"
     );
     assert!(l.contains(&"  command: cargo test".to_string()));
-    assert!(l.contains(&"  resources: mem 4096 MB, cpu 2".to_string()));
+    assert!(l.contains(
+        &"  resources: mem 4096 MB, cpu 2, zones local, shared, lan, remote".to_string()
+    ));
 }
 
 #[test]
@@ -147,7 +149,7 @@ fn platforms_and_platform_tables_mean_with_platforms() {
     let texts = [
         "[profile.p]\nzones = [\"local\", \"shared\", \"lan\", \"remote\"]\ncommand = \"true\"\ntimeout_s = 5\nplatforms = [\"linux\"]\n",
         "[profile.p]\nzones = [\"local\", \"shared\", \"lan\", \"remote\"]\ncommand = \"true\"\ntimeout_s = 5\n[profile.p.platform.ios]\ncommand = \"true\"\n",
-        "[needs.n]\nplatforms = [\"linux\"]\n[profile.p]\ncommand = \"true\"\ntimeout_s = 5\nneeds = \"n\"\n",
+        "[needs.n]\nplatforms = [\"linux\"]\nzones = [\"local\", \"shared\", \"lan\", \"remote\"]\n[profile.p]\ncommand = \"true\"\ntimeout_s = 5\nneeds = \"n\"\n",
     ];
     for text in texts {
         let p = summarize(&parse_profiles(text).unwrap()[0]);
@@ -162,7 +164,7 @@ fn arguments_and_missing_resources() {
         "[profile.t]\nzones = [\"local\", \"shared\", \"lan\", \"remote\"]\ncommand = \"cargo test {target}\"\ntimeout_s = 60\n[profile.t.args.target]\n";
     let l = lines(text);
     assert!(l.contains(&"  arguments: target".to_string()), "{l:?}");
-    assert!(l.contains(&"  resources: none declared".to_string()));
+    assert!(l.contains(&"  resources: zones local, shared, lan, remote".to_string()));
 }
 
 #[test]
@@ -269,7 +271,10 @@ command = \"echo hello remote\"
         "{l:?}"
     );
     assert!(
-        l.contains(&"  resources: tags vps, exclusive gpu, programs git".to_string()),
+        l.contains(
+            &"  resources: tags vps, exclusive gpu, programs git, zones local, shared, lan, remote"
+                .to_string()
+        ),
         "{l:?}"
     );
     assert!(!l.iter().any(|x| x.contains("none declared")), "{l:?}");

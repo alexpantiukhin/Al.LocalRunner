@@ -45,12 +45,12 @@ mem_mb = 1024
 zones = ["local"]
 
 [profile.remote]
-zones = ["local", "shared", "lan", "remote"]
 cpu = 1
 command = "make check"
 timeout_s = 900
 mem_mb = 2048
 platforms = ["linux"]
+zones = ["local", "shared", "lan", "remote"]
 
 [profile.remote.zone.lan]
 command = "make check"
@@ -73,12 +73,12 @@ default = "all"
 pattern = "[a-z-]+"
 
 [profile.targeted-remote]
-zones = ["local", "shared", "lan", "remote"]
 mem_mb = 256
 cpu = 1
 command = "cargo test {target}"
 timeout_s = 600
 platforms = ["linux"]
+zones = ["local", "shared", "lan", "remote"]
 
 [profile.targeted-remote.zone.lan]
 command = "cargo test {target}"
@@ -106,12 +106,12 @@ command = "docker exec b cargo test {target}"
 command = "git fetch origin {target} && cargo test {target}"
 
 [profile.targeted-override]
-zones = ["local", "shared", "lan", "remote"]
 mem_mb = 256
 cpu = 1
 command = "cargo test {target}"
 timeout_s = 600
 platforms = ["linux"]
+zones = ["local", "shared", "lan", "remote"]
 
 [profile.targeted-override.args.target]
 default = "all"

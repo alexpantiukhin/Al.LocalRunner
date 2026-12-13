@@ -1,4 +1,7 @@
-use lr_core::{parse_profile_file, parse_profiles, resolve_for_platform, Profile, ProfileError, StepState, Zone};
+use lr_core::{
+    parse_profile_file, parse_profiles, resolve_for_platform, Profile, ProfileError, StepState,
+    Zone,
+};
 
 const SPEC_EXAMPLES: &str = r#"
 [profile.rust-unit]
@@ -87,7 +90,9 @@ timeout_s = 10
 
 #[test]
 fn a_profile_without_timeout_memory_and_cpu_leaves_them_to_the_run() {
-    let u = one("[profile.p]\nzones = [\"local\", \"shared\", \"lan\", \"remote\"]\ncommand = \"a\"\n").undeclared();
+    let u =
+        one("[profile.p]\nzones = [\"local\", \"shared\", \"lan\", \"remote\"]\ncommand = \"a\"\n")
+            .undeclared();
     assert!(u.timeout && u.mem && u.cpu);
     let p = one("[profile.p]\nzones = [\"local\", \"shared\", \"lan\", \"remote\"]\ncommand = \"a\"\ntimeout_s = 9\nmem_mb = 1\ncpu = 1\n");
     assert!(p.undeclared().is_empty());
@@ -732,13 +737,15 @@ fn zone_only_profile_needs_no_zone_key() {
 fn needs_set_zones_satisfy_the_requirement() {
     let listed = "[needs.n]\nzones = [\"local\"]\n[profile.p]\nneeds = \"n\"\ntimeout_s = 5\ncommand = \"a\"\n";
     assert_eq!(one(listed).zones, Some(Zone::up_to(Zone::Local)));
-    let max = "[needs.n]\nzone = \"lan\"\n[profile.p]\nneeds = \"n\"\ntimeout_s = 5\ncommand = \"a\"\n";
+    let max =
+        "[needs.n]\nzone = \"lan\"\n[profile.p]\nneeds = \"n\"\ntimeout_s = 5\ncommand = \"a\"\n";
     assert_eq!(one(max).zones, Some(Zone::up_to(Zone::Lan)));
 }
 
 #[test]
 fn zone_table_with_common_block_still_requires_key() {
-    let text = "[profile.p]\ntimeout_s = 5\ncommand = \"a\"\n[profile.p.zone.remote]\ncommand = \"b\"\n";
+    let text =
+        "[profile.p]\ntimeout_s = 5\ncommand = \"a\"\n[profile.p.zone.remote]\ncommand = \"b\"\n";
     assert_eq!(invalid(text), ("p".into(), "zones".into()));
 }
 

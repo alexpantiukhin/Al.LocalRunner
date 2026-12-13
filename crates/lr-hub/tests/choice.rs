@@ -7,7 +7,7 @@ use lr_proto::{CliRead, CliReply, CliRequest, ReadReply, ReadRequest, ReasonCode
 
 fn lan_only(rig: &Rig) {
     let profiles = PROFILES.replace(
-        "platforms = [\"linux\"]",
+        "platforms = [\"linux\"]\nzones = [\"local\", \"shared\", \"lan\", \"remote\"]",
         "platforms = [\"linux\"]\nzones = [\"local\", \"shared\", \"lan\"]",
     );
     rig.files.put(

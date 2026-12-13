@@ -7,7 +7,7 @@ use lr_proto::{QueueEvent, ReasonCode};
 
 fn helper_profile(name: &str, mode: Mode, gate: &Gate, timeout_s: u64) -> String {
     format!(
-        "[profile.{name}]\ncommand = {}\ntimeout_s = {timeout_s}\nmem_mb = 256\ncpu = 1\n",
+        "[profile.{name}]\nzones = [\"local\", \"shared\", \"lan\", \"remote\"]\ncommand = {}\ntimeout_s = {timeout_s}\nmem_mb = 256\ncpu = 1\n",
         toml_str(&gate.command(mode, name))
     )
 }

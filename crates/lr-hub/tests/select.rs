@@ -144,7 +144,7 @@ async fn an_order_that_no_registered_runner_fits_is_still_refused_with_the_figur
 async fn zone_limited_order_never_queries_remote() {
     let mut rig = Rig::new();
     let profiles = PROFILES.replace(
-        "platforms = [\"linux\"]",
+        "platforms = [\"linux\"]\nzones = [\"local\", \"shared\", \"lan\", \"remote\"]",
         "platforms = [\"linux\"]\nzones = [\"local\", \"shared\", \"lan\"]",
     );
     rig.files.put(

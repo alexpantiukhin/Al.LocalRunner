@@ -362,12 +362,7 @@ fn runner_farther_than_profile_zone_does_not_satisfy() {
 
 #[test]
 fn a_zoned_profile_without_zone_variants_runs_in_local_and_shared_only() {
-    let zoned = BASIC.replace(
-        "cpu = 2",
-        "cpu = 2
-zones = [\"local\", \"shared\", \"lan\", \"remote\"]",
-    );
-    let r = req(&zoned, Some("linux"));
+    let r = req(BASIC, Some("linux"));
     assert_eq!(
         r.zones,
         Some([Zone::Local, Zone::Shared].into_iter().collect())
@@ -453,9 +448,8 @@ steps = [{ name = \"other\", command = \"y\", timeout_s = 9 }]
 #[test]
 fn the_zones_key_narrows_the_zones_and_excludes_the_legacy_zone_key() {
     let narrowed = VARIANTS.replace(
-        "mem_mb = 4096",
-        "mem_mb = 4096
-zones = [\"local\", \"lan\"]",
+        "zones = [\"local\", \"shared\", \"lan\", \"remote\"]",
+        "zones = [\"local\", \"lan\"]",
     );
     let r = req(&narrowed, Some("linux"));
     assert_eq!(

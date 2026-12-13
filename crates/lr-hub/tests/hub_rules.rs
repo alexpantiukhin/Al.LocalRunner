@@ -67,7 +67,7 @@ async fn a_broker_zone_is_remote_until_reported_and_the_local_broker_is_always_l
 async fn a_broker_that_reports_no_zone_never_takes_a_lan_limited_order() {
     let mut rig = Rig::new();
     let profiles = PROFILES.replace(
-        "platforms = [\"linux\"]",
+        "platforms = [\"linux\"]\nzones = [\"local\", \"shared\", \"lan\", \"remote\"]",
         "platforms = [\"linux\"]\nzones = [\"local\", \"shared\", \"lan\"]",
     );
     rig.files.put(

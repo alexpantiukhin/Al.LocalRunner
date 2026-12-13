@@ -183,11 +183,21 @@ pub fn push_origin(dir: &TempDir, repo: &Path) {
     common::git(repo, &["push", "-q", "-u", "origin", "HEAD"]);
 }
 
+/// The `zones` line of a helper profile: every zone, unless `extra` names its own.
+pub fn default_zones(extra: &str) -> &'static str {
+    if extra.contains("zones") {
+        ""
+    } else {
+        "zones = [\"local\", \"shared\", \"lan\", \"remote\"]\n"
+    }
+}
+
 /// A profile whose step is the waiting helper `name` of `gate`; `extra` adds lines such as
 /// `mem_mb`.
 pub fn held_profile(name: &str, gate: &Gate, timeout_s: u64, extra: &str) -> String {
     format!(
-        "[profile.{name}]\nzones = [\"local\", \"shared\", \"lan\", \"remote\"]\ncommand = {}\ntimeout_s = {timeout_s}\n{extra}",
+        "[profile.{name}]\n{}command = {}\ntimeout_s = {timeout_s}\n{extra}",
+        default_zones(extra),
         toml_str(&gate.command(Mode::Wait, name))
     )
 }
@@ -227,7 +237,10 @@ pub fn echo_far_profile(name: &str, text: &str, timeout_s: u64, extra: &str) -> 
 
 /// A profile that prints `text` and ends.
 pub fn echo_profile(name: &str, text: &str, timeout_s: u64, extra: &str) -> String {
-    format!("[profile.{name}]\nzones = [\"local\", \"shared\", \"lan\", \"remote\"]\ncommand = \"echo {text}\"\ntimeout_s = {timeout_s}\n{extra}")
+    format!(
+        "[profile.{name}]\n{}command = \"echo {text}\"\ntimeout_s = {timeout_s}\n{extra}",
+        default_zones(extra)
+    )
 }
 
 pub fn alive(process: (u32, u64)) -> bool {
