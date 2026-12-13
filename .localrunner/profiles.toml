@@ -1,4 +1,5 @@
 [profile.rust-unit]
+zones     = ["local", "shared", "lan", "remote"]
 command   = "python .github/scripts/test_budget.py cargo test --workspace --locked --no-fail-fast -j 3"
 timeout_s = 1800
 mem_mb    = 8192
@@ -8,6 +9,7 @@ programs  = ["node"]
 cache     = ["target"]
 
 [profile.rust-build]
+zones     = ["local", "shared", "lan", "remote"]
 command   = "cargo build -p lr-cli --locked"
 timeout_s = 1200
 mem_mb    = 8192
@@ -16,6 +18,7 @@ tags      = ["cargo"]
 cache     = ["target"]
 
 [profile.rust-test-all]
+zones     = ["local", "shared", "lan", "remote"]
 command   = "cargo test --workspace --locked --no-fail-fast -j 2"
 timeout_s = 1800
 mem_mb    = 5120
@@ -25,6 +28,7 @@ programs  = ["node"]
 cache     = ["target"]
 
 [profile.skills-lint]
+zones     = ["local", "shared", "lan", "remote"]
 command   = "cargo test -p lr-cli --locked --test skills_lint"
 timeout_s = 600
 mem_mb    = 4096
@@ -33,6 +37,7 @@ tags      = ["cargo"]
 cache     = ["target"]
 
 [profile.rust-gate]
+zones     = ["local", "shared", "lan", "remote"]
 timeout_s = 3600
 mem_mb    = 8192
 cpu       = 4
@@ -46,6 +51,7 @@ steps = [
 ]
 
 [profile.rust-fmt]
+zones     = ["local", "shared", "lan", "remote"]
 command   = "python .github/scripts/fmt_check.py"
 timeout_s = 600
 mem_mb    = 1024
@@ -53,6 +59,7 @@ cpu       = 1
 tags      = ["cargo"]
 
 [profile.rust-stress]
+zones     = ["local", "shared"]
 command   = "python .github/scripts/repeat.py {count} cargo test --locked -p {pkg} {? --{target}} {? --test {test}} {? {filter}}"
 timeout_s = 1800
 mem_mb    = 6144
@@ -77,6 +84,7 @@ pattern = "lib|bins|doc"
 pattern = "[A-Za-z0-9_:]+"
 
 [profile.rust-clean]
+zones     = ["local", "shared"]
 steps = [
   { name = "tool",  command = "cargo sweep --version", timeout_s = 60 },
   { name = "sweep", command = "cargo sweep --time {days}", timeout_s = 900 },
@@ -92,6 +100,7 @@ pattern = "[0-9]+"
 default = "14"
 
 [profile.rust-fmt-fix]
+zones     = ["local"]
 command   = "python .github/scripts/fmt_check.py --fix"
 timeout_s = 120
 mem_mb    = 1024
@@ -99,6 +108,7 @@ cpu       = 1
 tags      = ["cargo"]
 
 [profile.ci-docs]
+zones     = ["local", "shared", "lan", "remote"]
 command   = "python .github/scripts/docs_pair.py"
 timeout_s = 60
 mem_mb    = 256
@@ -106,6 +116,7 @@ cpu       = 1
 tags      = ["cargo"]
 
 [profile.ci-workflows]
+zones     = ["local"]
 timeout_s = 300
 mem_mb    = 512
 cpu       = 1
@@ -117,6 +128,7 @@ steps = [
 ]
 
 [profile.rust-test]
+zones     = ["local", "shared", "lan", "remote"]
 command   = "cargo test --locked --no-fail-fast -j 2 {? -p {pkg}} {? --features {features}} {? --{target}} {? --test {test}} {? {filter}}"
 full      = "rust-unit"
 tags      = ["cargo"]
@@ -124,6 +136,7 @@ programs  = ["node"]
 cache     = ["target"]
 
 [profile.rust-deny]
+zones     = ["local", "shared", "lan", "remote"]
 command   = "cargo deny check licenses"
 timeout_s = 600
 mem_mb    = 1024
@@ -146,6 +159,7 @@ pattern = "[a-z0-9_,-]+"
 pattern = "[A-Za-z0-9_:]+"
 
 [profile.rust-clippy]
+zones     = ["local", "shared", "lan", "remote"]
 command   = "cargo clippy --workspace --all-targets --locked -- -D warnings"
 timeout_s = 1200
 mem_mb    = 8192
