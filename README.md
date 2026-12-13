@@ -172,6 +172,7 @@ The skills never raise rights on their own and never print join codes or tokens.
    [profile.hello]
    command   = "echo hello from localrunner"   # on Windows: "cmd /c echo hello from localrunner"
    timeout_s = 60
+   zones     = ["local", "shared"]
    ```
 
 4. Run it, look at the result, stop everything:
@@ -280,7 +281,7 @@ ttl_hours = 24                                  # how long an order waits for a 
 on_expire = "fail"                              # fail | keep
 ```
 
-Without the file the defaults apply. An order limited to the zone `local` (`zones = ["local"]` in the profile or `--zones local`) goes only to a broker on that machine. On the broker's machine the hub does not join by code: the broker lets local users in by the `[[local_user]]` list in `policy.toml` (`install` adds you). Commands for working with jobs: see [Usage](#usage).
+Without the file the defaults apply. The zones a profile may run in are named by the profile itself (`zone` / `zones`, required, see the fields table below). An order limited to the zone `local` (`zones = ["local"]` in the profile or `--zones local`) goes only to a broker on that machine. On the broker's machine the hub does not join by code: the broker lets local users in by the `[[local_user]]` list in `policy.toml` (`install` adds you). Commands for working with jobs: see [Usage](#usage).
 
 ## Broker
 
@@ -592,9 +593,11 @@ timeout_s = 900                     # or leave to the run: --timeout
 mem_mb    = 4096
 cpu       = 4
 tags      = ["cargo"]
+zones     = ["local", "shared"]
 
 [profile.rust-gate]
 timeout_s = 1800
+zones     = ["local", "shared"]
 steps = [
   { name = "fmt",  command = "cargo fmt --all --check", timeout_s = 120 },
   { name = "test", command = "cargo test --workspace",  timeout_s = 900, mem_mb = 8192 },
@@ -618,7 +621,7 @@ A profile has either `command` or `steps`. A failed step stops the job; `continu
 | `cache` | no | empty | named runner caches kept between runs of the project; The timeout must cover a cold cache: the first run after the cache key changed (a new client, project or cache name, or a cleaned cache) builds everything from scratch, while a warm run fits the same `timeout_s`. A cold-cache timeout is the one that happens on the first run only, in a step that is slow and not hung (its output keeps coming until the cut), and passes on the next run with the same profile. |
 | `services` | no | empty | runner services the job needs |
 | `secrets` | no | empty | secret names (never values); the policy decides who may request them |
-| `zone` / `zones` | no | every zone | the farthest allowed zone, or the list of allowed zones; never both |
+| `zone` / `zones` | yes, for a profile with `command` or `steps` | none | the farthest allowed zone (`zone = "shared"` means `local` and `shared`), or the list of allowed zones (`zones = ["local", "shared"]`); never both. Every zone is written out: `zones = ["local", "shared", "lan", "remote"]`. The common `command` or `steps` run only in `local` and `shared`; `lan` and `remote` get code only from their own `[profile.X.zone.<zone>]` block or a variant, and a list that names zones without steps is narrowed to the zones that have steps. A profile with a common block and neither key is refused, that profile only (the others stay usable), with `a profile with `command` or `steps` must name its zones, for example zones = ["local", "shared"] (every zone: ["local", "shared", "lan", "remote"])`: add the key. A profile made only of `[profile.X.zone.<zone>]` blocks needs no key, and `zone` or `zones` inherited from a `[needs.X]` set counts as set |
 | `variant.<name>` | no | none | `[profile.X.variant.<name>]` with `when = { zone = [...], os = [...], tags = [...], programs = [...], runner = [...] }` and `command` or `steps`: the steps of the runners that match every key given (each key a list, any value of it); the first match in name order wins, a profile without a match keeps the steps of the runner's zone or the common steps; a variant keeps the step names of the common steps. Use it when one zone holds machines that need different commands (for example Windows and Linux runners in `remote`) |
 | `needs` | no | none | name of a `[needs.<name>]` set to inherit from; the profile's own fields win |
 | `args.<name>` | no | none | a named argument filled with `--arg name=value` |
