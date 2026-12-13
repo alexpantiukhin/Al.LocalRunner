@@ -78,6 +78,7 @@ async fn all_roles_start_from_wiring_on_loopback() {
     std::fs::write(
         repo.join(".localrunner").join("profiles.toml"),
         "[profile.unit]
+zones = [\"local\", \"shared\", \"lan\", \"remote\"]
 command = \"echo wired\"
 timeout_s = 60
 mem_mb = 256

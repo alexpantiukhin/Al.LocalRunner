@@ -4,6 +4,7 @@ use lr_cli::commands::profile_summary::{
 
 const FILE: &str = r#"
 [profile.db]
+zones = ["local", "shared", "lan", "remote"]
 command = "run {? --x {x}}"
 timeout_s = 60
 services = ["postgres"]

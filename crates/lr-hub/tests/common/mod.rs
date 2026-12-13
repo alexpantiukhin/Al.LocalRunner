@@ -31,6 +31,7 @@ pub const ORIGIN: &str = "https://example.org/acme/app.git";
 
 pub const PROFILES: &str = r#"
 [profile.unit]
+zones = ["local", "shared", "lan", "remote"]
 cpu = 1
 command = "make test"
 timeout_s = 600
@@ -44,6 +45,7 @@ mem_mb = 1024
 zones = ["local"]
 
 [profile.remote]
+zones = ["local", "shared", "lan", "remote"]
 cpu = 1
 command = "make check"
 timeout_s = 900
@@ -57,6 +59,7 @@ command = "make check"
 command = "make check"
 
 [profile.targeted]
+zones = ["local", "shared", "lan", "remote"]
 cpu = 1
 command = "cargo test {? -p {pkg}} {target}"
 timeout_s = 600
@@ -70,6 +73,7 @@ default = "all"
 pattern = "[a-z-]+"
 
 [profile.targeted-remote]
+zones = ["local", "shared", "lan", "remote"]
 mem_mb = 256
 cpu = 1
 command = "cargo test {target}"
@@ -86,6 +90,7 @@ command = "cargo test {target}"
 default = "all"
 
 [profile.zoned]
+zones = ["local", "shared", "lan", "remote"]
 cpu = 1
 command = "cargo test {target}"
 timeout_s = 600
@@ -101,6 +106,7 @@ command = "docker exec b cargo test {target}"
 command = "git fetch origin {target} && cargo test {target}"
 
 [profile.targeted-override]
+zones = ["local", "shared", "lan", "remote"]
 mem_mb = 256
 cpu = 1
 command = "cargo test {target}"

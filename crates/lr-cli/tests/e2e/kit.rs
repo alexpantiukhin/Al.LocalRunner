@@ -187,7 +187,7 @@ pub fn push_origin(dir: &TempDir, repo: &Path) {
 /// `mem_mb`.
 pub fn held_profile(name: &str, gate: &Gate, timeout_s: u64, extra: &str) -> String {
     format!(
-        "[profile.{name}]\ncommand = {}\ntimeout_s = {timeout_s}\n{extra}",
+        "[profile.{name}]\nzones = [\"local\", \"shared\", \"lan\", \"remote\"]\ncommand = {}\ntimeout_s = {timeout_s}\n{extra}",
         toml_str(&gate.command(Mode::Wait, name))
     )
 }
@@ -227,7 +227,7 @@ pub fn echo_far_profile(name: &str, text: &str, timeout_s: u64, extra: &str) -> 
 
 /// A profile that prints `text` and ends.
 pub fn echo_profile(name: &str, text: &str, timeout_s: u64, extra: &str) -> String {
-    format!("[profile.{name}]\ncommand = \"echo {text}\"\ntimeout_s = {timeout_s}\n{extra}")
+    format!("[profile.{name}]\nzones = [\"local\", \"shared\", \"lan\", \"remote\"]\ncommand = \"echo {text}\"\ntimeout_s = {timeout_s}\n{extra}")
 }
 
 pub fn alive(process: (u32, u64)) -> bool {

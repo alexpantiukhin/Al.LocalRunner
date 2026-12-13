@@ -101,9 +101,9 @@ fn any_requirements() -> lr_core::Requirements {
 }
 
 const UNIT: &str =
-    "[profile.unit]\ncommand = \"cargo test\"\ntimeout_s = 60\nmem_mb = 512\ncpu = 1\n";
+    "[profile.unit]\nzones = [\"local\", \"shared\", \"lan\", \"remote\"]\ncommand = \"cargo test\"\ntimeout_s = 60\nmem_mb = 512\ncpu = 1\n";
 
-const SHIP: &str = "[profile.ship]\ncommand = \"make {what}\"\ntimeout_s = 60\nmem_mb = 512\ncpu = 1\n[profile.ship.args.what]\none_of = [\"build\", \"deploy\"]\ndefault = \"build\"\n";
+const SHIP: &str = "[profile.ship]\nzones = [\"local\", \"shared\", \"lan\", \"remote\"]\ncommand = \"make {what}\"\ntimeout_s = 60\nmem_mb = 512\ncpu = 1\n[profile.ship.args.what]\none_of = [\"build\", \"deploy\"]\ndefault = \"build\"\n";
 
 fn lines(text: &str) -> Vec<String> {
     let list: Vec<_> = parse_profiles(text)
@@ -117,7 +117,7 @@ fn lines(text: &str) -> Vec<String> {
 #[test]
 fn a_command_profile_is_summarized() {
     let text =
-        "[profile.unit]\ncommand = \"cargo test\"\ntimeout_s = 900\nmem_mb = 4096\ncpu = 2\n";
+        "[profile.unit]\nzones = [\"local\", \"shared\", \"lan\", \"remote\"]\ncommand = \"cargo test\"\ntimeout_s = 900\nmem_mb = 4096\ncpu = 2\n";
     let p = summarize(&parse_profiles(text).unwrap()[0]);
     assert_eq!(p.command.as_deref(), Some("cargo test"));
     assert!(p.steps.is_empty());
@@ -133,7 +133,7 @@ fn a_command_profile_is_summarized() {
 
 #[test]
 fn a_steps_profile_lists_every_step() {
-    let text = "[profile.gate]\ntimeout_s = 600\nsteps = [\n  { name = \"lint\", command = \"cargo clippy\", timeout_s = 60 },\n  { name = \"test\", command = \"cargo test\", timeout_s = 300 },\n]\n";
+    let text = "[profile.gate]\nzones = [\"local\", \"shared\", \"lan\", \"remote\"]\ntimeout_s = 600\nsteps = [\n  { name = \"lint\", command = \"cargo clippy\", timeout_s = 60 },\n  { name = \"test\", command = \"cargo test\", timeout_s = 300 },\n]\n";
     let l = lines(text);
     assert!(
         l.contains(&"  step lint: cargo clippy (timeout 60 s)".to_string()),
@@ -145,8 +145,8 @@ fn a_steps_profile_lists_every_step() {
 #[test]
 fn platforms_and_platform_tables_mean_with_platforms() {
     let texts = [
-        "[profile.p]\ncommand = \"true\"\ntimeout_s = 5\nplatforms = [\"linux\"]\n",
-        "[profile.p]\ncommand = \"true\"\ntimeout_s = 5\n[profile.p.platform.ios]\ncommand = \"true\"\n",
+        "[profile.p]\nzones = [\"local\", \"shared\", \"lan\", \"remote\"]\ncommand = \"true\"\ntimeout_s = 5\nplatforms = [\"linux\"]\n",
+        "[profile.p]\nzones = [\"local\", \"shared\", \"lan\", \"remote\"]\ncommand = \"true\"\ntimeout_s = 5\n[profile.p.platform.ios]\ncommand = \"true\"\n",
         "[needs.n]\nplatforms = [\"linux\"]\n[profile.p]\ncommand = \"true\"\ntimeout_s = 5\nneeds = \"n\"\n",
     ];
     for text in texts {
@@ -159,7 +159,7 @@ fn platforms_and_platform_tables_mean_with_platforms() {
 #[test]
 fn arguments_and_missing_resources() {
     let text =
-        "[profile.t]\ncommand = \"cargo test {target}\"\ntimeout_s = 60\n[profile.t.args.target]\n";
+        "[profile.t]\nzones = [\"local\", \"shared\", \"lan\", \"remote\"]\ncommand = \"cargo test {target}\"\ntimeout_s = 60\n[profile.t.args.target]\n";
     let l = lines(text);
     assert!(l.contains(&"  arguments: target".to_string()), "{l:?}");
     assert!(l.contains(&"  resources: none declared".to_string()));
@@ -167,14 +167,14 @@ fn arguments_and_missing_resources() {
 
 #[test]
 fn the_summary_serializes_with_snake_case_keys() {
-    let text = "[profile.t]\ncommand = \"true\"\ntimeout_s = 5\n";
+    let text = "[profile.t]\nzones = [\"local\", \"shared\", \"lan\", \"remote\"]\ncommand = \"true\"\ntimeout_s = 5\n";
     let v = serde_json::to_value(summarize(&parse_profiles(text).unwrap()[0])).unwrap();
     assert!(v.get("platform_mode").is_some() && v.get("timeout_s").is_some());
 }
 
 #[test]
 fn the_verdict_needs_a_profile_and_good_secrets() {
-    let text = "[profile.t]\ncommand = \"true\"\ntimeout_s = 5\n";
+    let text = "[profile.t]\nzones = [\"local\", \"shared\", \"lan\", \"remote\"]\ncommand = \"true\"\ntimeout_s = 5\n";
     let profiles = parse_profiles(text).unwrap();
     assert!(!verdict(&[], true));
     assert!(!verdict(&profiles, false));
@@ -183,7 +183,7 @@ fn the_verdict_needs_a_profile_and_good_secrets() {
 
 #[test]
 fn labels_are_listed_and_serialized() {
-    let text = "[profile.t]\ncommand = \"true\"\ntimeout_s = 5\nlabels = [\"work\", \"release\"]\n";
+    let text = "[profile.t]\nzones = [\"local\", \"shared\", \"lan\", \"remote\"]\ncommand = \"true\"\ntimeout_s = 5\nlabels = [\"work\", \"release\"]\n";
     let l = lines(text);
     assert!(l.contains(&"  labels: release, work".to_string()), "{l:?}");
     let v = serde_json::to_value(summarize(&parse_profiles(text).unwrap()[0])).unwrap();
@@ -191,6 +191,7 @@ fn labels_are_listed_and_serialized() {
 }
 
 const GLUED: &str = "[profile.t]
+zones = [\"local\", \"shared\", \"lan\", \"remote\"]
 command = \"cargo test --no-fail-fast{? -p {pkg}}\"
 timeout_s = 60
 [profile.t.args.pkg]
@@ -215,6 +216,7 @@ fn an_optional_segment_is_shown_expanded_with_every_argument_and_with_none() {
 #[test]
 fn a_required_argument_that_is_missing_is_reported_in_the_no_argument_case() {
     let text = "[profile.t]
+zones = [\"local\", \"shared\", \"lan\", \"remote\"]
 command = \"cargo test {pkg}{? -- {filter}}\"
 timeout_s = 60
 [profile.t.args.pkg]
@@ -237,6 +239,7 @@ pattern = \"[a-z]+\"
 #[test]
 fn a_profile_without_an_optional_segment_has_no_expansions() {
     let text = "[profile.t]
+zones = [\"local\", \"shared\", \"lan\", \"remote\"]
 command = \"cargo test {pkg}\"
 timeout_s = 60
 [profile.t.args.pkg]
@@ -251,6 +254,7 @@ default = \"core\"
 #[test]
 fn zone_variants_and_declared_resources_are_shown() {
     let text = "[profile.hello]
+zones = [\"local\", \"shared\", \"lan\", \"remote\"]
 command = \"echo hello local\"
 timeout_s = 60
 tags = [\"vps\"]
@@ -277,6 +281,7 @@ command = \"echo hello remote\"
 #[test]
 fn zone_variant_with_steps_lists_each_step() {
     let text = "[profile.g]
+zones = [\"local\", \"shared\", \"lan\", \"remote\"]
 timeout_s = 60
 steps = [{ name = \"a\", command = \"x\", timeout_s = 5 }]
 [profile.g.zone.lan]
@@ -292,6 +297,7 @@ steps = [{ name = \"a\", command = \"y\", timeout_s = 5 }]
 #[test]
 fn variants_are_shown_with_their_filter() {
     let text = "[profile.t]
+zones = [\"local\", \"shared\", \"lan\", \"remote\"]
 timeout_s = 60
 command = \"echo common\"
 [profile.t.variant.linux-remote]
@@ -309,7 +315,7 @@ command = \"sh run.sh\"
 
 #[test]
 fn a_profile_that_leaves_values_to_the_run_says_which_flags_and_names_the_bound() {
-    let text = "[profile.all]\ncommand = \"cargo test\"\ntimeout_s = 900\nmem_mb = 4096\ncpu = 2\n[profile.one]\ncommand = \"cargo test {t}\"\nfull = \"all\"\n[profile.one.args.t]\n[profile.lone]\ncommand = \"cargo test\"\ntimeout_s = 60\n";
+    let text = "[profile.all]\nzones = [\"local\", \"shared\", \"lan\", \"remote\"]\ncommand = \"cargo test\"\ntimeout_s = 900\nmem_mb = 4096\ncpu = 2\n[profile.one]\nzones = [\"local\", \"shared\", \"lan\", \"remote\"]\ncommand = \"cargo test {t}\"\nfull = \"all\"\n[profile.one.args.t]\n[profile.lone]\nzones = [\"local\", \"shared\", \"lan\", \"remote\"]\ncommand = \"cargo test\"\ntimeout_s = 60\n";
     let list: Vec<_> = parse_profiles(text)
         .unwrap()
         .iter()
@@ -469,7 +475,7 @@ async fn profile_check_zones_narrow_the_requirements_sent_to_the_hub() {
 async fn profile_check_a_profile_that_cannot_make_an_order_says_why_and_asks_nothing() {
     let (client, seen) = fake_hub(&["home"], two_brokers()).await;
     let text =
-        "[profile.multi]\ncommand = \"true\"\ntimeout_s = 5\nplatforms = [\"linux\", \"macos\"]\n";
+        "[profile.multi]\nzones = [\"local\", \"shared\", \"lan\", \"remote\"]\ncommand = \"true\"\ntimeout_s = 5\nplatforms = [\"linux\", \"macos\"]\n";
     let list = hub_fits(&client, &parse_profiles(text).unwrap(), &Shape::default())
         .await
         .unwrap();
@@ -487,7 +493,7 @@ async fn profile_check_a_profile_that_cannot_make_an_order_says_why_and_asks_not
         .all(|r| !matches!(r, CliRequest::Read(_))));
 }
 
-const NARROW: &str = "[profile.all]\ncommand = \"cargo test\"\ntimeout_s = 900\nmem_mb = 4096\ncpu = 4\n[profile.one]\ncommand = \"cargo test {t}\"\nfull = \"all\"\n[profile.one.args.t]\ndefault = \"x\"\n";
+const NARROW: &str = "[profile.all]\nzones = [\"local\", \"shared\", \"lan\", \"remote\"]\ncommand = \"cargo test\"\ntimeout_s = 900\nmem_mb = 4096\ncpu = 4\n[profile.one]\nzones = [\"local\", \"shared\", \"lan\", \"remote\"]\ncommand = \"cargo test {t}\"\nfull = \"all\"\n[profile.one.args.t]\ndefault = \"x\"\n";
 
 fn one() -> Vec<lr_core::Profile> {
     parse_profiles(NARROW)
@@ -605,8 +611,8 @@ async fn profile_check_flags_of_the_run_on_a_profile_that_declares_them_change_t
     );
 }
 
-const LISTED: &str = "[profile.p]\ncommand = \"true\"\ntimeout_s = 5\nplatforms = [\"linux\"]\n[profile.p.platform.ios]\ncommand = \"true\"\n";
-const UNLISTED: &str = "[profile.q]\ncommand = \"true\"\ntimeout_s = 5\n";
+const LISTED: &str = "[profile.p]\nzones = [\"local\", \"shared\", \"lan\", \"remote\"]\ncommand = \"true\"\ntimeout_s = 5\nplatforms = [\"linux\"]\n[profile.p.platform.ios]\ncommand = \"true\"\n";
+const UNLISTED: &str = "[profile.q]\nzones = [\"local\", \"shared\", \"lan\", \"remote\"]\ncommand = \"true\"\ntimeout_s = 5\n";
 
 #[test]
 fn profile_check_refuses_an_unknown_platform() {

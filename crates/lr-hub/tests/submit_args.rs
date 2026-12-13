@@ -11,6 +11,7 @@ fn run() -> lr_hub::RunResources {
 
 const NARROW: &str = "
 [profile.narrow]
+zones = [\"local\", \"shared\", \"lan\", \"remote\"]
 command = \"cargo test {target}\"
 full = \"unit\"
 

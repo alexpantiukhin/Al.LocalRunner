@@ -4,11 +4,13 @@ use std::collections::BTreeMap;
 
 const PROFILES: &str = r#"
 [profile.build]
+zones = ["local", "shared", "lan", "remote"]
 command = "cargo build"
 timeout_s = 60
 secrets = ["registry_cred"]
 
 [profile.plain]
+zones = ["local", "shared", "lan", "remote"]
 command = "true"
 timeout_s = 5
 "#;

@@ -13,7 +13,7 @@ fn a_typo_section_is_reported_and_parsing_still_ignores_it() {
 
 #[test]
 fn known_sections_and_top_level_scalars() {
-    let text = "[profile.a]\ncommand = \"true\"\ntimeout_s = 5\n[needs.n]\ntimeout_s = 5\n";
+    let text = "[profile.a]\nzones = [\"local\", \"shared\", \"lan\", \"remote\"]\ncommand = \"true\"\ntimeout_s = 5\n[needs.n]\ntimeout_s = 5\n";
     assert!(ignored_sections(text).unwrap().is_empty());
     let text = format!("version = 1\n[zzz]\n[aaa]\n{text}");
     assert_eq!(ignored_sections(&text).unwrap(), ["aaa", "version", "zzz"]);

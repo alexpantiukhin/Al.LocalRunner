@@ -1,7 +1,7 @@
 use std::path::Path;
 use std::process::{Command, Output};
 
-const GOOD: &str = "[profile.unit]\ncommand = \"cargo test\"\ntimeout_s = 900\n";
+const GOOD: &str = "[profile.unit]\nzones = [\"local\", \"shared\", \"lan\", \"remote\"]\ncommand = \"cargo test\"\ntimeout_s = 900\n";
 
 fn check(dir: &Path, text: &str, extra: &[&str]) -> Output {
     let file = dir.join("profiles.toml");
@@ -84,7 +84,7 @@ fn a_syntax_error_fails_with_the_parser_message_on_stderr() {
 fn json_is_one_document() {
     let dir = crate::common::TempDir::new("json");
     let text =
-        "[profile.unit]\ncommand = \"cargo test\"\ntimeout_s = 900\nplatforms = [\"linux\"]\n";
+        "[profile.unit]\nzones = [\"local\", \"shared\", \"lan\", \"remote\"]\ncommand = \"cargo test\"\ntimeout_s = 900\nplatforms = [\"linux\"]\n";
     let o = check(dir.path(), text, &["--json"]);
     assert_eq!(o.status.code(), Some(0), "{}", err(&o));
     let v: serde_json::Value =
@@ -126,7 +126,7 @@ fn an_unknown_profile_name_keeps_the_old_error() {
 fn a_broken_profile_is_named_and_fails_the_check_while_the_good_one_is_listed() {
     let dir = crate::common::TempDir::new("one-broken");
     let text =
-        format!("{GOOD}[profile.new]\ncommand = \"true\"\ntimeout_s = 5\nbrand_new_key = 1\n");
+        format!("{GOOD}[profile.new]\nzones = [\"local\", \"shared\", \"lan\", \"remote\"]\ncommand = \"true\"\ntimeout_s = 5\nbrand_new_key = 1\n");
     let o = check(dir.path(), &text, &[]);
     assert_eq!(o.status.code(), Some(1), "{}", err(&o));
     let text = out(&o);
@@ -139,7 +139,7 @@ fn a_broken_profile_is_named_and_fails_the_check_while_the_good_one_is_listed() 
 fn checking_the_good_profile_by_name_ignores_the_broken_one() {
     let dir = crate::common::TempDir::new("one-broken-by-name");
     let text =
-        format!("{GOOD}[profile.new]\ncommand = \"true\"\ntimeout_s = 5\nbrand_new_key = 1\n");
+        format!("{GOOD}[profile.new]\nzones = [\"local\", \"shared\", \"lan\", \"remote\"]\ncommand = \"true\"\ntimeout_s = 5\nbrand_new_key = 1\n");
     assert_eq!(check(dir.path(), &text, &["unit"]).status.code(), Some(0));
     let o = check(dir.path(), &text, &["new"]);
     assert_eq!(o.status.code(), Some(1));
@@ -203,7 +203,7 @@ fn the_flags_of_the_run_are_taken_as_submit_takes_them() {
     assert_eq!(zero.status.code(), Some(2), "{}", err(&zero));
 }
 
-const LISTED: &str = "[profile.p]\ncommand = \"true\"\ntimeout_s = 5\nplatforms = [\"linux\"]\n[profile.p.platform.ios]\ncommand = \"true\"\n";
+const LISTED: &str = "[profile.p]\nzones = [\"local\", \"shared\", \"lan\", \"remote\"]\ncommand = \"true\"\ntimeout_s = 5\nplatforms = [\"linux\"]\n[profile.p.platform.ios]\ncommand = \"true\"\n";
 
 #[test]
 fn an_unlisted_platform_fails_the_check_and_names_the_listed_ones_once() {

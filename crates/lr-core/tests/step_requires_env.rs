@@ -2,6 +2,7 @@ use lr_core::{parse_profiles, Requirements};
 
 const FILE: &str = r#"
 [profile.build]
+zones = ["local", "shared", "lan", "remote"]
 timeout_s = 60
 requires_env = ["CI"]
 

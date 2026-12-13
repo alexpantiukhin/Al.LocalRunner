@@ -1,6 +1,6 @@
 use lr_core::{parse_profiles, ArgSpec, Profile, ProfileError};
 
-const BASE: &str = "[profile.t]\ncommand = \"cargo test {target}\"\ntimeout_s = 60\n";
+const BASE: &str = "[profile.t]\nzones = [\"local\", \"shared\", \"lan\", \"remote\"]\ncommand = \"cargo test {target}\"\ntimeout_s = 60\n";
 
 fn one(text: &str) -> Profile {
     parse_profiles(text).unwrap().remove(0)

@@ -454,7 +454,7 @@ impl JobIds {
 mod tests {
     use super::*;
 
-    const FILE: &str = "[profile.good]\ntimeout_s = 5\ncommand = \"a\"\n[profile.new]\ntimeout_s = 5\ncommand = \"b\"\nbrand_new_key = 1\n";
+    const FILE: &str = "[profile.good]\nzones = [\"local\", \"shared\", \"lan\", \"remote\"]\ntimeout_s = 5\ncommand = \"a\"\n[profile.new]\nzones = [\"local\", \"shared\", \"lan\", \"remote\"]\ntimeout_s = 5\ncommand = \"b\"\nbrand_new_key = 1\n";
 
     fn parsed() -> ProfileFile {
         parse(FILE.as_bytes(), "profiles.toml").unwrap()

@@ -45,6 +45,7 @@ async fn a_per_job_service_tree_is_ready_for_the_job_and_gone_after_it() {
 
     let profile = format!(
         "[profile.with-service]
+zones = [\"local\", \"shared\", \"lan\", \"remote\"]
 command = {}
 timeout_s = 120
 mem_mb = 64

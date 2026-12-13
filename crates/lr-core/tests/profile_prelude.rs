@@ -5,10 +5,12 @@ const FILE: &str = r#"
 prelude = "set -e"
 
 [profile.unit]
+zones = ["local", "shared", "lan", "remote"]
 command = "cargo test"
 timeout_s = 60
 
 [profile.gate]
+zones = ["local", "shared", "lan", "remote"]
 timeout_s = 60
 
 [[profile.gate.steps]]
@@ -42,6 +44,7 @@ fn the_prelude_reaches_platform_and_zone_variants() {
 prelude = "set -e"
 
 [profile.unit]
+zones = ["local", "shared", "lan", "remote"]
 command = "cargo test"
 timeout_s = 60
 

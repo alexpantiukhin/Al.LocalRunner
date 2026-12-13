@@ -8,7 +8,7 @@ const ABSENT: &str = SECRET_NAME;
 
 fn profiles() -> String {
     format!(
-        "[profile.p]\ncommand = \"true\"\ntimeout_s = 60\nmem_mb = 64\ncpu = 1\nsecrets = [\"{ABSENT}\"]\n"
+        "[profile.p]\nzones = [\"local\", \"shared\", \"lan\", \"remote\"]\ncommand = \"true\"\ntimeout_s = 60\nmem_mb = 64\ncpu = 1\nsecrets = [\"{ABSENT}\"]\n"
     )
 }
 
