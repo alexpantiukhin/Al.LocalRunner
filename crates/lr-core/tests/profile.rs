@@ -79,7 +79,7 @@ steps = [{ name = "s", command = "b", timeout_s = 5 }]
 #[test]
 fn neither_command_nor_steps_rejected() {
     let text = "[profile.none]
-zones = ["local", "shared", "lan", "remote"]
+zones = [\"local\", \"shared\", \"lan\", \"remote\"]
 timeout_s = 10
 ";
     assert_eq!(invalid(text), ("none".into(), "command".into()));
@@ -167,7 +167,7 @@ steps = [{ name = \"a\", command = \"x\", timeout_s = 0 }]
 #[test]
 fn empty_steps_rejected() {
     let text = "[profile.p]
-zones = ["local", "shared", "lan", "remote"]
+zones = [\"local\", \"shared\", \"lan\", \"remote\"]
 timeout_s = 9
 steps = []
 ";
