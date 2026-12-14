@@ -35,7 +35,7 @@ fn req(text: &str, platform: Option<&str>) -> Requirements {
     Requirements::from_profile(&one(text), platform).unwrap()
 }
 
-const BASIC: &str = "[profile.p]\ncommand = \"x\"\ntimeout_s = 600\nmem_mb = 4096\ncpu = 2\n";
+const BASIC: &str = "[profile.p]\nzones = [\"local\", \"shared\", \"lan\", \"remote\"]\ncommand = \"x\"\ntimeout_s = 600\nmem_mb = 4096\ncpu = 2\n";
 
 fn reasons(caps: &Capabilities, r: &Requirements) -> Vec<MismatchReason> {
     satisfies(caps, r).unwrap_err().reasons
@@ -45,6 +45,7 @@ fn reasons(caps: &Capabilities, r: &Requirements) -> Vec<MismatchReason> {
 fn requirements_take_max_memory_and_union_tags() {
     let text = r#"
 [profile.p]
+zones = ["local", "shared", "lan", "remote"]
 timeout_s = 1800
 tags = ["cargo"]
 mem_mb = 1024
@@ -67,6 +68,7 @@ steps = [
 fn step_without_override_inherits_profile_memory() {
     let text = r#"
 [profile.p]
+zones = ["local", "shared", "lan", "remote"]
 timeout_s = 100
 mem_mb = 3000
 steps = [{ name = "a", command = "x", timeout_s = 10 }]
@@ -78,6 +80,7 @@ steps = [{ name = "a", command = "x", timeout_s = 10 }]
 fn step_secrets_join_profile_secrets() {
     let text = r#"
 [profile.p]
+zones = ["local", "shared", "lan", "remote"]
 timeout_s = 100
 secrets = ["reg"]
 steps = [{ name = "a", command = "x", timeout_s = 10, secrets = ["sign"] }]
@@ -115,6 +118,7 @@ programs = ["git", "git", { name = "gradle", check = "gradle --version" }]
 fn platform_resolution_changes_requirements() {
     let text = r#"
 [profile.p]
+zones = ["local", "shared", "lan", "remote"]
 command = "x"
 timeout_s = 100
 mem_mb = 1000
@@ -127,7 +131,7 @@ mem_mb = 9000
 
 #[test]
 fn unsupported_platform_fails_derivation() {
-    let p = one("[profile.p]\ncommand = \"x\"\ntimeout_s = 1\nplatforms = [\"linux\"]\n");
+    let p = one("[profile.p]\nzones = [\"local\", \"shared\", \"lan\", \"remote\"]\ncommand = \"x\"\ntimeout_s = 1\nplatforms = [\"linux\"]\n");
     assert!(Requirements::from_profile(&p, Some("ios")).is_err());
 }
 
@@ -151,7 +155,7 @@ fn platform_is_compared_for_equality_and_mismatch_is_reported() {
 #[test]
 fn runner_with_lower_timeout_ceiling_does_not_satisfy() {
     let r = req(
-        "[profile.p]\ncommand = \"x\"\ntimeout_s = 7200\n",
+        "[profile.p]\nzones = [\"local\", \"shared\", \"lan\", \"remote\"]\ncommand = \"x\"\ntimeout_s = 7200\n",
         Some("linux"),
     );
     let err = satisfies(&runner(), &r).unwrap_err();
@@ -171,7 +175,7 @@ fn runner_with_lower_timeout_ceiling_does_not_satisfy() {
 #[test]
 fn timeout_equal_to_ceiling_satisfies() {
     let r = req(
-        "[profile.p]\ncommand = \"x\"\ntimeout_s = 3600\n",
+        "[profile.p]\nzones = [\"local\", \"shared\", \"lan\", \"remote\"]\ncommand = \"x\"\ntimeout_s = 3600\n",
         Some("linux"),
     );
     assert!(satisfies(&runner(), &r).is_ok());
@@ -182,7 +186,7 @@ fn runner_without_ceiling_accepts_any_timeout() {
     let mut caps = runner();
     caps.max_job_timeout_s = None;
     let r = req(
-        "[profile.p]\ncommand = \"x\"\ntimeout_s = 999999\n",
+        "[profile.p]\nzones = [\"local\", \"shared\", \"lan\", \"remote\"]\ncommand = \"x\"\ntimeout_s = 999999\n",
         Some("linux"),
     );
     assert!(satisfies(&caps, &r).is_ok());
@@ -191,7 +195,7 @@ fn runner_without_ceiling_accepts_any_timeout() {
 #[test]
 fn missing_program_reports_which() {
     let text =
-        "[profile.p]\ncommand = \"x\"\ntimeout_s = 9\nprograms = [\"git\", \"adb\", \"xcrun\"]\n";
+        "[profile.p]\nzones = [\"local\", \"shared\", \"lan\", \"remote\"]\ncommand = \"x\"\ntimeout_s = 9\nprograms = [\"git\", \"adb\", \"xcrun\"]\n";
     let mut caps = runner();
     caps.programs = set(&["git"]);
     let err = satisfies(&caps, &req(text, Some("linux"))).unwrap_err();
@@ -210,7 +214,7 @@ fn missing_program_reports_which() {
 #[test]
 fn not_enough_memory_reports_numbers() {
     let r = req(
-        "[profile.p]\ncommand = \"x\"\ntimeout_s = 9\nmem_mb = 12288\n",
+        "[profile.p]\nzones = [\"local\", \"shared\", \"lan\", \"remote\"]\ncommand = \"x\"\ntimeout_s = 9\nmem_mb = 12288\n",
         Some("linux"),
     );
     let mut caps = runner();
@@ -229,7 +233,7 @@ fn not_enough_memory_reports_numbers() {
 #[test]
 fn not_enough_cpu_and_disk_reported() {
     let r = req(
-        "[profile.p]\ncommand = \"x\"\ntimeout_s = 9\ncpu = 16\ndisk_mb = 200000\n",
+        "[profile.p]\nzones = [\"local\", \"shared\", \"lan\", \"remote\"]\ncommand = \"x\"\ntimeout_s = 9\ncpu = 16\ndisk_mb = 200000\n",
         Some("linux"),
     );
     assert_eq!(
@@ -249,7 +253,7 @@ fn not_enough_cpu_and_disk_reported() {
 
 #[test]
 fn missing_tag_reported_including_exclusive_ones() {
-    let text = "[profile.p]\ncommand = \"x\"\ntimeout_s = 9\ntags = [\"gradle\", \"ios-sim\"]\nexclusive = [\"gpu\"]\n";
+    let text = "[profile.p]\nzones = [\"local\", \"shared\", \"lan\", \"remote\"]\ncommand = \"x\"\ntimeout_s = 9\ntags = [\"gradle\", \"ios-sim\"]\nexclusive = [\"gpu\"]\n";
     assert_eq!(
         reasons(&runner(), &req(text, Some("linux"))),
         [
@@ -264,6 +268,7 @@ fn missing_tag_reported_including_exclusive_ones() {
 #[test]
 fn all_mismatches_are_listed_together() {
     let text = "[profile.p]
+zones = [\"local\", \"shared\", \"lan\", \"remote\"]
 command = \"x\"
 timeout_s = 9999
 mem_mb = 99999
@@ -291,6 +296,7 @@ programs = [\"nope\"]
 fn step_tags_add_to_profile_tags_when_every_step_sets_tags() {
     let text = r#"
 [profile.p]
+zones = ["local", "shared", "lan", "remote"]
 timeout_s = 100
 tags = ["base"]
 steps = [
@@ -304,7 +310,7 @@ steps = [
 #[test]
 fn missing_service_does_not_satisfy() {
     let r = req(
-        "[profile.p]\ncommand = \"x\"\ntimeout_s = 9\nservices = [\"build-daemon\"]\n",
+        "[profile.p]\nzones = [\"local\", \"shared\", \"lan\", \"remote\"]\ncommand = \"x\"\ntimeout_s = 9\nservices = [\"build-daemon\"]\n",
         Some("linux"),
     );
     assert_eq!(
@@ -318,7 +324,7 @@ fn missing_service_does_not_satisfy() {
 #[test]
 fn unavailable_service_does_not_satisfy_but_available_does() {
     let r = req(
-        "[profile.p]\ncommand = \"x\"\ntimeout_s = 9\nservices = [\"build-daemon\"]\n",
+        "[profile.p]\nzones = [\"local\", \"shared\", \"lan\", \"remote\"]\ncommand = \"x\"\ntimeout_s = 9\nservices = [\"build-daemon\"]\n",
         Some("linux"),
     );
     let mut caps = runner();
@@ -356,12 +362,7 @@ fn runner_farther_than_profile_zone_does_not_satisfy() {
 
 #[test]
 fn a_zoned_profile_without_zone_variants_runs_in_local_and_shared_only() {
-    let zoned = BASIC.replace(
-        "cpu = 2",
-        "cpu = 2
-zones = [\"local\", \"shared\", \"lan\", \"remote\"]",
-    );
-    let r = req(&zoned, Some("linux"));
+    let r = req(BASIC, Some("linux"));
     assert_eq!(
         r.zones,
         Some([Zone::Local, Zone::Shared].into_iter().collect())
@@ -385,6 +386,7 @@ zones = [\"local\", \"shared\", \"lan\", \"remote\"]",
 
 const VARIANTS: &str = r#"
 [profile.p]
+zones = ["local", "shared", "lan", "remote"]
 command = "cargo test"
 timeout_s = 600
 mem_mb = 4096
@@ -431,6 +433,7 @@ command = \"x\"
 #[test]
 fn zone_variants_must_keep_the_step_names() {
     let text = "[profile.p]
+zones = [\"local\", \"shared\", \"lan\", \"remote\"]
 command = \"x\"
 timeout_s = 9
 [profile.p.zone.lan]
@@ -445,9 +448,8 @@ steps = [{ name = \"other\", command = \"y\", timeout_s = 9 }]
 #[test]
 fn the_zones_key_narrows_the_zones_and_excludes_the_legacy_zone_key() {
     let narrowed = VARIANTS.replace(
-        "mem_mb = 4096",
-        "mem_mb = 4096
-zones = [\"local\", \"lan\"]",
+        "zones = [\"local\", \"shared\", \"lan\", \"remote\"]",
+        "zones = [\"local\", \"lan\"]",
     );
     let r = req(&narrowed, Some("linux"));
     assert_eq!(
@@ -485,7 +487,7 @@ fn light_order_does_not_take_reserved_heavy_runner() {
         }]
     );
     let heavy = req(
-        "[profile.p]\ncommand = \"x\"\ntimeout_s = 9\nmem_mb = 8192\n",
+        "[profile.p]\nzones = [\"local\", \"shared\", \"lan\", \"remote\"]\ncommand = \"x\"\ntimeout_s = 9\nmem_mb = 8192\n",
         Some("linux"),
     );
     assert!(satisfies(&caps, &heavy).is_ok());
@@ -494,7 +496,7 @@ fn light_order_does_not_take_reserved_heavy_runner() {
 #[test]
 fn secrets_and_cache_do_not_affect_placement() {
     let r = req(
-        "[profile.p]\ncommand = \"x\"\ntimeout_s = 9\nsecrets = [\"s\"]\ncache = [\"c\"]\n",
+        "[profile.p]\nzones = [\"local\", \"shared\", \"lan\", \"remote\"]\ncommand = \"x\"\ntimeout_s = 9\nsecrets = [\"s\"]\ncache = [\"c\"]\n",
         Some("linux"),
     );
     let mut caps = runner();
@@ -545,6 +547,7 @@ fn a_record_with_the_old_max_zone_reads_as_the_zones_up_to_it() {
 
 const GATED: &str = r#"
 [profile.p]
+zones = ["local", "shared", "lan", "remote"]
 command = "cargo test"
 timeout_s = 600
 [profile.p.variant.unix-remote]
@@ -578,7 +581,7 @@ fn a_zone_that_has_other_steps_needs_no_variant() {
     assert!(satisfies(&local, &r).is_ok());
 }
 
-const NEEDS_NAMES: &str = "[profile.p]\ncommand = \"x\"\ntimeout_s = 9\nsecrets = [\"registry\", \"signing\"]\nrequires_env = [\"JAVA_HOME\"]\n";
+const NEEDS_NAMES: &str = "[profile.p]\nzones = [\"local\", \"shared\", \"lan\", \"remote\"]\ncommand = \"x\"\ntimeout_s = 9\nsecrets = [\"registry\", \"signing\"]\nrequires_env = [\"JAVA_HOME\"]\n";
 
 #[test]
 fn a_runner_that_does_not_declare_a_secret_or_a_variable_does_not_fit_and_names_each() {

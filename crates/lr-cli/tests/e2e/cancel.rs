@@ -14,7 +14,7 @@ async fn cancel_of_a_running_job_kills_the_tree_and_frees_the_pool() {
     let (main, roles) = machine(&dir, "main", "", &["r1"], &runner_toml()).await;
     let (guest, guest_hub) = joined_hub(&dir, &main, "guest", "guest", None).await;
     let tree = format!(
-        "[profile.tree]\ncommand = {}\ntimeout_s = 120\nmem_mb = 256\ncpu = 1\n",
+        "[profile.tree]\nzones = [\"local\", \"shared\", \"lan\", \"remote\"]\ncommand = {}\ntimeout_s = 120\nmem_mb = 256\ncpu = 1\n",
         toml_str(&gate.command(Mode::Tree, "tree"))
     );
     let profiles = format!(

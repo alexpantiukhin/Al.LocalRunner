@@ -7,7 +7,7 @@ use lr_proto::{CliReply, ReasonCode, RejectReason};
 
 fn limit_profiles_to_lan(rig: &Rig) {
     let profiles = PROFILES.replace(
-        "platforms = [\"linux\"]",
+        "platforms = [\"linux\"]\nzones = [\"local\", \"shared\", \"lan\", \"remote\"]",
         "platforms = [\"linux\"]\nzones = [\"local\", \"shared\", \"lan\"]",
     );
     rig.files.put(

@@ -16,7 +16,7 @@ fn linux_runner() -> RunnerFacts {
 }
 
 fn profile(variants: &str) -> lr_core::Profile {
-    let text = format!("[profile.p]\ncommand = \"true\"\ntimeout_s = 60\n{variants}");
+    let text = format!("[profile.p]\nzones = [\"local\", \"shared\", \"lan\", \"remote\"]\ncommand = \"true\"\ntimeout_s = 60\n{variants}");
     parse_profiles(&text).unwrap().remove(0)
 }
 

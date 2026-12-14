@@ -441,7 +441,7 @@ async fn mem_flag_may_lower_the_profile_value() {
     assert_eq!(spec.overrides.cpu, None);
 }
 
-const BARE: &str = "[profile.bare]\ncommand = \"cargo test {? -p {pkg}}\"\n[profile.bare.args.pkg]\npattern = \"[a-z-]+\"\n";
+const BARE: &str = "[profile.bare]\nzones = [\"local\", \"shared\", \"lan\", \"remote\"]\ncommand = \"cargo test {? -p {pkg}}\"\n[profile.bare.args.pkg]\npattern = \"[a-z-]+\"\n";
 
 fn put_bare(rig: &Rig) {
     rig.files.put(

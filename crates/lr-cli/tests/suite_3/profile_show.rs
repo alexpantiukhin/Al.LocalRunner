@@ -4,6 +4,7 @@ use lr_cli::render::Out;
 
 const FILE: &str = r#"
 [profile.unit]
+zones = ["local", "shared", "lan", "remote"]
 command = "cargo test {ref} {mode}{? --features {feature}}"
 timeout_s = 600
 mem_mb = 1024
@@ -21,6 +22,7 @@ many = true
 default = "x"
 
 [profile.opt]
+zones = ["local", "shared", "lan", "remote"]
 command = "cargo test{? --package {package}}{? {test}}"
 timeout_s = 60
 mem_mb = 128
@@ -32,6 +34,7 @@ cpu = 1
 many = true
 
 [profile.plain]
+zones = ["local", "shared", "lan", "remote"]
 command = "echo"
 timeout_s = 60
 mem_mb = 128
@@ -118,7 +121,7 @@ fn an_argument_used_only_in_optional_segments_is_not_required() {
 #[test]
 fn a_command_longer_than_the_cmd_exe_limit_is_warned_about() {
     let long = "x".repeat(8200);
-    let file = format!("[profile.big]\ncommand = \"echo {long}\"\ntimeout_s = 60\nmem_mb = 128\ncpu = 1\n[profile.small]\ncommand = \"echo\"\ntimeout_s = 60\nmem_mb = 128\ncpu = 1\n");
+    let file = format!("[profile.big]\nzones = [\"local\", \"shared\", \"lan\", \"remote\"]\ncommand = \"echo {long}\"\ntimeout_s = 60\nmem_mb = 128\ncpu = 1\n[profile.small]\nzones = [\"local\", \"shared\", \"lan\", \"remote\"]\ncommand = \"echo\"\ntimeout_s = 60\nmem_mb = 128\ncpu = 1\n");
     let parsed = lr_core::parse_profile_file(&file).unwrap();
     let find = |n: &str| parsed.profiles.iter().find(|p| p.name == n).unwrap();
     let warnings = lr_cli::commands::profile_summary::command_line_warnings(find("big"));

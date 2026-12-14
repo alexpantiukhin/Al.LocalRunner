@@ -31,6 +31,7 @@ pub const ORIGIN: &str = "https://example.org/acme/app.git";
 
 pub const PROFILES: &str = r#"
 [profile.unit]
+zones = ["local", "shared", "lan", "remote"]
 cpu = 1
 command = "make test"
 timeout_s = 600
@@ -49,6 +50,7 @@ command = "make check"
 timeout_s = 900
 mem_mb = 2048
 platforms = ["linux"]
+zones = ["local", "shared", "lan", "remote"]
 
 [profile.remote.zone.lan]
 command = "make check"
@@ -57,6 +59,7 @@ command = "make check"
 command = "make check"
 
 [profile.targeted]
+zones = ["local", "shared", "lan", "remote"]
 cpu = 1
 command = "cargo test {? -p {pkg}} {target}"
 timeout_s = 600
@@ -75,6 +78,7 @@ cpu = 1
 command = "cargo test {target}"
 timeout_s = 600
 platforms = ["linux"]
+zones = ["local", "shared", "lan", "remote"]
 
 [profile.targeted-remote.zone.lan]
 command = "cargo test {target}"
@@ -86,6 +90,7 @@ command = "cargo test {target}"
 default = "all"
 
 [profile.zoned]
+zones = ["local", "shared", "lan", "remote"]
 cpu = 1
 command = "cargo test {target}"
 timeout_s = 600
@@ -106,6 +111,7 @@ cpu = 1
 command = "cargo test {target}"
 timeout_s = 600
 platforms = ["linux"]
+zones = ["local", "shared", "lan", "remote"]
 
 [profile.targeted-override.args.target]
 default = "all"

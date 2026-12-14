@@ -9,7 +9,7 @@ use lr_proto::{CliReply, ReasonCode, RejectReason};
 async fn a_broker_reconnecting_from_another_network_is_judged_by_its_new_zone() {
     let mut rig = Rig::new();
     let profiles = PROFILES.replace(
-        "platforms = [\"linux\"]",
+        "platforms = [\"linux\"]\nzones = [\"local\", \"shared\", \"lan\", \"remote\"]",
         "platforms = [\"linux\"]\nzones = [\"local\", \"shared\", \"lan\"]",
     );
     rig.files.put(

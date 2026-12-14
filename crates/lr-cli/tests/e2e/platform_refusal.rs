@@ -2,7 +2,7 @@ use crate::common::TempDir;
 use crate::support::*;
 use lr_cli::roles::{start_broker, start_hub};
 
-const PROFILES: &str = "[profile.p]\ncommand = \"true\"\ntimeout_s = 60\nmem_mb = 64\ncpu = 1\nplatforms = [\"linux\"]\n[profile.p.platform.ios]\ncommand = \"true\"\n";
+const PROFILES: &str = "[profile.p]\nzones = [\"local\", \"shared\", \"lan\", \"remote\"]\ncommand = \"true\"\ntimeout_s = 60\nmem_mb = 64\ncpu = 1\nplatforms = [\"linux\"]\n[profile.p.platform.ios]\ncommand = \"true\"\n";
 
 async fn refused(verb: &str) {
     let dir = TempDir::new(&format!("e2e-platform-{verb}"));

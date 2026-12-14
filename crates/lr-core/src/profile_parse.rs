@@ -558,6 +558,13 @@ fn build(
                 .collect::<Result<_, _>>()
                 .map_err(|r| ProfileError::invalid(&name, "zones", r))?,
         ),
+        (None, None) if common => {
+            return Err(ProfileError::invalid(
+                &name,
+                "zones",
+                "a profile with `command` or `steps` must name its zones, for example zones = [\"local\", \"shared\"] (every zone: [\"local\", \"shared\", \"lan\", \"remote\"])",
+            ))
+        }
         (None, None) => None,
     };
     let mut overrides = BTreeMap::new();

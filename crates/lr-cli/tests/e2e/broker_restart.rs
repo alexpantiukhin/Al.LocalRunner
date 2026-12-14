@@ -69,7 +69,7 @@ async fn restart_and_run(dir: &TempDir, move_listen: bool) {
     back_online(events, &layout, "r1").await;
 
     let profiles =
-        "[profile.unit]\ncommand = \"echo reconnected\"\ntimeout_s = 60\nmem_mb = 64\ncpu = 1\n";
+        "[profile.unit]\nzones = [\"local\", \"shared\", \"lan\", \"remote\"]\ncommand = \"echo reconnected\"\ntimeout_s = 60\nmem_mb = 64\ncpu = 1\n";
     let repo = repo(dir, profiles);
     let (client, job) = submit(&layout, &repo, "unit", None).await;
     let ended = until_exit(client, &job, HANG).await;

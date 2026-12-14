@@ -46,7 +46,7 @@ async fn run_job(layout: &Layout, dir: &TempDir) -> JobId {
     std::fs::create_dir_all(repo.join(".localrunner")).unwrap();
     std::fs::write(
         repo.join(".localrunner").join("profiles.toml"),
-        "[profile.unit]\ncommand = \"echo read-me api_token=hunter2hunter2 build_pin=pin4242pin\"\ntimeout_s = 60\nmem_mb = 256\ncpu = 1\n",
+        "[profile.unit]\nzones = [\"local\", \"shared\", \"lan\", \"remote\"]\ncommand = \"echo read-me api_token=hunter2hunter2 build_pin=pin4242pin\"\ntimeout_s = 60\nmem_mb = 256\ncpu = 1\n",
     )
     .unwrap();
     crate::common::init_repo(&repo);

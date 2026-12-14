@@ -1,6 +1,6 @@
 use lr_core::{parse_profiles, ProfileError, Requirements};
 
-const BASE: &str = "[profile.t]\ncommand = \"true\"\ntimeout_s = 5\n";
+const BASE: &str = "[profile.t]\nzones = [\"local\", \"shared\", \"lan\", \"remote\"]\ncommand = \"true\"\ntimeout_s = 5\n";
 
 fn labels(extra: &str) -> Vec<String> {
     parse_profiles(&format!("{BASE}{extra}"))
