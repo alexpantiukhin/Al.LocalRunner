@@ -245,8 +245,7 @@ impl RunnerConfig {
 /// program then writes UTF-8 into the log, not the code page of the console (`PYTHONUTF8 = "0"`
 /// in `[job_env]` turns it off). The runner itself does not know them: they are put into
 /// `[job_env]` here, where the owner's values win.
-pub const DEFAULT_JOB_ENV: [(&str, &str); 2] =
-    [("PYTHONUTF8", "1"), ("PYTHONIOENCODING", "utf-8")];
+pub const DEFAULT_JOB_ENV: [(&str, &str); 2] = [("PYTHONUTF8", "1"), ("PYTHONIOENCODING", "utf-8")];
 
 fn add_default_job_env(settings: &mut RunnerSettings) {
     for (name, value) in DEFAULT_JOB_ENV {

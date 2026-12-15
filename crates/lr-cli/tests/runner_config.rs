@@ -609,11 +609,16 @@ fn python_writes_utf8_unless_job_env_says_otherwise() {
         defaults.get("PYTHONIOENCODING").map(String::as_str),
         Some("utf-8")
     );
-    let off = parse("[job_env]\nPYTHONUTF8 = \"0\"\n", None).settings.job_env;
+    let off = parse("[job_env]\nPYTHONUTF8 = \"0\"\n", None)
+        .settings
+        .job_env;
     assert_eq!(off.get("PYTHONUTF8").map(String::as_str), Some("0"));
     let lower = parse("[job_env]\npythonioencoding = \"cp1251\"\n", None)
         .settings
         .job_env;
-    assert_eq!(lower.get("pythonioencoding").map(String::as_str), Some("cp1251"));
+    assert_eq!(
+        lower.get("pythonioencoding").map(String::as_str),
+        Some("cp1251")
+    );
     assert!(!lower.contains_key("PYTHONIOENCODING"), "{lower:?}");
 }
