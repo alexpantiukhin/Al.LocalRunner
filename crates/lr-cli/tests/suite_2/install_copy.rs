@@ -57,3 +57,12 @@ fn install_copies_this_binary_runs_init_and_puts_the_directory_on_path_once() {
         "only the role asked for"
     );
 }
+
+#[test]
+fn install_tells_a_one_command_shell_to_use_the_full_path_on_unix_only() {
+    let dir = std::path::Path::new("/home/u/.local/bin");
+    let hint = lr_cli::commands::setup::non_interactive_hint(dir, false).expect("a hint on Unix");
+    assert!(hint.contains("ssh host 'localrunner status'"), "{hint}");
+    assert!(hint.contains("/home/u/.local/bin/localrunner"), "{hint}");
+    assert!(lr_cli::commands::setup::non_interactive_hint(dir, true).is_none());
+}
