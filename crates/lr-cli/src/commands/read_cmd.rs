@@ -138,6 +138,42 @@ pub fn other_broker_lines(holder: &str, rows: &[crate::dashboard::FitRow]) -> Ve
         .collect()
 }
 
+/// The one line that names why a job was stopped for exceeding a declared ceiling, read from the
+/// text of `explain` (the runner writes `declared mem_mb exceeded: declared 4000 MB, ceiling
+/// 5000 MB, peak 5200 MB; raise mem_mb in the profile`): the resource, the claim, the peak and
+/// the ceiling, and what to do. `None` when the text names no such stop.
+pub fn exceeded_line(explained: &str) -> Option<String> {
+    let at = explained.find("declared ")?;
+    let rest = &explained[at + "declared ".len()..];
+    let (key, rest) = rest.split_once(" exceeded: declared ")?;
+    let what = match key {
+        "mem_mb" => "memory",
+        "disk_mb" => "disk",
+        _ => return None,
+    };
+    let mb = |text: &str, after: &str| -> Option<u64> {
+        let from = text.find(after)? + after.len();
+        let digits: String = text[from..]
+            .chars()
+            .take_while(char::is_ascii_digit)
+            .collect();
+        digits.parse().ok()
+    };
+    let claim = rest.split_once(" MB")?.0.trim().parse::<u64>().ok()?;
+    let ceiling = mb(rest, "ceiling ")?;
+    let peak = mb(rest, "peak ")?;
+    Some(format!(
+        "stopped: {what} above the runner ceiling (claim {claim} MB, peak {peak} MB, ceiling {ceiling} MB); raise {key} in the profile"
+    ))
+}
+
+/// [`exceeded_line`] of the order `job`, asked from the brokers; `None` when it was not stopped
+/// for a ceiling or the brokers do not answer.
+pub async fn exceeded_note(client: &IpcClient, job: &JobId) -> Option<String> {
+    let (_, text, _) = explain_with_detail(client, job, None, None).await.ok()?;
+    exceeded_line(&text)
+}
+
 /// Where a finished order ran: the runner, the broker that holds the run and the platform.
 pub struct RanOn {
     /// The runner as `broker:runner`.

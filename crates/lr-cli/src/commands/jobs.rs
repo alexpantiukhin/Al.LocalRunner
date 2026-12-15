@@ -669,6 +669,17 @@ pub async fn wait(
     } else if let Some(line) = place.line(&job) {
         eprintln!("{line}");
     }
+    if matches!(
+        &ended,
+        Ended::Exit { reason: Some(lr_proto::ReasonCode::ResourceExceeded), .. }
+    ) {
+        if let Ok(client) = hub(layout).await {
+            if let Some(line) = super::read_cmd::exceeded_note(&client, &job).await {
+                eprintln!("job {job}: {line}");
+            }
+            client.close().await;
+        }
+    }
     if json {
         println!("{}", ended_json_at(&job, &ended, &place));
     }

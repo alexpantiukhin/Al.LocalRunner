@@ -303,6 +303,18 @@ pub fn show_lines_on(
     out: &Out,
     runner_os: Option<&str>,
 ) -> Vec<String> {
+    show_lines_full(broker, d, out, runner_os, None)
+}
+
+/// [`show_lines_on`] with the line that names why the job was stopped for a ceiling (see
+/// [`super::read_cmd::exceeded_line`]).
+pub fn show_lines_full(
+    broker: &str,
+    d: &JobDetail,
+    out: &Out,
+    runner_os: Option<&str>,
+    stopped: Option<&str>,
+) -> Vec<String> {
     let s = &d.summary;
     let source = source_name(d.source.or(s.source));
     let exit = s.exit_code.map_or("-".into(), |c| c.to_string());
@@ -341,6 +353,7 @@ pub fn show_lines_on(
     card.row("queued", format_time(s.queued_at));
     card.row("started", when(s.started_at));
     card.row("finished", when(s.finished_at));
+    card.row_opt("stopped", stopped.map(str::to_string));
     if let Some(m) = s.peak_mem_mb {
         card.row("peak mem", format!("{m} MB"));
     }
@@ -518,12 +531,28 @@ pub async fn show(layout: &Layout, a: ShowArgs) -> Result<i32, String> {
         Ok((broker, detail)) => os_of(&client, broker, detail).await,
         Err(_) => None,
     };
+    let stopped = match &found {
+        Ok((_, detail)) if detail.summary.reason == Some(lr_proto::ReasonCode::ResourceExceeded) => {
+            super::read_cmd::exceeded_note(&client, &detail.summary.job)
+                .await
+                .map(|line| line.trim_start_matches("stopped: ").to_string())
+        }
+        _ => None,
+    };
     client.close().await;
     let (broker, detail) = found?;
     if a.json {
-        print_json(&json!({ "broker": broker, "runner_os": os, "job": detail }))?;
+        print_json(
+            &json!({ "broker": broker, "runner_os": os, "stopped": stopped, "job": detail }),
+        )?;
     } else {
-        for line in show_lines_on(&broker, &detail, &Out::detect(), os.as_deref()) {
+        for line in show_lines_full(
+            &broker,
+            &detail,
+            &Out::detect(),
+            os.as_deref(),
+            stopped.as_deref(),
+        ) {
             println!("{line}");
         }
     }
