@@ -11,7 +11,9 @@ mod update;
 
 use std::fmt;
 
-pub use fetch::{asset_name, asset_url, latest_version, valid_version, Fetch, UreqFetch};
+pub use fetch::{
+    asset_name, asset_url, latest_version, status_error, valid_version, Fetch, UreqFetch,
+};
 pub use keys::trusted_keys;
 pub use sshsig::verify_signature;
 pub use sums::{check_sha256, sums_entry};

@@ -49,7 +49,15 @@ impl Fetch for UreqFetch {
             .timeout(TIMEOUT)
             .user_agent("localrunner-upgrade")
             .build();
-        let response = agent.get(url).call().map_err(|e| format!("{url}: {e}"))?;
+        let response = agent.get(url).call().map_err(|e| match e {
+            ureq::Error::Status(code, response) => {
+                let now = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map_or(0, |d| d.as_secs());
+                status_error(url, code, |name| response.header(name), now)
+            }
+            other => format!("{url}: {other}"),
+        })?;
         let total = response
             .header("Content-Length")
             .and_then(|v| v.trim().parse::<u64>().ok());
@@ -69,6 +77,35 @@ impl Fetch for UreqFetch {
         }
         Ok(body)
     }
+}
+
+/// The error for an HTTP `code` of `url`. 403 and 429 from the GitHub API are most often its rate
+/// limit of unauthenticated requests: the text says so, when it resets (from the headers
+/// `x-ratelimit-reset` or `retry-after`, `now` is seconds since the epoch) and what avoids the call.
+pub fn status_error(
+    url: &str,
+    code: u16,
+    header: impl Fn(&str) -> Option<String>,
+    now: u64,
+) -> String {
+    let plain = format!("{url}: status code {code}");
+    if code != 403 && code != 429 {
+        return plain;
+    }
+    let seconds = header("retry-after")
+        .and_then(|v| v.trim().parse::<u64>().ok())
+        .or_else(|| {
+            header("x-ratelimit-reset")
+                .and_then(|v| v.trim().parse::<u64>().ok())
+                .map(|at| at.saturating_sub(now))
+        });
+    let resets = match seconds {
+        Some(s) => format!("; it resets in about {} min", s.div_ceil(60).max(1)),
+        None => String::new(),
+    };
+    format!(
+        "{plain}: most likely the rate limit of the GitHub API for requests without a token{resets}. Name the release and skip the call: localrunner upgrade --version X.Y.Z, or take a downloaded archive: localrunner upgrade --offline ARCHIVE"
+    )
 }
 
 /// The release archive for the platform this binary runs on, named as `release.yml` packs it.
