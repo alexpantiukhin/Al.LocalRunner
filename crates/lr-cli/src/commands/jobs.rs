@@ -231,9 +231,7 @@ async fn recorded(
     let client = hub(layout).await.ok()?;
     let found = super::history_cmd::find_job(&client, None, job).await;
     let os = match &found {
-        Ok((broker, detail)) => {
-            super::history_cmd::os_of(&client, broker, detail).await
-        }
+        Ok((broker, detail)) => super::history_cmd::os_of(&client, broker, detail).await,
         Err(_) => None,
     };
     client.close().await;
@@ -519,7 +517,8 @@ pub async fn submit_on(
                     super::dry_run::document(&spec, &verdict, &runners, &warnings)
                 ),
                 false => {
-                    let lines = super::dry_run::lines(&spec, &verdict, &runners, &warnings, redactor);
+                    let lines =
+                        super::dry_run::lines(&spec, &verdict, &runners, &warnings, redactor);
                     format!("{}\n", lines.join("\n"))
                 }
             };
@@ -692,7 +691,10 @@ pub async fn wait(
     }
     if matches!(
         &ended,
-        Ended::Exit { reason: Some(lr_proto::ReasonCode::ResourceExceeded), .. }
+        Ended::Exit {
+            reason: Some(lr_proto::ReasonCode::ResourceExceeded),
+            ..
+        }
     ) {
         if let Ok(client) = hub(layout).await {
             if let Some(line) = super::read_cmd::exceeded_note(&client, &job).await {

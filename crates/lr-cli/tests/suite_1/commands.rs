@@ -687,7 +687,10 @@ fn jobs_mine_prints_project_source_and_label_together() {
     );
     let mut bare = summary("j2", JobState::Queued);
     (bare.project, bare.source, bare.label) = (None, None, None);
-    assert_eq!(mine_line(&bare), "j2\tQueued\tunit\tlocal:r1\t-\t-\t-\t-\t-");
+    assert_eq!(
+        mine_line(&bare),
+        "j2\tQueued\tunit\tlocal:r1\t-\t-\t-\t-\t-"
+    );
     let mut ran = summary("j3", JobState::Passed);
     ran.started_at = Some(Timestamp(2000));
     ran.finished_at = Some(Timestamp(9000));

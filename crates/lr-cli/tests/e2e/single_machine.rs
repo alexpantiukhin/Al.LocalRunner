@@ -106,12 +106,9 @@ async fn single_machine_submit_wait_passes_and_history_has_one_row() {
         "the hub does not replay the log of a finished order: {streamed}"
     );
     let mut replayed = String::new();
-    lr_cli::commands::jobs::stored_log(
-        &layout,
-        &job,
-        &Arc::new(Redactor::new(&[])),
-        &mut |t| replayed.push_str(t),
-    )
+    lr_cli::commands::jobs::stored_log(&layout, &job, &Arc::new(Redactor::new(&[])), &mut |t| {
+        replayed.push_str(t)
+    })
     .await
     .expect("wait reads the stored log of a finished order");
     assert!(replayed.contains(MASKED_LINE), "{replayed}");

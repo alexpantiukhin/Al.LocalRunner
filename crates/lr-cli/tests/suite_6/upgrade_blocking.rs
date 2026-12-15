@@ -73,7 +73,10 @@ fn without_a_hub_the_running_jobs_are_read_from_the_runners() {
     assert_eq!(seen.running, ["j7 on local:r1".to_string()]);
     assert_eq!(seen.running_jobs[0].runner.as_deref(), Some("local:r1"));
     let note = seen.note.as_deref().unwrap();
-    assert!(note.contains("read from the runners") && note.contains("waiting orders are not known"), "{note}");
+    assert!(
+        note.contains("read from the runners") && note.contains("waiting orders are not known"),
+        "{note}"
+    );
     let (mine, elsewhere) = seen.split(&local());
     assert_eq!((mine.len(), elsewhere.len()), (1, 0));
     assert!(!activity_from_runners(&[("r1".to_string(), None)]).busy());

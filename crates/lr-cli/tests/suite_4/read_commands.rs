@@ -1995,7 +1995,9 @@ fn a_job_stopped_for_a_ceiling_is_named_with_the_claim_the_peak_and_the_ceiling(
         Some("stopped: memory above the runner ceiling (claim 6144 MB, peak 7900 MB, ceiling 7680 MB); raise mem_mb in the profile")
     );
     let disk = "finished: failed; declared disk_mb exceeded: declared 100 MB, ceiling 125 MB, peak 130 MB; raise disk_mb in the profile";
-    assert!(exceeded_line(disk).unwrap().starts_with("stopped: disk above"));
+    assert!(exceeded_line(disk)
+        .unwrap()
+        .starts_with("stopped: disk above"));
     assert_eq!(exceeded_line("finished: passed; memory peak 5804 MB"), None);
 }
 
@@ -2032,6 +2034,9 @@ fn a_runner_whose_process_runs_and_is_not_online_is_starting() {
         vec![runner_info("local:r1", RunnerLiveness::Offline, 0)],
         Vec::new(),
     )];
-    assert_eq!(starting_runners(&offline, &alive), ["r1".to_string(), "r2".to_string()]);
+    assert_eq!(
+        starting_runners(&offline, &alive),
+        ["r1".to_string(), "r2".to_string()]
+    );
     assert!(starting_text("r2").contains("starting"));
 }

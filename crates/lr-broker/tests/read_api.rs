@@ -1742,5 +1742,8 @@ async fn the_run_keeps_the_system_the_runner_reported_when_it_was_assigned() {
     let ReadReply::Job(d) = alex.read(show("j2")).await else {
         panic!("own run")
     };
-    assert_eq!(d.runner_os, None, "a runner that reported none leaves the system unknown");
+    assert_eq!(
+        d.runner_os, None,
+        "a runner that reported none leaves the system unknown"
+    );
 }

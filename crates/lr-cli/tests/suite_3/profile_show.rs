@@ -167,7 +167,14 @@ mem_mb = 128
 cpu = 1
 "#;
     let parsed = lr_core::parse_profile_file(text).unwrap();
-    let by = |n: &str| parsed.profiles.iter().find(|p| p.name == n).unwrap().clone();
+    let by = |n: &str| {
+        parsed
+            .profiles
+            .iter()
+            .find(|p| p.name == n)
+            .unwrap()
+            .clone()
+    };
     let warned = platform_narrowing_warnings(&parsed.profiles);
     assert_eq!(warned.len(), 1, "{warned:?}");
     assert!(

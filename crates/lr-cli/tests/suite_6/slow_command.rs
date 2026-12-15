@@ -34,5 +34,8 @@ async fn a_fast_command_prints_nothing() {
     )
     .await;
     assert!(lines.is_empty(), "{lines:?}");
-    assert_eq!(still_working("status", Duration::from_secs(3)), "status: still working (3 s)");
+    assert_eq!(
+        still_working("status", Duration::from_secs(3)),
+        "status: still working (3 s)"
+    );
 }

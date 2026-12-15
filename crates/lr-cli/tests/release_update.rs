@@ -432,11 +432,17 @@ fn a_403_or_429_from_the_github_api_names_the_rate_limit_and_the_way_around_it()
     assert!(text.contains("status code 403"), "{text}");
     assert!(text.contains("rate limit"), "{text}");
     assert!(text.contains("resets in about 60 min"), "{text}");
-    assert!(text.contains("--version X.Y.Z") && text.contains("--offline"), "{text}");
+    assert!(
+        text.contains("--version X.Y.Z") && text.contains("--offline"),
+        "{text}"
+    );
     let retry = |name: &str| (name == "retry-after").then(|| "90".to_string());
     assert!(status_error(url, 429, retry, 0).contains("resets in about 2 min"));
     let bare = status_error(url, 403, |_| None, 0);
-    assert!(bare.contains("rate limit") && !bare.contains("resets in"), "{bare}");
+    assert!(
+        bare.contains("rate limit") && !bare.contains("resets in"),
+        "{bare}"
+    );
     assert_eq!(
         status_error(url, 404, |_| None, 0),
         "https://api.github.com/repos/x/y/releases: status code 404"

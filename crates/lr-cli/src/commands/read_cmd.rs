@@ -920,7 +920,10 @@ pub fn listed_name(per: &[RunnerView], asked: &str) -> String {
 
 /// The runners of this installation whose process answers on its control channel while no
 /// broker lists them as online: started, and not reported yet.
-pub fn starting_runners(per: &[RunnerView], alive: &std::collections::BTreeSet<String>) -> Vec<String> {
+pub fn starting_runners(
+    per: &[RunnerView],
+    alive: &std::collections::BTreeSet<String>,
+) -> Vec<String> {
     alive
         .iter()
         .filter(|name| {
@@ -992,7 +995,9 @@ pub async fn runners(layout: &Layout, a: RunnersArgs) -> Result<i32, String> {
                         Some(_) => String::new(),
                         None => format!("; did you mean `local:{name}`?"),
                     };
-                    return Err(format!("no runner called {name} on the brokers asked{near}"));
+                    return Err(format!(
+                        "no runner called {name} on the brokers asked{near}"
+                    ));
                 }
                 cards
             }

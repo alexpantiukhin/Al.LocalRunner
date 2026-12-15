@@ -7,7 +7,9 @@ use crate::net::MergedListener;
 use async_trait::async_trait;
 use lr_abstractions::metric::{POLICY_RELOAD_TOTAL, RESULT};
 use lr_abstractions::{Clock, Listener, MachineKind, MachineRow, Meter, Peer};
-use lr_broker::policy::{accepted_risk_lines, check, explain_rules, load, HostResources, ListenValue, LocalUserEntry};
+use lr_broker::policy::{
+    accepted_risk_lines, check, explain_rules, load, HostResources, ListenValue, LocalUserEntry,
+};
 use lr_broker::BrokerHandle;
 use lr_net::{
     BrokerIdentity, CodeRequest, IpcAccess, IpcListener, ListenAddr, Registry, TlsListener,

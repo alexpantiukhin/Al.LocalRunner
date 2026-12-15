@@ -532,7 +532,9 @@ pub async fn show(layout: &Layout, a: ShowArgs) -> Result<i32, String> {
         Err(_) => None,
     };
     let stopped = match &found {
-        Ok((_, detail)) if detail.summary.reason == Some(lr_proto::ReasonCode::ResourceExceeded) => {
+        Ok((_, detail))
+            if detail.summary.reason == Some(lr_proto::ReasonCode::ResourceExceeded) =>
+        {
             super::read_cmd::exceeded_note(&client, &detail.summary.job)
                 .await
                 .map(|line| line.trim_start_matches("stopped: ").to_string())

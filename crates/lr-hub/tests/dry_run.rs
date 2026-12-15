@@ -58,7 +58,9 @@ async fn a_dry_run_names_the_refusal_the_broker_would_give() {
                 other => panic!("{other:?}"),
             }
             assert!(
-                runners.iter().any(|r| !r.fits && r.note.contains("would refuse")),
+                runners
+                    .iter()
+                    .any(|r| !r.fits && r.note.contains("would refuse")),
                 "{runners:?}"
             );
         }

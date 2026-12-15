@@ -59,7 +59,10 @@ impl Progress {
                 let percent = (done.saturating_mul(100) / total.max(1)).min(100);
                 let left = match (rate, finished) {
                     (Some(r), false) if r > 0.0 => {
-                        format!(", about {} s left", ((total - done) as f64 / r).ceil() as u64)
+                        format!(
+                            ", about {} s left",
+                            ((total - done) as f64 / r).ceil() as u64
+                        )
                     }
                     _ => String::new(),
                 };
@@ -190,7 +193,8 @@ pub fn fetch_and_relaunch(
                         &version,
                         &dir,
                         &mut |name, done, total| {
-                            if let Some(line) = progress.observe(name, done, total, began.elapsed()) {
+                            if let Some(line) = progress.observe(name, done, total, began.elapsed())
+                            {
                                 println!("{line}");
                                 let _ = std::io::Write::flush(&mut std::io::stdout());
                             }

@@ -8,8 +8,8 @@ use crate::LOCAL_BROKER;
 use lr_abstractions::Frame;
 use lr_core::{satisfies, Requirements, Zone};
 use lr_proto::{
-    BrokerToHub, CapabilitiesQuery, DryRunRunner, HubToBroker, OrderSpec, ReasonCode,
-    RejectReason, RunnerCaps,
+    BrokerToHub, CapabilitiesQuery, DryRunRunner, HubToBroker, OrderSpec, ReasonCode, RejectReason,
+    RunnerCaps,
 };
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -335,7 +335,10 @@ impl Choice {
             match answers.get(&c.name) {
                 Some(Answer::Runners(runners, _)) if !runners.is_empty() => {
                     for r in runners {
-                        let (fits, note) = match (r.online, satisfies(&r.clone().into_capabilities(), &self.req)) {
+                        let (fits, note) = match (
+                            r.online,
+                            satisfies(&r.clone().into_capabilities(), &self.req),
+                        ) {
                             (false, _) => (false, "not connected".to_string()),
                             (true, Ok(())) => (true, "fits".to_string()),
                             (true, Err(m)) => (false, m.to_string()),

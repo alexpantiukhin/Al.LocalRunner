@@ -128,9 +128,15 @@ fn up_under_proot_warns_that_the_roles_end_with_the_session() {
     use lr_cli::commands::up_cmd::proot_warning;
     let proot = |name: &str| (name == "PD_CONTAINER").then(|| "proot-distro".to_string());
     let said = proot_warning(proot).expect("a warning under proot");
-    assert!(said.contains("ends every process") && said.contains("exec sleep infinity"), "{said}");
+    assert!(
+        said.contains("ends every process") && said.contains("exec sleep infinity"),
+        "{said}"
+    );
     let by_container = |name: &str| (name == "container").then(|| "proot-distro".to_string());
     assert!(proot_warning(by_container).is_some());
     assert_eq!(proot_warning(|_| None), None);
-    assert_eq!(proot_warning(|n| (n == "container").then(|| "docker".to_string())), None);
+    assert_eq!(
+        proot_warning(|n| (n == "container").then(|| "docker".to_string())),
+        None
+    );
 }

@@ -2,8 +2,8 @@
 
 use super::args::ProfileAction;
 use super::profile_summary::{
-    command_line_warnings, fit_lines, platform_narrowing_warnings, run_warnings, summarize, summary_lines_for, totals,
-    totals_line, BrokerFits, Problem, ProfileFits, ProfileSummary,
+    command_line_warnings, fit_lines, platform_narrowing_warnings, run_warnings, summarize,
+    summary_lines_for, totals, totals_line, BrokerFits, Problem, ProfileFits, ProfileSummary,
 };
 use crate::ipc_client::IpcClient;
 use crate::paths::Layout;

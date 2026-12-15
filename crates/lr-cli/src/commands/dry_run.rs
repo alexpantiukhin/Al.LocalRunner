@@ -19,9 +19,9 @@ fn verdict_line(verdict: &DryRunVerdict) -> String {
         DryRunVerdict::Accepted { broker } => {
             format!("verdict: accepted; the order would go to broker {broker}")
         }
-        DryRunVerdict::Waits { reason } => format!(
-            "verdict: accepted, would wait in the hub outbox: {reason}"
-        ),
+        DryRunVerdict::Waits { reason } => {
+            format!("verdict: accepted, would wait in the hub outbox: {reason}")
+        }
         DryRunVerdict::Refused { code, detail } => format!("verdict: refused ({code}): {detail}"),
     }
 }
@@ -70,7 +70,11 @@ pub fn lines(
             s.name,
             s.command,
             s.timeout_s,
-            if s.continue_on_failure { ", continues on failure" } else { "" }
+            if s.continue_on_failure {
+                ", continues on failure"
+            } else {
+                ""
+            }
         ));
     }
     out.push(claims_line(&spec.requirements));

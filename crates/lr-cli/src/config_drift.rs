@@ -22,7 +22,11 @@ pub fn drift_line(name: &str, text_on_disk: &str, reply: &ControlReply) -> Optio
     }
 }
 
-pub(crate) async fn runner_status(layout: &Layout, principal: &str, name: &str) -> Option<ControlReply> {
+pub(crate) async fn runner_status(
+    layout: &Layout,
+    principal: &str,
+    name: &str,
+) -> Option<ControlReply> {
     let c = IpcClient::connect(
         &layout.runner_ipc(principal, name),
         IpcChannel::RunnerControl,

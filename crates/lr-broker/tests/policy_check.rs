@@ -360,15 +360,29 @@ fn an_accepted_same_os_user_risk_silences_its_warning_and_is_listed() {
     use lr_broker::policy::{accepted_risk_lines, load};
     let secrets = "[[secrets.allow]]\nlabel = \"ci\"\nnames = [\"token\"]\n";
     let before = warnings(secrets);
-    assert!(has(&before, "gets secrets but may run any command"), "{before:?}");
+    assert!(
+        has(&before, "gets secrets but may run any command"),
+        "{before:?}"
+    );
     let accepted = format!("accepted_risks = [\"same-os-user\"]\n{secrets}");
     let file = ok(&accepted);
     assert!(file.accepts("same-os-user"));
     let after = check(&file, &HOST);
-    assert!(!has(&after, "gets secrets but may run any command"), "{after:?}");
+    assert!(
+        !has(&after, "gets secrets but may run any command"),
+        "{after:?}"
+    );
     let lines = accepted_risk_lines(&file);
     assert_eq!(lines.len(), 1);
-    assert!(lines[0].starts_with("accepted risk: same-os-user"), "{lines:?}");
-    let refused = load("accepted_risks = [\"anything\"]\n").unwrap_err().to_string();
-    assert!(refused.contains("accepted_risks") && refused.contains("same-os-user"), "{refused}");
+    assert!(
+        lines[0].starts_with("accepted risk: same-os-user"),
+        "{lines:?}"
+    );
+    let refused = load("accepted_risks = [\"anything\"]\n")
+        .unwrap_err()
+        .to_string();
+    assert!(
+        refused.contains("accepted_risks") && refused.contains("same-os-user"),
+        "{refused}"
+    );
 }

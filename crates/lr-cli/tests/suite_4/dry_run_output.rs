@@ -82,7 +82,9 @@ fn runners() -> Vec<DryRunRunner> {
 
 #[test]
 fn a_dry_run_prints_the_arguments_steps_claims_runners_and_verdict() {
-    let verdict = DryRunVerdict::Accepted { broker: "local".into() };
+    let verdict = DryRunVerdict::Accepted {
+        broker: "local".into(),
+    };
     let text = lines(&spec(), &verdict, &runners(), &[], &Redactor::new(&[])).join("\n");
     for needle in [
         "nothing was queued",
@@ -107,15 +109,22 @@ fn a_refused_order_gives_exit_code_one_and_the_reason() {
         detail: "no matching runner".into(),
     };
     let text = lines(&spec(), &verdict, &runners(), &[], &Redactor::new(&[])).join("\n");
-    assert!(text.contains("verdict: refused") && text.contains("no matching runner"), "{text}");
+    assert!(
+        text.contains("verdict: refused") && text.contains("no matching runner"),
+        "{text}"
+    );
     assert_eq!(exit_code(&verdict), 1);
-    let waits = DryRunVerdict::Waits { reason: "brokers unavailable".into() };
+    let waits = DryRunVerdict::Waits {
+        reason: "brokers unavailable".into(),
+    };
     assert_eq!(exit_code(&waits), 0);
 }
 
 #[test]
 fn the_json_document_says_whether_the_order_would_be_accepted() {
-    let verdict = DryRunVerdict::Accepted { broker: "local".into() };
+    let verdict = DryRunVerdict::Accepted {
+        broker: "local".into(),
+    };
     let doc = document(&spec(), &verdict, &runners(), &[]);
     assert_eq!(doc["dry_run"], true);
     assert_eq!(doc["accepted"], true);
