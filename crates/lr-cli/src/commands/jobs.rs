@@ -602,9 +602,11 @@ pub async fn wait(
             }
         }
     };
+    let got = std::cell::Cell::new(false);
     let ended = if full && !json {
         let mut stdout = std::io::stdout();
         let mut sink = super::wait_events::voiced(&pulse, |text: &str| {
+            got.set(true);
             let _ = stdout.write_all(text.as_bytes());
             let _ = stdout.flush();
         });
@@ -614,6 +616,7 @@ pub async fn wait(
         }
     } else if full {
         let mut sink = super::wait_events::voiced(&pulse, |text: &str| {
+            got.set(true);
             let _ = stderr.write_all(text.as_bytes());
         });
         tokio::select! {
@@ -621,12 +624,18 @@ pub async fn wait(
             () = watch => unreachable!("the watch never ends"),
         }
     } else {
-        let mut sink = |text: &str| tail.push(text);
+        let mut sink = |text: &str| {
+            got.set(true);
+            tail.push(text)
+        };
         tokio::select! {
             e = follow_resuming(layout, client, &job, &redactor, &mut sink, timeout) => e,
             () = watch => unreachable!("the watch never ends"),
         }
     };
+    if !got.get() && !matches!(ended, Ok(Ended::Lost { .. } | Ended::TimedOut)) {
+        replay_stored_log(layout, &job, &redactor, full, json, &mut tail).await;
+    }
     if !full {
         let (body, hint) = tail.finish(&job);
         match json {
@@ -664,6 +673,49 @@ pub async fn wait(
         println!("{}", ended_json_at(&job, &ended, &place));
     }
     Ok(ended.process_code())
+}
+
+/// The log of an order the hub answered without streaming it (it had finished before `wait`
+/// asked): read from the brokers' storage and handed to `tail`, or printed whole with `full`.
+async fn replay_stored_log(
+    layout: &Layout,
+    job: &JobId,
+    redactor: &Arc<Redactor>,
+    full: bool,
+    json: bool,
+    tail: &mut Tail,
+) {
+    let mut sink = |text: &str| {
+        if !full {
+            tail.push(text);
+        } else if json {
+            let _ = std::io::stderr().write_all(text.as_bytes());
+        } else {
+            let mut stdout = std::io::stdout();
+            let _ = stdout.write_all(text.as_bytes());
+            let _ = stdout.flush();
+        }
+    };
+    let _ = stored_log(layout, job, redactor, &mut sink).await;
+}
+
+/// The whole stored log of `job` from the first broker that has it, redacted, handed to `out`.
+pub async fn stored_log(
+    layout: &Layout,
+    job: &JobId,
+    redactor: &Arc<Redactor>,
+    out: &mut dyn FnMut(&str),
+) -> Result<String, String> {
+    let client = hub(layout).await?;
+    let q = super::log_cmd::LogQuery {
+        job: job.clone(),
+        step: None,
+        tail: None,
+        follow: false,
+    };
+    let found = super::log_cmd::find_log(&client, None, &q, redactor, out).await;
+    client.close().await;
+    found
 }
 
 async fn own_jobs(
