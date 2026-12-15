@@ -499,8 +499,23 @@ pub async fn submit_on(
     out: &mut dyn FnMut(&str),
 ) -> Result<i32, String> {
     let wait = req.wait;
+    let dry_run = req.dry_run.then(|| req.identity.clone());
     let req = CliRequest::Submit(req);
     let job = match client.call::<_, CliReply>(&req).await? {
+        CliReply::Submitted { job, .. } if dry_run.is_some() => {
+            let actor = dry_run.unwrap_or_else(|| unreachable!("checked by the guard"));
+            let cancel = CliRequest::Cancel(lr_proto::CancelRequest {
+                actor,
+                target: lr_proto::CancelTarget::Job(job.clone()),
+                force: true,
+                reason: Some("--dry-run reached a hub that does not know it".into()),
+            });
+            let _ = client.send(&cancel).await;
+            client.close().await;
+            return Err(format!(
+                "the hub does not know --dry-run (it is older than this binary) and queued {job}; the order is being cancelled: restart the hub from this binary (localrunner upgrade) and repeat the dry run"
+            ));
+        }
         CliReply::Submitted { job, warnings } => {
             print_warnings(&warnings, &mut std::io::stderr());
             job
@@ -514,7 +529,10 @@ pub async fn submit_on(
             let text = match json {
                 true => format!(
                     "{}\n",
-                    super::dry_run::document(&spec, &verdict, &runners, &warnings)
+                    redactor.redact_text(
+                        &super::dry_run::document(&spec, &verdict, &runners, &warnings)
+                            .to_string()
+                    )
                 ),
                 false => {
                     let lines =
