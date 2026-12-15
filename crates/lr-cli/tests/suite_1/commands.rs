@@ -870,6 +870,7 @@ fn detail_with_label(label: Option<&str>) -> JobDetail {
     let mut s = summary("j1", JobState::Running);
     s.label = label.map(String::from);
     JobDetail {
+        runner_os: None,
         summary: s,
         note: None,
         cwd: None,

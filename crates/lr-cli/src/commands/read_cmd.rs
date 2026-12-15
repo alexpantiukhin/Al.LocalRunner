@@ -164,8 +164,7 @@ impl RanOn {
 
 async fn ran_on(client: &IpcClient, job: &JobId) -> Option<RanOn> {
     let (broker, detail) = super::history_cmd::find_job(client, None, job).await.ok()?;
-    let runner_os =
-        super::history_cmd::runner_os_of(client, &broker, &detail.summary.runner).await;
+    let runner_os = super::history_cmd::os_of(client, &broker, &detail).await;
     Some(RanOn {
         runner: detail
             .summary

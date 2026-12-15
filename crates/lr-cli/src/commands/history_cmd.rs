@@ -255,6 +255,19 @@ pub fn when(t: Option<Timestamp>) -> String {
     t.map_or("-".into(), format_time)
 }
 
+/// The operating system the runner of `detail` reported when the order was assigned (kept with
+/// the run); for an order granted before the broker kept it, the one the runner record says now.
+pub async fn os_of(
+    client: &IpcClient,
+    broker: &str,
+    detail: &lr_proto::JobDetail,
+) -> Option<String> {
+    match &detail.runner_os {
+        Some(os) => Some(os.clone()),
+        None => runner_os_of(client, broker, &detail.summary.runner).await,
+    }
+}
+
 /// The operating system of `runner` as its broker reports it now; `None` when the order has no
 /// runner, the runner was removed or it did not tell.
 pub async fn runner_os_of(
@@ -502,7 +515,7 @@ pub async fn show(layout: &Layout, a: ShowArgs) -> Result<i32, String> {
     let client = hub(layout).await?;
     let found = find_job(&client, a.broker.as_deref(), &JobId(a.job)).await;
     let os = match &found {
-        Ok((broker, detail)) => runner_os_of(&client, broker, &detail.summary.runner).await,
+        Ok((broker, detail)) => os_of(&client, broker, detail).await,
         Err(_) => None,
     };
     client.close().await;

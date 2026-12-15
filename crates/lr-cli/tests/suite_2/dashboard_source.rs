@@ -797,6 +797,7 @@ async fn the_verdict_of_a_job_covers_the_runners_of_every_broker() {
 
 fn detail_of_job(job: &str) -> lr_proto::JobDetail {
     lr_proto::JobDetail {
+        runner_os: None,
         summary: summary(job, JobState::Queued),
         note: None,
         cwd: None,

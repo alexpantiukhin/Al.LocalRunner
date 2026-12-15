@@ -6,6 +6,7 @@ use lr_proto::*;
 
 fn detail() -> JobDetail {
     JobDetail {
+        runner_os: None,
         summary: summary(),
         note: Some("check".into()),
         cwd: Some("/work/repo".into()),

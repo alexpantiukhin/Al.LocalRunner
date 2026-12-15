@@ -322,20 +322,24 @@ pub async fn grant_with_a_placement_is_stored_with_the_run(store: &dyn BrokerSto
     let plain = running(store, "c1", "j1").await;
     let row = store.job(&plain).await.unwrap().unwrap().job;
     assert_eq!((row.zone, row.priority, row.rule), (None, None, None));
+    assert_eq!(row.runner_os, None);
     let key = queued(store, "c1", "j2").await;
     let placement = Placement {
         zone: Some("remote".into()),
         priority: Some(7),
         rule: Some("ci-first".into()),
+        runner_os: Some("Ubuntu 26.04 LTS".into()),
     };
     store.grant_with(&key, "r1", placement).await.unwrap();
     let row = store.job(&key).await.unwrap().unwrap().job;
     assert_eq!(row.zone.as_deref(), Some("remote"));
     assert_eq!(row.priority, Some(7));
     assert_eq!(row.rule.as_deref(), Some("ci-first"));
+    assert_eq!(row.runner_os.as_deref(), Some("Ubuntu 26.04 LTS"));
     store.requeue(&key).await.unwrap();
     let row = store.job(&key).await.unwrap().unwrap().job;
     assert_eq!((row.zone, row.priority, row.rule), (None, None, None));
+    assert_eq!(row.runner_os, None);
 }
 
 /// A granted run that never started goes back to the queue with its runner cleared; the store

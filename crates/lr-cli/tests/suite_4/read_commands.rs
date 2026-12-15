@@ -333,6 +333,7 @@ fn the_card_names_the_client_label_and_lists_the_profile_labels() {
     let mut run = summary("j", 0);
     run.labels = vec!["release".into(), "night".into()];
     let detail = JobDetail {
+        runner_os: None,
         summary: run,
         note: None,
         cwd: None,
@@ -505,6 +506,7 @@ fn history_sorts_by_finish_time_with_ties_by_job_and_unfinished_last() {
 #[test]
 fn history_show_prints_the_card_with_steps_and_no_secret_values() {
     let detail = JobDetail {
+        runner_os: None,
         summary: summary("j1", H),
         note: Some("why".into()),
         cwd: Some("/work/repo".into()),
@@ -1002,6 +1004,7 @@ fn status_with_a_job_id_parses_and_prints_its_state_and_reason() {
     }
     assert!(Cli::try_parse_from(["localrunner", "status", "j2", "--html"]).is_err());
     let mut detail = JobDetail {
+        runner_os: None,
         summary: summary("j2", H),
         note: None,
         cwd: None,

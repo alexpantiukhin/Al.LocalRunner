@@ -29,6 +29,7 @@ fn job(
         list,
         position: (list == DashboardList::Queued).then_some(1),
         detail: JobDetail {
+            runner_os: None,
             summary: JobSummary {
                 zone: None,
                 priority: None,

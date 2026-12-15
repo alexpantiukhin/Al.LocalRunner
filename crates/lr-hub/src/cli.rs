@@ -418,6 +418,7 @@ impl Engine {
                 fits: None,
             },
             _ => lr_proto::ReadReply::Job(Box::new(lr_proto::JobDetail {
+                runner_os: None,
                 summary: f.summary.clone(),
                 note: None,
                 cwd: f.summary.cwd.clone(),

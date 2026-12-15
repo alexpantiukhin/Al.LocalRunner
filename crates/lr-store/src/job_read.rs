@@ -16,7 +16,7 @@ use rusqlite::{params_from_iter, Connection, OptionalExtension, Row};
 const JOB_COLUMNS: &str = "client_key, id, project, source, label, note, cwd, profile, \
     platform, runner_name, client_machine, client_label, os_user, secrets, \
     queued_at, started_at, finished_at, state, exit_code, cancelled_by, \
-    cancel_reason, peak_mem_mb, peak_disk_mb, zone, priority, rule";
+    cancel_reason, peak_mem_mb, peak_disk_mb, zone, priority, rule, runner_os";
 
 fn job_row(r: &Row<'_>) -> rusqlite::Result<JobRow> {
     Ok(JobRow {
@@ -48,6 +48,7 @@ fn job_row(r: &Row<'_>) -> rusqlite::Result<JobRow> {
         zone: r.get(23)?,
         priority: r.get(24)?,
         rule: r.get(25)?,
+        runner_os: r.get(26)?,
     })
 }
 

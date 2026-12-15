@@ -278,6 +278,7 @@ pub fn detail_of(rec: &JobRecord, wait_reason: Option<String>) -> JobDetail {
     let wait_reason = wait_reason.or_else(|| rejection_text(row));
     let summary = record_summary(rec);
     JobDetail {
+        runner_os: row.runner_os.clone(),
         summary,
         note: row.note.clone(),
         cwd: Some(row.cwd.clone()),

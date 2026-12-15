@@ -232,7 +232,7 @@ async fn recorded(
     let found = super::history_cmd::find_job(&client, None, job).await;
     let os = match &found {
         Ok((broker, detail)) => {
-            super::history_cmd::runner_os_of(&client, broker, &detail.summary.runner).await
+            super::history_cmd::os_of(&client, broker, detail).await
         }
         Err(_) => None,
     };

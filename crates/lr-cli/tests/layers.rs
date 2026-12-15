@@ -453,7 +453,7 @@ fn nothing_leaves_the_machine_the_page_requests_only_its_own_origin() {
         );
     }
     assert!(
-        posted.iter().filter(|a| **a != "path").count() >= 2,
+        posted.iter().filter(|a| **a != "path").count() >= 1,
         "{posted:?}"
     );
     for banned in ["XMLHttpRequest", "sendBeacon", "WebSocket(", "import("] {

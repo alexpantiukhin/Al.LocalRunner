@@ -184,6 +184,7 @@ async fn snapshot(details: bool) -> DashboardSnapshot {
 }
 
 fn find<'a>(snap: &'a DashboardSnapshot, job: &str) -> &'a JobDetail {
+    runner_os: None,
     &snap
         .jobs
         .iter()
