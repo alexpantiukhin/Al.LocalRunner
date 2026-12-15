@@ -244,7 +244,7 @@ pub fn list_from_report(
     {
         for r in runners {
             let name = r.name.trim_start_matches("local:").to_string();
-            if runner.is_none_or(|w| w == name) {
+            if runner.is_none_or(|w| w.trim_start_matches("local:") == name) {
                 rows.push((name, from.clone(), r));
             }
         }

@@ -1998,3 +1998,40 @@ fn a_job_stopped_for_a_ceiling_is_named_with_the_claim_the_peak_and_the_ceiling(
     assert!(exceeded_line(disk).unwrap().starts_with("stopped: disk above"));
     assert_eq!(exceeded_line("finished: passed; memory peak 5804 MB"), None);
 }
+
+#[test]
+fn a_runner_is_found_by_its_name_with_or_without_the_local_prefix() {
+    use lr_cli::commands::read_cmd::{listed_name, same_runner};
+    assert!(same_runner("local:r1", "r1"));
+    assert!(same_runner("r1", "local:r1"));
+    assert!(same_runner("local:r1", "local:r1"));
+    assert!(!same_runner("local:r1", "r2"));
+    let per = vec![(
+        "local".to_string(),
+        vec![runner_info("local:r1", RunnerLiveness::Online, 0)],
+        Vec::new(),
+    )];
+    assert_eq!(listed_name(&per, "r1"), "local:r1");
+    assert_eq!(listed_name(&per, "other"), "other");
+    let lines = lr_cli::commands::read_cmd::runner_cards(&per, "r1", &[], &Out::plain());
+    assert!(!lines.is_empty(), "{lines:?}");
+}
+
+#[test]
+fn a_runner_whose_process_runs_and_is_not_online_is_starting() {
+    use lr_cli::commands::read_cmd::{starting_runners, starting_text};
+    let online = vec![(
+        "local".to_string(),
+        vec![runner_info("local:r1", RunnerLiveness::Online, 0)],
+        Vec::new(),
+    )];
+    let alive: BTreeSet<String> = ["r1".to_string(), "r2".to_string()].into();
+    assert_eq!(starting_runners(&online, &alive), ["r2".to_string()]);
+    let offline = vec![(
+        "local".to_string(),
+        vec![runner_info("local:r1", RunnerLiveness::Offline, 0)],
+        Vec::new(),
+    )];
+    assert_eq!(starting_runners(&offline, &alive), ["r1".to_string(), "r2".to_string()]);
+    assert!(starting_text("r2").contains("starting"));
+}

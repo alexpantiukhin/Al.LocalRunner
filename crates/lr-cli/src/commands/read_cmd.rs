@@ -800,7 +800,7 @@ pub fn runner_cards(
             .iter()
             .find(|(j, _)| j == b)
             .map_or(&[][..], |(_, s)| s.as_slice());
-        for r in runners.iter().filter(|r| r.name == name) {
+        for r in runners.iter().filter(|r| same_runner(&r.name, name)) {
             lines.push(out.paint(&format!("broker {b}"), Tone::Head));
             let card = runner_card_with(r, &runner_jobs(name, on_broker));
             lines.extend(indented(card.lines(out)));
@@ -818,7 +818,7 @@ pub async fn jobs_on_runner(
 ) -> Vec<(String, Vec<JobSummary>)> {
     let mut found = Vec::new();
     for (b, runners, _) in per {
-        if !runners.iter().any(|r| r.name == name) {
+        if !runners.iter().any(|r| same_runner(&r.name, name)) {
             continue;
         }
         let mut jobs = Vec::new();
@@ -903,16 +903,58 @@ pub fn hidden_long_offline_text(broker: &str, count: usize) -> String {
     )
 }
 
+/// Whether the runner listed as `listed` is the one asked for as `asked`: a runner of the local
+/// broker is listed as `local:NAME` and asked for as `NAME` by `up` and `down`, either form
+/// names it.
+pub fn same_runner(listed: &str, asked: &str) -> bool {
+    listed.trim_start_matches("local:") == asked.trim_start_matches("local:")
+}
+
+/// The name `asked` as the brokers of `per` list it; `asked` itself when none does.
+pub fn listed_name(per: &[RunnerView], asked: &str) -> String {
+    per.iter()
+        .flat_map(|(_, runners, _)| runners)
+        .find(|r| same_runner(&r.name, asked))
+        .map_or_else(|| asked.to_string(), |r| r.name.clone())
+}
+
+/// The runners of this installation whose process answers on its control channel while no
+/// broker lists them as online: started, and not reported yet.
+pub fn starting_runners(per: &[RunnerView], alive: &std::collections::BTreeSet<String>) -> Vec<String> {
+    alive
+        .iter()
+        .filter(|name| {
+            !per.iter()
+                .flat_map(|(_, runners, _)| runners)
+                .any(|r| r.online && same_runner(&r.name, name))
+        })
+        .cloned()
+        .collect()
+}
+
+/// The line about a runner that is `starting`.
+pub fn starting_text(name: &str) -> String {
+    format!(
+        "{name}: starting: its process runs and has not reported to the broker yet; `localrunner runners {name}` shows it once it does"
+    )
+}
+
 /// `runners [--broker B] [--all]`.
 pub async fn runners(layout: &Layout, a: RunnersArgs) -> Result<i32, String> {
     let client = hub(layout).await?;
     let fetched = fetch_runner_view(&client, a.broker.as_deref()).await;
-    let jobs = match (&fetched, a.name.as_deref()) {
+    let asked = match (&fetched, a.name.as_deref()) {
+        (Ok((per, _)), Some(name)) => Some(listed_name(per, name)),
+        _ => a.name.clone(),
+    };
+    let jobs = match (&fetched, asked.as_deref()) {
         (Ok((per, _)), Some(name)) if !a.json => jobs_on_runner(&client, per, name).await,
         _ => Vec::new(),
     };
     client.close().await;
     let (per, problems) = fetched?;
+    let alive = super::up_cmd::running_roles(layout).await.runners;
+    let starting = starting_runners(&per, &alive);
     let (per, hidden) = if a.all || a.name.is_some() {
         (per, Vec::new())
     } else {
@@ -920,6 +962,9 @@ pub async fn runners(layout: &Layout, a: RunnersArgs) -> Result<i32, String> {
     };
     if a.json {
         let mut out = runners_document(&per, &problems);
+        if !starting.is_empty() {
+            out["starting"] = json!(starting);
+        }
         if !hidden.is_empty() {
             out["hidden_long_offline"] = json!(hidden
                 .iter()
@@ -935,11 +980,19 @@ pub async fn runners(layout: &Layout, a: RunnersArgs) -> Result<i32, String> {
             println!("{}", crate::upgrade_lock::describe(&lock));
         }
         let out = Out::detect();
-        let lines = match a.name.as_deref() {
+        let lines = match asked.as_deref() {
             Some(name) => {
                 let cards = runner_cards(&per, name, &jobs, &out);
                 if cards.is_empty() {
-                    return Err(format!("no runner called {name} on the brokers asked"));
+                    if let Some(s) = starting.iter().find(|s| same_runner(s, name)) {
+                        println!("{}", starting_text(s));
+                        return Ok(0);
+                    }
+                    let near = match name.strip_prefix("local:") {
+                        Some(_) => String::new(),
+                        None => format!("; did you mean `local:{name}`?"),
+                    };
+                    return Err(format!("no runner called {name} on the brokers asked{near}"));
                 }
                 cards
             }
@@ -947,6 +1000,11 @@ pub async fn runners(layout: &Layout, a: RunnersArgs) -> Result<i32, String> {
         };
         for line in lines {
             println!("{line}");
+        }
+        if asked.is_none() {
+            for s in &starting {
+                println!("{}", out.paint(&starting_text(s), Tone::Warn));
+            }
         }
         for (broker, count) in &hidden {
             println!(
