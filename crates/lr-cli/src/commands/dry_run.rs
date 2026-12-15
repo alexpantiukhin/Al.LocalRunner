@@ -47,7 +47,7 @@ pub fn claims_line(r: &Requirements) -> String {
         list(r.tags.iter().cloned()),
         list(r.programs.iter().map(|p| p.name.clone())),
         list(r.secrets.iter().cloned()),
-        zones.map_or("any".to_string(), |z| list(z)),
+        zones.map_or("any".to_string(), list),
     )
 }
 

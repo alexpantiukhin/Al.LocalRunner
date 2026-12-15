@@ -1,4 +1,5 @@
 #[path = "../common/mod.rs"]
+mod slow_command;
 mod common;
 
 mod job_card_zones;

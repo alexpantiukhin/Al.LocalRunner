@@ -36,6 +36,7 @@ pub mod upgrade_compose;
 pub mod upgrade_fetch;
 pub mod upgrade_jobs;
 pub mod dry_run;
+pub mod slow;
 pub mod upgrade_pool;
 pub mod variant_check;
 pub mod view;
@@ -800,7 +801,13 @@ pub async fn run(cli: Cli) -> i32 {
         } => match html.html.clone() {
             Some(path) => snapshot_cmd::write(&layout, project, source, label, path, &html).await,
             None => match job {
-                Some(job) => view::status_job(&layout, job, broker, client, json).await,
+                Some(job) => {
+                    slow::on_stderr(
+                        "status",
+                        view::status_job(&layout, job, broker, client, json),
+                    )
+                    .await
+                }
                 None => {
                     let filter = view::StatusArgs {
                         project,
@@ -809,7 +816,7 @@ pub async fn run(cli: Cli) -> i32 {
                         broker,
                         recent,
                     };
-                    view::status(&layout, filter, json).await
+                    slow::on_stderr("status", view::status(&layout, filter, json)).await
                 }
             },
         },
@@ -820,7 +827,7 @@ pub async fn run(cli: Cli) -> i32 {
         },
         Command::Log(a) => log_cmd::log(&layout, a).await,
         Command::Stats(a) => read_cmd::stats(&layout, a).await,
-        Command::Runners(a) => read_cmd::runners(&layout, a).await,
+        Command::Runners(a) => slow::on_stderr("runners", read_cmd::runners(&layout, a)).await,
         Command::Up { names } => up_cmd::up(&layout, names).await,
         Command::Restart {
             names,
@@ -1287,11 +1294,11 @@ pub async fn run(cli: Cli) -> i32 {
                 args.push("doctor".into());
                 let session = rights::session(false, no_elevate, elevated_child);
                 match rights::run_with_rights(&need, &session, &args, || Ok(-1)) {
-                    Ok(-1) => crate::doctor::run(&layout, json).await,
+                    Ok(-1) => slow::on_stderr("doctor", crate::doctor::run(&layout, json)).await,
                     other => other,
                 }
             } else {
-                crate::doctor::run(&layout, json).await
+                slow::on_stderr("doctor", crate::doctor::run(&layout, json)).await
             }
         }
     };

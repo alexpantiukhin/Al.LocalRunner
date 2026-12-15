@@ -11,28 +11,65 @@ pub type Spawn<'a> = dyn Fn(&Path, &[String]) -> Result<i32, String> + 'a;
 
 const REPORT_EVERY: u64 = 8 * 1024 * 1024;
 
-/// Decides which progress lines of a download are printed: one for every 8 MB and one when the
-/// file is complete, so a long download is never silent and a short one is not noisy.
+/// A line is also due when this long has passed since the last one, so a slow link is never
+/// silent.
+const REPORT_AFTER: std::time::Duration = std::time::Duration::from_secs(2);
+
+/// Decides which progress lines of a download are printed: one for every 8 MB, one every 2 s, and
+/// one when the file is complete, so a long download is never silent and a short one is not
+/// noisy. A line has the percent, the rate and the time left when the total is known.
 #[derive(Debug, Default)]
 pub struct Progress {
+    name: String,
     reported: u64,
+    began: std::time::Duration,
+    last: std::time::Duration,
 }
 
 impl Progress {
-    /// The line for `done` bytes of `name` (`total` when the server told it), if one is due.
-    pub fn observe(&mut self, name: &str, done: u64, total: Option<u64>) -> Option<String> {
-        let finished = total == Some(done);
-        if done < self.reported {
+    /// The line for `done` bytes of `name` (`total` when the server told it) after `elapsed`
+    /// since the download began, if one is due.
+    pub fn observe(
+        &mut self,
+        name: &str,
+        done: u64,
+        total: Option<u64>,
+        elapsed: std::time::Duration,
+    ) -> Option<String> {
+        if self.name != name || done < self.reported {
+            self.name = name.to_string();
             self.reported = 0;
+            self.began = elapsed;
+            self.last = elapsed;
         }
-        if !finished && done - self.reported < REPORT_EVERY {
+        let finished = total == Some(done);
+        let size_due = done - self.reported >= REPORT_EVERY;
+        let time_due = done > self.reported && elapsed.saturating_sub(self.last) >= REPORT_AFTER;
+        if !finished && !size_due && !time_due {
             return None;
         }
         self.reported = done;
+        self.last = elapsed;
         let mb = |n: u64| n.div_ceil(1024 * 1024);
+        let secs = elapsed.saturating_sub(self.began).as_secs_f64();
+        let rate = (secs > 0.0).then(|| done as f64 / secs);
+        let speed = rate.map_or(String::new(), |r| format!(", {:.1} MB/s", r / 1048576.0));
         Some(match total {
-            Some(total) => format!("  {name}: {} of {} MB", mb(done), mb(total)),
-            None => format!("  {name}: {} MB", mb(done)),
+            Some(total) => {
+                let percent = (done.saturating_mul(100) / total.max(1)).min(100);
+                let left = match (rate, finished) {
+                    (Some(r), false) if r > 0.0 => {
+                        format!(", about {} s left", ((total - done) as f64 / r).ceil() as u64)
+                    }
+                    _ => String::new(),
+                };
+                format!(
+                    "  {name}: {} of {} MB ({percent}%){speed}{left}",
+                    mb(done),
+                    mb(total)
+                )
+            }
+            None => format!("  {name}: {} MB{speed}", mb(done)),
         })
     }
 }
@@ -146,14 +183,16 @@ pub fn fetch_and_relaunch(
                         println!("{note}");
                     }
                     let mut progress = Progress::default();
+                    let began = std::time::Instant::now();
                     let binary = fetch_release_with(
                         fetch,
                         keys,
                         &version,
                         &dir,
                         &mut |name, done, total| {
-                            if let Some(line) = progress.observe(name, done, total) {
+                            if let Some(line) = progress.observe(name, done, total, began.elapsed()) {
                                 println!("{line}");
+                                let _ = std::io::Write::flush(&mut std::io::stdout());
                             }
                         },
                     )?;
