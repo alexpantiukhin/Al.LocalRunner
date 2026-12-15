@@ -530,8 +530,7 @@ pub async fn submit_on(
                 true => format!(
                     "{}\n",
                     redactor.redact_text(
-                        &super::dry_run::document(&spec, &verdict, &runners, &warnings)
-                            .to_string()
+                        &super::dry_run::document(&spec, &verdict, &runners, &warnings).to_string()
                     )
                 ),
                 false => {
