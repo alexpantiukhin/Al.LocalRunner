@@ -29,7 +29,7 @@ const JOBS_REFRESH: Duration = Duration::from_secs(5);
 
 /// How long `upgrade` waits for the runners it restarted to reconnect to their broker before it
 /// reports; longer than a heartbeat.
-pub const RECONNECT_WITHIN: Duration = Duration::from_secs(20);
+pub const RECONNECT_WITHIN: Duration = Duration::from_secs(60);
 const RECONNECT_POLL: Duration = Duration::from_millis(200);
 
 /// Printed with the plan: the old file is renamed, not overwritten.

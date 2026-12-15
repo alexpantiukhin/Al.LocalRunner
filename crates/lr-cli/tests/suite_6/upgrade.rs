@@ -135,6 +135,7 @@ struct Case {
     after_restart: Vec<PoolRunner>,
     service_runner: Option<Option<bool>>,
     pool_hangs: bool,
+    back_after: Option<std::time::Duration>,
     service_rights: bool,
     dashboard: bool,
     dashboard_fails: bool,
@@ -165,6 +166,7 @@ async fn run(case: Case) -> Outcome {
     let mut roles = FakeRoles::new(false, case.answers);
     roles.service_runner = case.service_runner;
     roles.pool_hangs = case.pool_hangs;
+    roles.back_after = case.back_after;
     roles.service_rights = case.service_rights;
     roles.dashboard = case.dashboard;
     roles.dashboard_fails = case.dashboard_fails;
@@ -265,6 +267,7 @@ fn case(old: &'static str, new: &'static str) -> Case {
         after_restart: Vec::new(),
         service_runner: None,
         pool_hangs: false,
+        back_after: None,
         service_rights: true,
         dashboard: false,
         dashboard_fails: false,
@@ -1104,8 +1107,20 @@ async fn a_runner_that_did_not_reconnect_is_named() {
         started.elapsed()
     );
     let said = report_of(&o);
-    assert!(said.contains("r1: did not reconnect within 20 s"), "{said}");
+    assert!(said.contains("r1: did not reconnect within 60 s"), "{said}");
     assert!(!said.contains("still on"), "{said}");
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_runner_that_needs_longer_than_the_old_limit_to_start_is_not_reported_missing() {
+    let mut c = case("0.1.0 (protocol 1.0)", "0.1.1 (protocol 1.0)");
+    c.pool = vec![peer("local:r1", "local:alex", Some("0.1.0"), true)];
+    c.after_restart = vec![peer("local:r1", "local:alex", Some("0.1.1"), true)];
+    c.back_after = Some(std::time::Duration::from_secs(30));
+    let o = run(c).await;
+    let said = report_of(&o);
+    assert!(!said.contains("did not reconnect"), "{said}");
+    assert!(said.trim_start().starts_with("ok"), "{said}");
 }
 
 #[tokio::test(start_paused = true)]
@@ -1128,7 +1143,7 @@ async fn a_hub_that_does_not_answer_ends_the_reconnect_check_within_the_bound() 
         "a hub that does not answer ends the check like a runner that is not back: {took:?} against {never_back:?}"
     );
     let said = report_of(&o);
-    assert!(said.contains("r1: did not reconnect within 20 s"), "{said}");
+    assert!(said.contains("r1: did not reconnect within 60 s"), "{said}");
 }
 
 #[tokio::test(start_paused = true)]
@@ -1158,7 +1173,7 @@ fn report_lines_name_a_restarted_runner_that_did_not_reconnect() {
         true,
     );
     let all = lines.join("\n");
-    assert!(all.contains("r1: did not reconnect within 20 s"), "{all}");
+    assert!(all.contains("r1: did not reconnect within 60 s"), "{all}");
     assert!(!all.contains("r2") && !all.contains("protocol"), "{all}");
 }
 
@@ -1176,7 +1191,7 @@ fn report_lines_give_the_reason_a_restarted_runner_was_refused() {
     );
     let all = lines.join("\n");
     assert!(
-        all.contains("r1: did not reconnect within 20 s after the restart: the runner refuses to start: same OS user"),
+        all.contains("r1: did not reconnect within 60 s after the restart: the runner refuses to start: same OS user"),
         "{all}"
     );
 }
