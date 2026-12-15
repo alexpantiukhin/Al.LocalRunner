@@ -1960,3 +1960,25 @@ fn status_names_unmanaged_runners_and_does_not_count_them_as_serving() {
     let up = runners_up_lines(&per);
     assert!(up.is_empty(), "{up:?}");
 }
+
+#[test]
+fn explain_of_a_finished_order_names_the_runner_its_broker_and_the_system() {
+    use lr_cli::commands::read_cmd::RanOn;
+    let ran = RanOn {
+        runner: Some("vps:vps-1b74".into()),
+        broker: "vps".into(),
+        platform: None,
+        runner_os: Some("Ubuntu 26.04 LTS".into()),
+    };
+    assert_eq!(
+        ran.line(),
+        "runner vps:vps-1b74, broker vps, Ubuntu 26.04 LTS"
+    );
+    let bare = RanOn {
+        runner: None,
+        broker: "local".into(),
+        platform: Some("windows".into()),
+        runner_os: None,
+    };
+    assert_eq!(bare.line(), "runner -, broker local, windows");
+}

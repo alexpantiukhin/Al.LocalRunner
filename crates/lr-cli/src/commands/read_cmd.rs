@@ -138,6 +138,46 @@ pub fn other_broker_lines(holder: &str, rows: &[crate::dashboard::FitRow]) -> Ve
         .collect()
 }
 
+/// Where a finished order ran: the runner, the broker that holds the run and the platform.
+pub struct RanOn {
+    /// The runner as `broker:runner`.
+    pub runner: Option<String>,
+    /// The broker whose history holds the run.
+    pub broker: String,
+    /// The platform the order asked for, when it named one.
+    pub platform: Option<String>,
+    /// The operating system the runner reported.
+    pub runner_os: Option<String>,
+}
+
+impl RanOn {
+    /// The runner, its broker and its system on one line; an unknown part is left out.
+    pub fn line(&self) -> String {
+        let runner = self.runner.as_deref().unwrap_or("-");
+        let mut line = format!("runner {runner}, broker {}", self.broker);
+        if let Some(os) = self.runner_os.as_deref().or(self.platform.as_deref()) {
+            line.push_str(&format!(", {os}"));
+        }
+        line
+    }
+}
+
+async fn ran_on(client: &IpcClient, job: &JobId) -> Option<RanOn> {
+    let (broker, detail) = super::history_cmd::find_job(client, None, job).await.ok()?;
+    let runner_os =
+        super::history_cmd::runner_os_of(client, &broker, &detail.summary.runner).await;
+    Some(RanOn {
+        runner: detail
+            .summary
+            .runner
+            .is_some()
+            .then(|| super::history_cmd::runner_shown(&broker, &detail.summary.runner)),
+        broker,
+        platform: detail.summary.platform,
+        runner_os,
+    })
+}
+
 /// `explain <job>`.
 pub async fn explain_cmd(layout: &Layout, a: ExplainArgs) -> Result<i32, String> {
     let client = hub(layout).await?;
@@ -147,6 +187,10 @@ pub async fn explain_cmd(layout: &Layout, a: ExplainArgs) -> Result<i32, String>
         Ok((broker, text, _)) if text.starts_with("finished") => {
             log_hint(layout, &client, &job, broker).await
         }
+        _ => None,
+    };
+    let ran = match &found {
+        Ok((_, text, _)) if text.starts_with("finished") => ran_on(&client, &job).await,
         _ => None,
     };
     let others = match &found {
@@ -168,6 +212,14 @@ pub async fn explain_cmd(layout: &Layout, a: ExplainArgs) -> Result<i32, String>
         if let Some(h) = &hint {
             doc["hint"] = json!(h);
         }
+        if let Some(r) = &ran {
+            doc["ran"] = json!({
+                "runner": r.runner,
+                "broker": r.broker,
+                "platform": r.platform,
+                "runner_os": r.runner_os,
+            });
+        }
         if let Some(detail) = detail {
             doc["detail"] = json!(detail);
         }
@@ -177,6 +229,9 @@ pub async fn explain_cmd(layout: &Layout, a: ExplainArgs) -> Result<i32, String>
         card.row("job", job.to_string());
         card.row("broker", broker);
         card.row("waits", text);
+        if let Some(r) = ran {
+            card.row("ran on", r.line());
+        }
         if let Some(h) = hint {
             card.row("hint", h);
         }
