@@ -993,14 +993,16 @@ pub async fn jobs(
     Ok(0)
 }
 
-/// One line of `jobs --mine`: job, state, profile, then project, source and label together
-/// (spec 7.2), then the start and the end time; an unknown value is `-`.
+/// One line of `jobs --mine`: job, state, profile, the runner that took it (`broker:runner`),
+/// then project, source and label together (spec 7.2), then the start and the end time; an
+/// unknown value is `-`.
 pub fn mine_line(j: &lr_proto::JobSummary) -> String {
     let mut line = format!(
-        "{}\t{:?}\t{}\t{}\t{}\t{}\t{}\t{}",
+        "{}\t{:?}\t{}\t{}\t{}\t{}\t{}\t{}\t{}",
         j.job,
         j.state,
         j.profile.as_deref().unwrap_or("-"),
+        j.runner.as_deref().unwrap_or("-"),
         j.project.as_deref().unwrap_or("-"),
         super::view::source_name(j.source),
         j.label.as_deref().unwrap_or("-"),
