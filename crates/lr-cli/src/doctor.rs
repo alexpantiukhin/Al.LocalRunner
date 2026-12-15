@@ -265,6 +265,9 @@ pub fn same_user_risk_for(
         Err(_) => return None,
     };
     let file = lr_broker::policy::load(&text).ok()?;
+    if file.accepts("same-os-user") {
+        return None;
+    }
     let owner = owner
         .map(str::to_string)
         .or_else(|| INSTALLATION_OWNER.get().cloned())

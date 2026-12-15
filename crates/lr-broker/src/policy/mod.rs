@@ -15,7 +15,7 @@ mod when;
 
 pub use admission::{AdmissionSection, ForeignLoad};
 pub use error::{PolicyError, PolicyWarning};
-pub use explain::explain_rules;
+pub use explain::{accepted_risk_lines, explain_rules};
 pub use file::{load, HostResources, PolicyFile, SharedBlock};
 pub use listen::{ListenSection, ListenValue};
 pub use reload::{ActivePolicy, Applied};

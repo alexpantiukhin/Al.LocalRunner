@@ -242,6 +242,9 @@ fn allow_warnings(table: &str, entries: &[AllowEntry], out: &mut Vec<PolicyWarni
 }
 
 fn secret_warnings(file: &PolicyFile, out: &mut Vec<PolicyWarning>) {
+    if file.accepts("same-os-user") {
+        return;
+    }
     for entry in &file.secrets.allow {
         if entry.names.is_empty() {
             continue;
