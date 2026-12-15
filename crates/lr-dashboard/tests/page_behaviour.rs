@@ -1539,6 +1539,27 @@ fn the_tab_is_on_a_queued_a_running_and_a_finished_job() {
 }
 
 #[test]
+fn another_job_opened_from_the_grid_keeps_the_selected_tab() {
+    let out = nav(
+        r#"
+  $("queue-body").children[0].fire("click"); await tick();
+  out.first = view().tab;
+  $("card-tab-runners").fire("click"); await tick();
+  $("queue-body").children[1].fire("click"); await tick();
+  out.second = view();
+  $("card-tab-details").fire("click");
+  $("queue-body").children[0].fire("click"); await tick();
+  out.third = view().tab;
+"#,
+        "another_job_keeps_the_tab",
+    );
+    assert_eq!(out["first"], "details", "{out}");
+    assert_eq!(out["second"]["tab"], "runners", "{out}");
+    assert_eq!(out["second"]["title"], "j-queued · queued", "{out}");
+    assert_eq!(out["third"], "details", "{out}");
+}
+
+#[test]
 fn opening_the_tab_asks_for_one_job_only() {
     let out = nav(
         r#"

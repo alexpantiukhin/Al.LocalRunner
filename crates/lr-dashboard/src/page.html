@@ -36,7 +36,6 @@
   <input id="f-profile" placeholder="profile" aria-label="Profile">
   <input id="f-state" placeholder="state" aria-label="State or result">
   <select id="f-period" aria-label="Period"><option value="">any time</option><option value="3600">1 hour</option><option value="86400">1 day</option><option value="604800">7 days</option></select>
-  <button type="button" id="cancel-filtered" class="live-only">Cancel filtered…</button>
 </section>
 <main>
   <section id="tab-queue" class="tab">
@@ -115,11 +114,11 @@
 </aside>
 <dialog id="cancel-dialog">
   <h2>Cancel</h2>
-  <p>These jobs will be cancelled (counts as <code>--force</code>):</p>
+  <p>This job will be cancelled (counts as <code>--force</code>):</p>
   <ul id="cancel-list"></ul>
   <label>Reason <input id="cancel-reason" maxlength="200"></label>
   <p id="cancel-error" class="error" role="alert"></p>
-  <div class="bar"><span class="grow"></span><button type="button" id="cancel-no">Keep running</button><button type="button" id="cancel-yes" class="danger">Cancel jobs</button></div>
+  <div class="bar"><span class="grow"></span><button type="button" id="cancel-no">Keep running</button><button type="button" id="cancel-yes" class="danger">Cancel job</button></div>
 </dialog>
 <dialog id="help-dialog">
   <h2>Keyboard</h2>

@@ -90,6 +90,7 @@ CREATE TABLE job (
     zone            TEXT,
     priority        INTEGER,
     rule            TEXT,
+    runner_os       TEXT,
     recv_seq_hub    INTEGER NOT NULL DEFAULT 0,
     recv_seq_runner INTEGER NOT NULL DEFAULT 0,
     send_seq_runner INTEGER NOT NULL DEFAULT 0,

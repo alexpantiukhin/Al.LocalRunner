@@ -27,6 +27,7 @@ pub const HISTORY_LIMIT: u64 = 100;
 /// run link) are copied, so a summary its broker masked leaves them empty.
 pub fn detail_of(summary: JobSummary, steps: Vec<StepView>, wait: Option<String>) -> JobDetail {
     JobDetail {
+        runner_os: None,
         note: summary.note.clone(),
         cwd: summary.cwd.clone(),
         os_user: None,

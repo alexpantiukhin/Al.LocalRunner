@@ -255,6 +255,19 @@ pub fn when(t: Option<Timestamp>) -> String {
     t.map_or("-".into(), format_time)
 }
 
+/// The operating system the runner of `detail` reported when the order was assigned (kept with
+/// the run); for an order granted before the broker kept it, the one the runner record says now.
+pub async fn os_of(
+    client: &IpcClient,
+    broker: &str,
+    detail: &lr_proto::JobDetail,
+) -> Option<String> {
+    match &detail.runner_os {
+        Some(os) => Some(os.clone()),
+        None => runner_os_of(client, broker, &detail.summary.runner).await,
+    }
+}
+
 /// The operating system of `runner` as its broker reports it now; `None` when the order has no
 /// runner, the runner was removed or it did not tell.
 pub async fn runner_os_of(
@@ -289,6 +302,18 @@ pub fn show_lines_on(
     d: &JobDetail,
     out: &Out,
     runner_os: Option<&str>,
+) -> Vec<String> {
+    show_lines_full(broker, d, out, runner_os, None)
+}
+
+/// [`show_lines_on`] with the line that names why the job was stopped for a ceiling (see
+/// [`super::read_cmd::exceeded_line`]).
+pub fn show_lines_full(
+    broker: &str,
+    d: &JobDetail,
+    out: &Out,
+    runner_os: Option<&str>,
+    stopped: Option<&str>,
 ) -> Vec<String> {
     let s = &d.summary;
     let source = source_name(d.source.or(s.source));
@@ -328,6 +353,7 @@ pub fn show_lines_on(
     card.row("queued", format_time(s.queued_at));
     card.row("started", when(s.started_at));
     card.row("finished", when(s.finished_at));
+    card.row_opt("stopped", stopped.map(str::to_string));
     if let Some(m) = s.peak_mem_mb {
         card.row("peak mem", format!("{m} MB"));
     }
@@ -502,15 +528,33 @@ pub async fn show(layout: &Layout, a: ShowArgs) -> Result<i32, String> {
     let client = hub(layout).await?;
     let found = find_job(&client, a.broker.as_deref(), &JobId(a.job)).await;
     let os = match &found {
-        Ok((broker, detail)) => runner_os_of(&client, broker, &detail.summary.runner).await,
+        Ok((broker, detail)) => os_of(&client, broker, detail).await,
         Err(_) => None,
+    };
+    let stopped = match &found {
+        Ok((_, detail))
+            if detail.summary.reason == Some(lr_proto::ReasonCode::ResourceExceeded) =>
+        {
+            super::read_cmd::exceeded_note(&client, &detail.summary.job)
+                .await
+                .map(|line| line.trim_start_matches("stopped: ").to_string())
+        }
+        _ => None,
     };
     client.close().await;
     let (broker, detail) = found?;
     if a.json {
-        print_json(&json!({ "broker": broker, "runner_os": os, "job": detail }))?;
+        print_json(
+            &json!({ "broker": broker, "runner_os": os, "stopped": stopped, "job": detail }),
+        )?;
     } else {
-        for line in show_lines_on(&broker, &detail, &Out::detect(), os.as_deref()) {
+        for line in show_lines_full(
+            &broker,
+            &detail,
+            &Out::detect(),
+            os.as_deref(),
+            stopped.as_deref(),
+        ) {
             println!("{line}");
         }
     }

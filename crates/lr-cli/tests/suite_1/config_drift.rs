@@ -11,6 +11,7 @@ fn link(config_hash: Option<String>) -> ControlReply {
         connected: true,
         since: None,
         config_hash,
+        running_job: None,
     }
 }
 

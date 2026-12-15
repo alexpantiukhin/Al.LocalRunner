@@ -90,6 +90,7 @@ async fn connection(
                     connected,
                     since,
                     config_hash: Some(settings.config_hash()),
+                    running_job: control.running_job().map(|j| j.0),
                 }
             }
             Ok(Received::Ignored(kind)) => ControlReply::Failed {

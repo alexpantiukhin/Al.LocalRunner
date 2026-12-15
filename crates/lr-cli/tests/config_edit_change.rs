@@ -266,3 +266,18 @@ fn backup_failure_names_the_partial_file_that_stayed() {
     let clean = backup_failure(&PathBuf::from("x.toml"), "disk full", &partial, None);
     assert!(!clean.contains("partial"), "{clean}");
 }
+
+#[test]
+fn accepted_risks_is_set_as_a_top_level_array_and_an_unknown_risk_is_refused() {
+    let (layout, _dir) = scratch("risks");
+    let c = plan(&layout, &Target::Broker, |d| {
+        d.set("accepted_risks", "[\"same-os-user\"]", false)
+    })
+    .unwrap();
+    assert!(c.after.contains("accepted_risks"), "{}", c.after);
+    assert!(c.after.contains("same-os-user"), "{}", c.after);
+    assert!(plan(&layout, &Target::Broker, |d| {
+        d.set("accepted_risks", "[\"anything\"]", false)
+    })
+    .is_err());
+}

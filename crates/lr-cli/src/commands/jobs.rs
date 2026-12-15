@@ -231,9 +231,7 @@ async fn recorded(
     let client = hub(layout).await.ok()?;
     let found = super::history_cmd::find_job(&client, None, job).await;
     let os = match &found {
-        Ok((broker, detail)) => {
-            super::history_cmd::runner_os_of(&client, broker, &detail.summary.runner).await
-        }
+        Ok((broker, detail)) => super::history_cmd::os_of(&client, broker, detail).await,
         Err(_) => None,
     };
     client.close().await;
@@ -451,7 +449,7 @@ pub async fn submit(
 ) -> Result<i32, String> {
     let identity = identity(args.label.as_deref(), args.note.as_deref())?;
     let client = hub(layout).await?;
-    let detach = effective_detach(args.detach, no_detach, wait);
+    let detach = effective_detach(args.detach, no_detach, wait) && !args.dry_run;
     let label = identity.label.clone();
     let profile = args.profile.clone();
     let req = SubmitRequest {
@@ -466,6 +464,7 @@ pub async fn submit(
         detach,
         wait,
         intake_wait_s: intake_wait(wait, args.no_intake_check),
+        dry_run: args.dry_run,
     };
     let mut stdout = std::io::stdout();
     let mut placed: Option<String> = None;
@@ -500,11 +499,49 @@ pub async fn submit_on(
     out: &mut dyn FnMut(&str),
 ) -> Result<i32, String> {
     let wait = req.wait;
+    let dry_run = req.dry_run.then(|| req.identity.clone());
     let req = CliRequest::Submit(req);
     let job = match client.call::<_, CliReply>(&req).await? {
+        CliReply::Submitted { job, .. } if dry_run.is_some() => {
+            let actor = dry_run.unwrap_or_else(|| unreachable!("checked by the guard"));
+            let cancel = CliRequest::Cancel(lr_proto::CancelRequest {
+                actor,
+                target: lr_proto::CancelTarget::Job(job.clone()),
+                force: true,
+                reason: Some("--dry-run reached a hub that does not know it".into()),
+            });
+            let _ = client.send(&cancel).await;
+            client.close().await;
+            return Err(format!(
+                "the hub does not know --dry-run (it is older than this binary) and queued {job}; the order is being cancelled: restart the hub from this binary (localrunner upgrade) and repeat the dry run"
+            ));
+        }
         CliReply::Submitted { job, warnings } => {
             print_warnings(&warnings, &mut std::io::stderr());
             job
+        }
+        CliReply::DryRun {
+            spec,
+            verdict,
+            runners,
+            warnings,
+        } => {
+            let text = match json {
+                true => format!(
+                    "{}\n",
+                    redactor.redact_text(
+                        &super::dry_run::document(&spec, &verdict, &runners, &warnings).to_string()
+                    )
+                ),
+                false => {
+                    let lines =
+                        super::dry_run::lines(&spec, &verdict, &runners, &warnings, redactor);
+                    format!("{}\n", lines.join("\n"))
+                }
+            };
+            out(&text);
+            client.close().await;
+            return Ok(super::dry_run::exit_code(&verdict));
         }
         CliReply::Rejected { code, detail } => {
             eprintln!("rejected ({code}): {detail}");
@@ -602,9 +639,11 @@ pub async fn wait(
             }
         }
     };
+    let got = std::cell::Cell::new(false);
     let ended = if full && !json {
         let mut stdout = std::io::stdout();
         let mut sink = super::wait_events::voiced(&pulse, |text: &str| {
+            got.set(true);
             let _ = stdout.write_all(text.as_bytes());
             let _ = stdout.flush();
         });
@@ -614,6 +653,7 @@ pub async fn wait(
         }
     } else if full {
         let mut sink = super::wait_events::voiced(&pulse, |text: &str| {
+            got.set(true);
             let _ = stderr.write_all(text.as_bytes());
         });
         tokio::select! {
@@ -621,12 +661,18 @@ pub async fn wait(
             () = watch => unreachable!("the watch never ends"),
         }
     } else {
-        let mut sink = |text: &str| tail.push(text);
+        let mut sink = |text: &str| {
+            got.set(true);
+            tail.push(text)
+        };
         tokio::select! {
             e = follow_resuming(layout, client, &job, &redactor, &mut sink, timeout) => e,
             () = watch => unreachable!("the watch never ends"),
         }
     };
+    if !got.get() && !matches!(ended, Ok(Ended::Lost { .. } | Ended::TimedOut)) {
+        replay_stored_log(layout, &job, &redactor, full, json, &mut tail).await;
+    }
     if !full {
         let (body, hint) = tail.finish(&job);
         match json {
@@ -660,10 +706,67 @@ pub async fn wait(
     } else if let Some(line) = place.line(&job) {
         eprintln!("{line}");
     }
+    if matches!(
+        &ended,
+        Ended::Exit {
+            reason: Some(lr_proto::ReasonCode::ResourceExceeded),
+            ..
+        }
+    ) {
+        if let Ok(client) = hub(layout).await {
+            if let Some(line) = super::read_cmd::exceeded_note(&client, &job).await {
+                eprintln!("job {job}: {line}");
+            }
+            client.close().await;
+        }
+    }
     if json {
         println!("{}", ended_json_at(&job, &ended, &place));
     }
     Ok(ended.process_code())
+}
+
+/// The log of an order the hub answered without streaming it (it had finished before `wait`
+/// asked): read from the brokers' storage and handed to `tail`, or printed whole with `full`.
+async fn replay_stored_log(
+    layout: &Layout,
+    job: &JobId,
+    redactor: &Arc<Redactor>,
+    full: bool,
+    json: bool,
+    tail: &mut Tail,
+) {
+    let mut sink = |text: &str| {
+        if !full {
+            tail.push(text);
+        } else if json {
+            let _ = std::io::stderr().write_all(text.as_bytes());
+        } else {
+            let mut stdout = std::io::stdout();
+            let _ = stdout.write_all(text.as_bytes());
+            let _ = stdout.flush();
+        }
+    };
+    let _ = stored_log(layout, job, redactor, &mut sink).await;
+}
+
+/// The whole stored log of `job` from the first broker that has it, redacted, handed to `out`.
+pub async fn stored_log(
+    layout: &Layout,
+    job: &JobId,
+    redactor: &Arc<Redactor>,
+    out: &mut dyn FnMut(&str),
+) -> Result<String, String> {
+    let client = hub(layout).await?;
+    let q = super::log_cmd::LogQuery {
+        job: job.clone(),
+        step: None,
+        tail: None,
+        follow: false,
+    };
+    let found = super::log_cmd::find_log(&client, None, &q, redactor, out).await;
+    client.close().await;
+    found
 }
 
 async fn own_jobs(
@@ -941,14 +1044,16 @@ pub async fn jobs(
     Ok(0)
 }
 
-/// One line of `jobs --mine`: job, state, profile, then project, source and label together
-/// (spec 7.2), then the start and the end time; an unknown value is `-`.
+/// One line of `jobs --mine`: job, state, profile, the runner that took it (`broker:runner`),
+/// then project, source and label together (spec 7.2), then the start and the end time; an
+/// unknown value is `-`.
 pub fn mine_line(j: &lr_proto::JobSummary) -> String {
     let mut line = format!(
-        "{}\t{:?}\t{}\t{}\t{}\t{}\t{}\t{}",
+        "{}\t{:?}\t{}\t{}\t{}\t{}\t{}\t{}\t{}",
         j.job,
         j.state,
         j.profile.as_deref().unwrap_or("-"),
+        j.runner.as_deref().unwrap_or("-"),
         j.project.as_deref().unwrap_or("-"),
         super::view::source_name(j.source),
         j.label.as_deref().unwrap_or("-"),

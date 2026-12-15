@@ -97,6 +97,9 @@ pub struct JobRow {
     pub priority: Option<i64>,
     /// Name of the rule the priority came from; `None` when no rule set it.
     pub rule: Option<String>,
+    /// Operating system the runner reported when the run was granted to it; `None` for a run
+    /// granted before the broker kept it, while it waits, and when the runner reported none.
+    pub runner_os: Option<String>,
 }
 
 /// Where and why a run was granted, stored with the run by [`crate::BrokerStore::grant_with`].
@@ -108,6 +111,8 @@ pub struct Placement {
     pub priority: Option<i64>,
     /// The rule the priority came from.
     pub rule: Option<String>,
+    /// Operating system the runner reported.
+    pub runner_os: Option<String>,
 }
 
 /// Row of `step`.

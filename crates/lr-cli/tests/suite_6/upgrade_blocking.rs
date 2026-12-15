@@ -48,10 +48,38 @@ fn the_wait_counts_only_the_blocking_jobs() {
 fn jobs_of_other_runners_are_named_as_not_waited_for() {
     let lines = mixed().elsewhere_lines(&local());
     assert_eq!(
-        lines,
-        vec!["running on runners this upgrade does not stop (not waited for): j9".to_string()]
+        lines[0],
+        "running on runners this upgrade does not stop (not waited for): j9"
+    );
+    assert_eq!(lines.len(), 2, "{lines:?}");
+    assert!(
+        lines[1].contains("j9")
+            && lines[1].contains("does not cancel it")
+            && lines[1].contains("exit 3")
+            && lines[1].contains("localrunner wait j9"),
+        "{lines:?}"
     );
     assert!(Activity::default().elsewhere_lines(&local()).is_empty());
+}
+
+#[test]
+fn without_a_hub_the_running_jobs_are_read_from_the_runners() {
+    use lr_cli::commands::upgrade_jobs::activity_from_runners;
+    let seen = activity_from_runners(&[
+        ("r1".to_string(), Some("j7".to_string())),
+        ("r2".to_string(), None),
+    ]);
+    assert!(seen.busy());
+    assert_eq!(seen.running, ["j7 on local:r1".to_string()]);
+    assert_eq!(seen.running_jobs[0].runner.as_deref(), Some("local:r1"));
+    let note = seen.note.as_deref().unwrap();
+    assert!(
+        note.contains("read from the runners") && note.contains("waiting orders are not known"),
+        "{note}"
+    );
+    let (mine, elsewhere) = seen.split(&local());
+    assert_eq!((mine.len(), elsewhere.len()), (1, 0));
+    assert!(!activity_from_runners(&[("r1".to_string(), None)]).busy());
 }
 
 #[test]

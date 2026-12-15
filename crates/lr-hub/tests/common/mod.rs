@@ -217,6 +217,7 @@ pub fn submit(profile: &str, platform: Option<&str>) -> SubmitRequest {
         detach: false,
         wait: false,
         intake_wait_s: None,
+        dry_run: false,
     }
 }
 

@@ -117,6 +117,14 @@ impl BrokerStore for FaultyStore {
     async fn grant(&self, key: &JobKey, runner: &str) -> Result<(), StoreError> {
         self.inner.grant(key, runner).await
     }
+    async fn grant_with(
+        &self,
+        key: &JobKey,
+        runner: &str,
+        placement: lr_abstractions::Placement,
+    ) -> Result<(), StoreError> {
+        self.inner.grant_with(key, runner, placement).await
+    }
     async fn requeue(&self, key: &JobKey) -> Result<(), StoreError> {
         if self.fail_requeue.load(Ordering::SeqCst) {
             return Err(io());

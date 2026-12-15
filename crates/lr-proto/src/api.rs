@@ -364,6 +364,11 @@ pub struct JobDetail {
     /// broker.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub needs: Option<JobNeeds>,
+    /// Operating system the runner reported when the order was assigned to it, kept with the
+    /// run: it outlives the runner record. Absent for a run granted before the broker kept it,
+    /// while the order has no runner yet, for a live job and from an older broker.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub runner_os: Option<String>,
 }
 
 /// A running job with steps and the tail of the current step.

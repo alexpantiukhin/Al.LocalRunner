@@ -135,7 +135,12 @@ fn the_runner_tells_its_secrets_by_name_with_source_and_state_and_never_a_value(
     assert_eq!(state("vault"), ("keychain", false));
     assert_eq!(
         wire.job_env.iter().map(String::as_str).collect::<Vec<_>>(),
-        ["ANDROID_HOME", "JAVA_HOME"]
+        [
+            "ANDROID_HOME",
+            "JAVA_HOME",
+            "PYTHONIOENCODING",
+            "PYTHONUTF8"
+        ]
     );
     let sent = serde_json::to_string(&wire).unwrap();
     assert!(!sent.contains("/opt/jdk"), "{sent}");
@@ -599,4 +604,26 @@ fn a_runner_without_a_timeout_ceiling_is_refused_naming_the_key() {
     .to_string();
     assert!(e.contains("[limits] max_job_timeout_s"), "{e}");
     assert!(e.contains("3600"), "{e}");
+}
+
+#[test]
+fn python_writes_utf8_unless_job_env_says_otherwise() {
+    let defaults = parse("", None).settings.job_env;
+    assert_eq!(defaults.get("PYTHONUTF8").map(String::as_str), Some("1"));
+    assert_eq!(
+        defaults.get("PYTHONIOENCODING").map(String::as_str),
+        Some("utf-8")
+    );
+    let off = parse("[job_env]\nPYTHONUTF8 = \"0\"\n", None)
+        .settings
+        .job_env;
+    assert_eq!(off.get("PYTHONUTF8").map(String::as_str), Some("0"));
+    let lower = parse("[job_env]\npythonioencoding = \"cp1251\"\n", None)
+        .settings
+        .job_env;
+    assert_eq!(
+        lower.get("pythonioencoding").map(String::as_str),
+        Some("cp1251")
+    );
+    assert!(!lower.contains_key("PYTHONIOENCODING"), "{lower:?}");
 }

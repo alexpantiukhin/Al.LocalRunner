@@ -96,7 +96,14 @@ pub struct PolicyFile {
     pub admission: AdmissionSection,
     /// `[resources]`; `None` when the table is absent.
     pub resources: Option<ResourcesSection>,
+    /// `accepted_risks`: the risks the owner knows and accepts; each silences its one warning
+    /// and is listed by `policy check` as accepted. Names: [`ACCEPTABLE_RISKS`].
+    pub accepted_risks: Vec<String>,
 }
+
+/// The names `accepted_risks` may hold: `same-os-user` (the broker and a runner under one OS
+/// user while a job may run any command, spec 3.12).
+pub const ACCEPTABLE_RISKS: [&str; 1] = ["same-os-user"];
 
 #[derive(Default, Deserialize)]
 #[serde(deny_unknown_fields, default)]
@@ -126,6 +133,7 @@ struct RawFile {
     commands: CommandsSection,
     admission: AdmissionSection,
     resources: Option<ResourcesSection>,
+    accepted_risks: Vec<String>,
 }
 
 fn entry_line(text: &str, span: Range<usize>, table: &str) -> Option<usize> {
@@ -152,6 +160,21 @@ pub fn load(text: &str) -> Result<PolicyFile, PolicyError> {
                 .collect(),
         )?,
     };
+    if let Some(unknown) = raw
+        .accepted_risks
+        .iter()
+        .find(|r| !ACCEPTABLE_RISKS.contains(&r.as_str()))
+    {
+        return Err(PolicyError {
+            table: None,
+            key: Some("accepted_risks".into()),
+            line: None,
+            message: format!(
+                "`{unknown}` is not a risk that can be accepted; known: {}",
+                ACCEPTABLE_RISKS.join(", ")
+            ),
+        });
+    }
     let mut local_users: Vec<LocalUserEntry> = Vec::with_capacity(raw.local_user.len());
     for spanned in raw.local_user {
         let line = entry_line(text, spanned.span(), "local_user");
@@ -214,6 +237,7 @@ pub fn load(text: &str) -> Result<PolicyFile, PolicyError> {
         commands: raw.commands,
         admission: raw.admission,
         resources: raw.resources,
+        accepted_risks: raw.accepted_risks,
     })
 }
 
@@ -244,6 +268,11 @@ impl PoolSection {
 }
 
 impl PolicyFile {
+    /// Whether the owner accepted the risk `name` in `accepted_risks`.
+    pub fn accepts(&self, name: &str) -> bool {
+        self.accepted_risks.iter().any(|r| r == name)
+    }
+
     /// Secret names `label` may request: the first `[[secrets.allow]]` entry of the label;
     /// none without an entry.
     pub fn secrets_allowed(&self, label: &str) -> &[String] {

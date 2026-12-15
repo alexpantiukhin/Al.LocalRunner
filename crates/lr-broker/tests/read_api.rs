@@ -1718,3 +1718,32 @@ async fn fits_of_an_order_the_broker_would_refuse_say_so_for_every_runner() {
         "an order the broker takes keeps the verdict of the runner"
     );
 }
+
+#[tokio::test]
+async fn the_run_keeps_the_system_the_runner_reported_when_it_was_assigned() {
+    let h = Harness::start("");
+    let mut caps = linux();
+    caps.os = Some("Ubuntu 26.04 LTS".into());
+    let mut r = h.member_runner("r1", "10.0.0.7", caps).await;
+    let mut alex = h.local_hub("alex").await;
+    alex.send(&order("j1", req(1024, 2, 60))).await;
+    alex.accepted().await;
+    r.assign().await;
+    r.send(&started("j1", 1)).await;
+    let ReadReply::Job(d) = alex.read(show("j1")).await else {
+        panic!("own run")
+    };
+    assert_eq!(d.runner_os.as_deref(), Some("Ubuntu 26.04 LTS"));
+    let mut plain = h.member_runner("r2", "10.0.0.8", linux()).await;
+    alex.send(&order("j2", req(1024, 2, 60))).await;
+    alex.accepted().await;
+    plain.assign().await;
+    plain.send(&started("j2", 1)).await;
+    let ReadReply::Job(d) = alex.read(show("j2")).await else {
+        panic!("own run")
+    };
+    assert_eq!(
+        d.runner_os, None,
+        "a runner that reported none leaves the system unknown"
+    );
+}

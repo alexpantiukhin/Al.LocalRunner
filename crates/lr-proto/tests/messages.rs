@@ -306,7 +306,8 @@ fn link_reply_without_since_parses() {
         ControlReply::Link {
             connected: true,
             since: None,
-            config_hash: None
+            config_hash: None,
+            running_job: None
         }
     );
 }

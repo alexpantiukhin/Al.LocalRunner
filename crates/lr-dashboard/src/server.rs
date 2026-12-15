@@ -204,7 +204,6 @@ where
             .route("/api/load", get(load::<D>))
             .route("/api/events", get(sse::events::<D>))
             .route("/api/cancel", post(actions::cancel::<D>))
-            .route("/api/cancel-many", post(actions::cancel_many::<D>))
             .layer(middleware::from_fn_with_state(state.clone(), guard::<D>))
             .with_state(state)
     }

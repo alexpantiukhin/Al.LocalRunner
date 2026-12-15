@@ -588,5 +588,22 @@ pub async fn up_selected(
         );
         code = 1;
     }
+    if !started.is_empty() {
+        if let Some(warning) = proot_warning(|name| std::env::var(name).ok()) {
+            eprintln!("{warning}");
+        }
+    }
     Ok(code)
+}
+
+/// The warning for a start under `proot` (`proot-distro` on a phone sets `PD_CONTAINER` and
+/// `container`): proot is run with `--kill-on-exit`, so the roles started from this shell end
+/// with the session, although `up` printed that they started. `env` reads a variable.
+pub fn proot_warning(env: impl Fn(&str) -> Option<String>) -> Option<String> {
+    let under_proot = env("PD_CONTAINER").is_some_and(|v| !v.is_empty())
+        || env("container").is_some_and(|v| v.contains("proot"));
+    under_proot.then(|| {
+        "warning: this shell runs under proot, which ends every process it started when the session ends: the roles above stop with it. To keep them, start `localrunner up` from a session that stays open, for example: setsid proot-distro login <distro> -- bash -lc 'localrunner up; exec sleep infinity' &"
+            .to_string()
+    })
 }

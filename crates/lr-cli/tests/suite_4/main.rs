@@ -1,5 +1,6 @@
 #[path = "../common/mod.rs"]
 mod common;
+mod dry_run_output;
 
 mod profile_summary;
 mod programs_on_up;

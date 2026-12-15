@@ -77,6 +77,7 @@ fn request(wait: bool) -> SubmitRequest {
         detach: false,
         wait,
         intake_wait_s: None,
+        dry_run: false,
     }
 }
 
@@ -208,4 +209,33 @@ async fn a_refusal_answers_the_submit_and_prints_no_job_id() {
     task.await.unwrap();
     assert_eq!(code, Ok(1));
     assert_eq!(printed, "", "a refused order is not queued");
+}
+
+#[tokio::test]
+async fn a_dry_run_that_reaches_a_hub_which_places_it_anyway_is_cancelled_and_refused() {
+    let (client, seen, task) = fake_hub(false).await;
+    let mut printed = String::new();
+    let mut req = request(false);
+    req.dry_run = true;
+    let code = submit_on(
+        client,
+        req,
+        false,
+        &Arc::new(Redactor::new(&[])),
+        &mut |t| printed.push_str(t),
+    )
+    .await;
+    let message = code.expect_err("an old hub does not answer a dry run");
+    assert!(message.contains("does not know --dry-run"), "{message}");
+    assert!(message.contains("j-1"), "{message}");
+    assert_eq!(printed, "");
+    task.await.unwrap();
+    let frames = seen.lock().unwrap().clone();
+    assert!(
+        matches!(
+            frames.last(),
+            Some(CliRequest::Cancel(c)) if c.target == lr_proto::CancelTarget::Job(JobId("j-1".into()))
+        ),
+        "{frames:?}"
+    );
 }

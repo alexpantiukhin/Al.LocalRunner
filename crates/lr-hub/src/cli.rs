@@ -96,6 +96,10 @@ impl Engine {
                         .into(),
             });
         }
+        if req.dry_run {
+            self.dry_run(spec, warnings, reply.clone());
+            return None;
+        }
         let job = self.ids.next(now);
         let id = &req.identity;
         let (handle, log) = match (handle_path(&id.cwd, &job), log_path(&id.cwd, &job)) {
@@ -418,6 +422,7 @@ impl Engine {
                 fits: None,
             },
             _ => lr_proto::ReadReply::Job(Box::new(lr_proto::JobDetail {
+                runner_os: None,
                 summary: f.summary.clone(),
                 note: None,
                 cwd: f.summary.cwd.clone(),

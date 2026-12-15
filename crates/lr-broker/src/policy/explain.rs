@@ -1,6 +1,14 @@
 use super::file::PolicyFile;
 use super::rules::display_name;
 
+/// One line per risk the owner accepted in `accepted_risks`, for `policy check`.
+pub fn accepted_risk_lines(file: &PolicyFile) -> Vec<String> {
+    file.accepted_risks
+        .iter()
+        .map(|r| format!("accepted risk: {r}: its warning is silenced by accepted_risks"))
+        .collect()
+}
+
 /// One line per rule of `file` for `policy check`: its number, name, line, condition and the
 /// fields it decides.
 pub fn explain_rules(file: &PolicyFile) -> Vec<String> {

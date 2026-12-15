@@ -294,6 +294,22 @@ pub fn run_warnings(list: &[ProfileSummary]) -> Vec<String> {
         .collect()
 }
 
+/// Warnings for profiles that have `[platform.<OS>]` sections and no `platforms` list: the
+/// sections alone limit the profile to their platforms, and an order for another platform is
+/// refused or waits with no hint of the cause.
+pub fn platform_narrowing_warnings(list: &[Profile]) -> Vec<String> {
+    list.iter()
+        .filter(|p| p.platforms.is_empty() && !p.platform_overrides.is_empty())
+        .map(|p| {
+            let served = lr_core::listed_platforms(p).join(", ");
+            format!(
+                "profile {} has [platform.<OS>] sections and no `platforms`, so it is limited to {served}; orders for other platforms are refused or wait: list the platforms it serves in `platforms`",
+                p.name
+            )
+        })
+        .collect()
+}
+
 /// Builds the summary of a resolved profile.
 pub fn summarize(p: &Profile) -> ProfileSummary {
     let platforms: Vec<String> = p

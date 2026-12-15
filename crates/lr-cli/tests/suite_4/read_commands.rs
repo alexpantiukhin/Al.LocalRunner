@@ -333,6 +333,7 @@ fn the_card_names_the_client_label_and_lists_the_profile_labels() {
     let mut run = summary("j", 0);
     run.labels = vec!["release".into(), "night".into()];
     let detail = JobDetail {
+        runner_os: None,
         summary: run,
         note: None,
         cwd: None,
@@ -505,6 +506,7 @@ fn history_sorts_by_finish_time_with_ties_by_job_and_unfinished_last() {
 #[test]
 fn history_show_prints_the_card_with_steps_and_no_secret_values() {
     let detail = JobDetail {
+        runner_os: None,
         summary: summary("j1", H),
         note: Some("why".into()),
         cwd: Some("/work/repo".into()),
@@ -1002,6 +1004,7 @@ fn status_with_a_job_id_parses_and_prints_its_state_and_reason() {
     }
     assert!(Cli::try_parse_from(["localrunner", "status", "j2", "--html"]).is_err());
     let mut detail = JobDetail {
+        runner_os: None,
         summary: summary("j2", H),
         note: None,
         cwd: None,
@@ -1959,4 +1962,81 @@ fn status_names_unmanaged_runners_and_does_not_count_them_as_serving() {
     assert!(doc["brokers"][0].get("runner_notes").is_none(), "{doc}");
     let up = runners_up_lines(&per);
     assert!(up.is_empty(), "{up:?}");
+}
+
+#[test]
+fn explain_of_a_finished_order_names_the_runner_its_broker_and_the_system() {
+    use lr_cli::commands::read_cmd::RanOn;
+    let ran = RanOn {
+        runner: Some("vps:vps-1b74".into()),
+        broker: "vps".into(),
+        platform: None,
+        runner_os: Some("Ubuntu 26.04 LTS".into()),
+    };
+    assert_eq!(
+        ran.line(),
+        "runner vps:vps-1b74, broker vps, Ubuntu 26.04 LTS"
+    );
+    let bare = RanOn {
+        runner: None,
+        broker: "local".into(),
+        platform: Some("windows".into()),
+        runner_os: None,
+    };
+    assert_eq!(bare.line(), "runner -, broker local, windows");
+}
+
+#[test]
+fn a_job_stopped_for_a_ceiling_is_named_with_the_claim_the_peak_and_the_ceiling() {
+    use lr_cli::commands::read_cmd::exceeded_line;
+    let text = "finished: failed, declared resources exceeded (resource_exceeded); declared mem_mb exceeded: declared 6144 MB, ceiling 7680 MB, peak 7900 MB; raise mem_mb in the profile; memory peak 7900 MB, disk peak 40 MB";
+    assert_eq!(
+        exceeded_line(text).as_deref(),
+        Some("stopped: memory above the runner ceiling (claim 6144 MB, peak 7900 MB, ceiling 7680 MB); raise mem_mb in the profile")
+    );
+    let disk = "finished: failed; declared disk_mb exceeded: declared 100 MB, ceiling 125 MB, peak 130 MB; raise disk_mb in the profile";
+    assert!(exceeded_line(disk)
+        .unwrap()
+        .starts_with("stopped: disk above"));
+    assert_eq!(exceeded_line("finished: passed; memory peak 5804 MB"), None);
+}
+
+#[test]
+fn a_runner_is_found_by_its_name_with_or_without_the_local_prefix() {
+    use lr_cli::commands::read_cmd::{listed_name, same_runner};
+    assert!(same_runner("local:r1", "r1"));
+    assert!(same_runner("r1", "local:r1"));
+    assert!(same_runner("local:r1", "local:r1"));
+    assert!(!same_runner("local:r1", "r2"));
+    let per = vec![(
+        "local".to_string(),
+        vec![runner_info("local:r1", RunnerLiveness::Online, 0)],
+        Vec::new(),
+    )];
+    assert_eq!(listed_name(&per, "r1"), "local:r1");
+    assert_eq!(listed_name(&per, "other"), "other");
+    let lines = lr_cli::commands::read_cmd::runner_cards(&per, "r1", &[], &Out::plain());
+    assert!(!lines.is_empty(), "{lines:?}");
+}
+
+#[test]
+fn a_runner_whose_process_runs_and_is_not_online_is_starting() {
+    use lr_cli::commands::read_cmd::{starting_runners, starting_text};
+    let online = vec![(
+        "local".to_string(),
+        vec![runner_info("local:r1", RunnerLiveness::Online, 0)],
+        Vec::new(),
+    )];
+    let alive: BTreeSet<String> = ["r1".to_string(), "r2".to_string()].into();
+    assert_eq!(starting_runners(&online, &alive), ["r2".to_string()]);
+    let offline = vec![(
+        "local".to_string(),
+        vec![runner_info("local:r1", RunnerLiveness::Offline, 0)],
+        Vec::new(),
+    )];
+    assert_eq!(
+        starting_runners(&offline, &alive),
+        ["r1".to_string(), "r2".to_string()]
+    );
+    assert!(starting_text("r2").contains("starting"));
 }

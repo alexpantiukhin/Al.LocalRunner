@@ -115,6 +115,10 @@ impl Engine {
             zone: Some(a.zone.as_str().to_string()),
             priority: Some(origin.priority),
             rule: rule.clone(),
+            runner_os: self
+                .runners
+                .get(&a.runner)
+                .and_then(|slot| slot.wire.os.clone()),
         };
         if self
             .store

@@ -6,7 +6,6 @@ use common::http::{dashboard, host, login, send};
 use lr_abstractions::CancelRequest;
 use lr_core::JobId;
 use lr_dashboard::{CSRF_HEADER, LOG_TAIL_BYTES};
-use serde_json::Value;
 
 fn post(uri: &str, cookie: &str, csrf: Option<&str>, body: String) -> Request<Body> {
     let mut req = Request::post(uri)
@@ -20,71 +19,19 @@ fn post(uri: &str, cookie: &str, csrf: Option<&str>, body: String) -> Request<Bo
 }
 
 #[tokio::test]
-async fn cancel_many_needs_token_bounds_list_and_reports_each_job() {
+async fn there_is_no_route_that_cancels_several_jobs_at_once() {
     let source = common::source();
     let dash = dashboard(source.clone());
     let router = dash.router(common::http::PORT);
     let (cookie, csrf) = login(&router, dash.launch_token()).await;
-    let body = |jobs: Vec<String>| serde_json::json!({"jobs": jobs, "reason": "bulk"}).to_string();
-    let two = vec!["j-run".to_string(), "j-queued".to_string()];
-
+    let body = serde_json::json!({"jobs": ["j-run", "j-queued"], "reason": "bulk"}).to_string();
     let (status, _, _) = send(
         &router,
-        post("/api/cancel-many", &cookie, None, body(two.clone())),
+        post("/api/cancel-many", &cookie, Some(&csrf), body),
     )
     .await;
-    assert_eq!(status, StatusCode::FORBIDDEN);
-    let (status, _, _) = send(
-        &router,
-        post("/api/cancel-many", &cookie, Some(&csrf), body(vec![])),
-    )
-    .await;
-    assert_eq!(status, StatusCode::BAD_REQUEST);
-    let too_many = (0..501).map(|i| format!("j{i}")).collect();
-    let (status, _, _) = send(
-        &router,
-        post("/api/cancel-many", &cookie, Some(&csrf), body(too_many)),
-    )
-    .await;
-    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(status, StatusCode::NOT_FOUND);
     assert!(source.cancels().is_empty());
-
-    let (status, _, json) = send(
-        &router,
-        post("/api/cancel-many", &cookie, Some(&csrf), body(two.clone())),
-    )
-    .await;
-    assert_eq!(status, StatusCode::OK);
-    let outcomes: Value = serde_json::from_str(&json).unwrap();
-    assert_eq!(outcomes[0]["job"], "j-run");
-    assert_eq!(outcomes[0]["ok"], true);
-    assert_eq!(outcomes[1]["ok"], true);
-    let actors: Vec<_> = source
-        .cancels()
-        .into_iter()
-        .map(|(job, r)| (job.0, r.actor))
-        .collect();
-    assert_eq!(
-        actors,
-        [
-            ("j-run".to_string(), "dashboard:alex".to_string()),
-            ("j-queued".to_string(), "dashboard:alex".to_string())
-        ]
-    );
-
-    source.set_unavailable(Some("brokers down".into()));
-    let (status, _, json) = send(
-        &router,
-        post("/api/cancel-many", &cookie, Some(&csrf), body(two)),
-    )
-    .await;
-    assert_eq!(status, StatusCode::OK);
-    let outcomes: Value = serde_json::from_str(&json).unwrap();
-    assert_eq!(outcomes[0]["ok"], false);
-    assert!(outcomes[1]["error"]
-        .as_str()
-        .unwrap()
-        .contains("brokers down"));
 }
 
 #[tokio::test]

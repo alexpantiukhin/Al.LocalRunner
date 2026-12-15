@@ -364,7 +364,7 @@
     }
     backButtons();
   }
-  function openJob(j, inside) { go({ type: "job", id: j.detail.summary.job, job: j, broker: j.broker, tab: "details" }, inside); }
+  function openJob(j, inside) { go({ type: "job", id: j.detail.summary.job, job: j, broker: j.broker, tab: S.cardTab || "details" }, inside); }
   function slotOf(j) { return j.slot || j.waiting_slot; }
   function openRow(j, inside) { if (slotOf(j)) openRunner(j.broker, slotOf(j).runner, inside); else openJob(j, inside); }
   function openRunner(broker, name, inside) { go({ type: "runner", broker: broker, name: name }, inside); }
@@ -373,6 +373,7 @@
   function setTab(t) {
     if (!S.cur || S.cur.type !== "job") return;
     S.cur.tab = t;
+    S.cardTab = t;
     showTab();
   }
   function showTab() {
@@ -758,8 +759,7 @@
   }
   function doCancel() {
     var ids = S.cancelJobs.map(function (j) { return j.detail.summary.job; }), reason = $("cancel-reason").value || null;
-    var req = ids.length === 1 ? post("/api/cancel", { job: ids[0], reason: reason }) : post("/api/cancel-many", { jobs: ids, reason: reason });
-    req.then(function (r) {
+    post("/api/cancel", { job: ids[0], reason: reason }).then(function (r) {
       if (r.ok) { $("cancel-dialog").close(); refresh(); return null; }
       return r.text().then(function (t) { $("cancel-error").textContent = r.status + " " + t; });
     }).catch(function (e) { $("cancel-error").textContent = String(e); });
@@ -875,10 +875,6 @@
   $("node-card-back").addEventListener("click", back);
   CARD_TABS.forEach(function (t) { $("card-tab-" + t).addEventListener("click", function () { setTab(t); }); });
   $("card-cancel").addEventListener("click", function () { if (S.open) askCancel([S.open]); });
-  $("cancel-filtered").addEventListener("click", function () {
-    var lists = ["running", "queued", "outbox"];
-    askCancel(S.data.jobs.filter(function (j) { return !slotOf(j) && lists.indexOf(j.list) >= 0 && FINAL.indexOf(j.detail.summary.state) < 0; }).map(row).filter(matches).map(function (r) { return r.j; }));
-  });
   $("cancel-no").addEventListener("click", function () { $("cancel-dialog").close(); });
   $("cancel-yes").addEventListener("click", doCancel);
   $("help").addEventListener("click", function () { $("help-dialog").showModal(); });

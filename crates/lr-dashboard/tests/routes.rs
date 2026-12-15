@@ -29,7 +29,7 @@ const READ: &[&str] = &[
     "/api/load",
     "/api/events",
 ];
-const CANCEL: &[&str] = &["/api/cancel", "/api/cancel-many"];
+const CANCEL: &[&str] = &["/api/cancel"];
 const METHODS: &[&str] = &[
     "get", "post", "put", "delete", "patch", "head", "options", "trace", "connect", "any", "on",
 ];

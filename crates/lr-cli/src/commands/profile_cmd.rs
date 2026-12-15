@@ -2,8 +2,8 @@
 
 use super::args::ProfileAction;
 use super::profile_summary::{
-    command_line_warnings, fit_lines, run_warnings, summarize, summary_lines_for, totals,
-    totals_line, BrokerFits, Problem, ProfileFits, ProfileSummary,
+    command_line_warnings, fit_lines, platform_narrowing_warnings, run_warnings, summarize,
+    summary_lines_for, totals, totals_line, BrokerFits, Problem, ProfileFits, ProfileSummary,
 };
 use crate::ipc_client::IpcClient;
 use crate::paths::Layout;
@@ -344,14 +344,34 @@ pub fn show(profile: &str, file: Option<&Path>, json: bool) -> Result<i32, Strin
     if json {
         println!(
             "{}",
-            serde_json::json!({ "profile": profile, "args": specs })
+            serde_json::json!({ "profile": profile, "platforms": platforms_of(found), "args": specs })
         );
         return Ok(0);
     }
+    println!("{}", platforms_line(found));
     for line in super::profile_summary::arg_lines(profile, &specs, &crate::render::Out::detect()) {
         println!("{line}");
     }
     Ok(0)
+}
+
+/// The platforms `p` serves: its `platforms` and the keys of its `[platform.<OS>]` sections;
+/// empty when it names none and serves every platform.
+pub fn platforms_of(p: &Profile) -> Vec<String> {
+    lr_core::listed_platforms(p)
+}
+
+/// The line of `profile show` with the platforms the profile serves.
+pub fn platforms_line(p: &Profile) -> String {
+    match platforms_of(p) {
+        list if list.is_empty() => format!("profile {} serves every platform", p.name),
+        list if p.platforms.is_empty() => format!(
+            "profile {} serves only {} (its [platform.<OS>] sections limit it: `platforms` is not set)",
+            p.name,
+            list.join(", ")
+        ),
+        list => format!("profile {} serves {}", p.name, list.join(", ")),
+    }
 }
 
 /// `profile check ...`: dispatches the action.
@@ -479,6 +499,7 @@ pub async fn check(
         platform_findings(&profiles, shape.platform.as_deref());
     let run_lines = run_warnings(&summaries);
     let length_lines: Vec<String> = profiles.iter().flat_map(command_line_warnings).collect();
+    let narrow_lines = platform_narrowing_warnings(&profiles);
     let mut problems: Vec<Problem> = Vec::new();
     let finding =
         |profile: &str, check: &'static str, level: &'static str, message: String| Problem {
@@ -514,12 +535,16 @@ pub async fn check(
     for w in &length_lines {
         problems.push(finding("", "command", "warning", w.clone()));
     }
+    for w in &narrow_lines {
+        problems.push(finding("", "platform", "warning", w.clone()));
+    }
     let counted = totals(profiles.len() + broken.len(), &problems);
     let ok = counted.passes(strict);
     let variant_lines: Vec<String> = variant_lines
         .into_iter()
         .chain(run_lines)
         .chain(length_lines)
+        .chain(narrow_lines)
         .collect();
     if json {
         let doc = serde_json::json!({

@@ -11,6 +11,7 @@ fn card(zones_default: bool) -> String {
     }))
     .unwrap();
     let detail = JobDetail {
+        runner_os: None,
         summary,
         note: None,
         cwd: None,

@@ -121,6 +121,7 @@ pub fn read_replies() -> Vec<ReadReply> {
             total: None,
         },
         ReadReply::Job(Box::new(JobDetail {
+            runner_os: None,
             summary: summary(),
             note: Some("n".into()),
             cwd: Some("/w".into()),

@@ -5,7 +5,7 @@ use super::confirm::{proceed, Console, Stdio};
 use crate::ipc_client::IpcClient;
 use crate::paths::Layout;
 use crate::render::{Card, Cell, Level, Out, Report, Table};
-use lr_broker::policy::{check, explain_rules, load};
+use lr_broker::policy::{accepted_risk_lines, check, explain_rules, load};
 use lr_proto::{AdminReply, AdminRequest};
 use std::path::{Path, PathBuf};
 
@@ -19,7 +19,11 @@ fn print_findings(
         report.line(Level::Warn, w.to_string());
     }
     for r in rules {
-        report.line(Level::Info, format!("rule: {r}"));
+        let text = r.to_string();
+        match text.starts_with("accepted risk") {
+            true => report.line(Level::Info, text),
+            false => report.line(Level::Info, format!("rule: {text}")),
+        }
     }
     if let Some((level, text)) = last {
         report.line(level, text);
@@ -177,7 +181,10 @@ pub async fn policy_check(layout: &Layout, file: Option<PathBuf>) -> Result<i32,
         }
         Ok(policy) => {
             let warnings = check(&policy, &crate::host::resources());
-            let rules = explain_rules(&policy);
+            let rules: Vec<String> = explain_rules(&policy)
+                .into_iter()
+                .chain(accepted_risk_lines(&policy))
+                .collect();
             let last = format!("{}: valid", path.display());
             print_findings(&warnings, &rules, Some((Level::Ok, last)));
             Ok(0)

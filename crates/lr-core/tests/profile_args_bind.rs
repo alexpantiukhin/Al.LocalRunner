@@ -200,3 +200,17 @@ fn empty_value_counts_as_not_given() {
         "{required}"
     );
 }
+
+#[test]
+fn the_refusal_marks_an_argument_of_optional_segments_only_as_optional() {
+    let err = bound(
+        "cargo test -p {pkg} {? {filter}}",
+        &[spec("filter"), spec("pkg")],
+        &[],
+    )
+    .unwrap_err();
+    assert!(err.contains("argument `pkg` is required"), "{err}");
+    assert!(err.contains("pkg (required"), "{err}");
+    assert!(err.contains("filter (optional"), "{err}");
+    assert!(!err.contains("filter (required"), "{err}");
+}

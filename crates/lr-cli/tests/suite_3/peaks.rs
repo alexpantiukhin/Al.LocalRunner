@@ -42,6 +42,7 @@ fn summary(peaks: Option<(u64, u64)>) -> JobSummary {
 
 fn detail(s: JobSummary) -> JobDetail {
     JobDetail {
+        runner_os: None,
         summary: s,
         note: None,
         cwd: None,

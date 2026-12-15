@@ -132,3 +132,62 @@ fn a_command_longer_than_the_cmd_exe_limit_is_warned_about() {
     );
     assert!(lr_cli::commands::profile_summary::command_line_warnings(find("small")).is_empty());
 }
+
+#[test]
+fn platform_sections_without_platforms_are_warned_about_and_show_names_the_served_platforms() {
+    use lr_cli::commands::profile_cmd::platforms_line;
+    use lr_cli::commands::profile_summary::platform_narrowing_warnings;
+    let text = r#"
+[profile.narrow]
+zones = ["local", "shared", "lan", "remote"]
+command = "cargo test"
+timeout_s = 60
+mem_mb = 128
+cpu = 1
+
+[profile.narrow.platform.windows]
+command = "cargo test --lib"
+
+[profile.listed]
+zones = ["local", "shared", "lan", "remote"]
+command = "cargo test"
+timeout_s = 60
+mem_mb = 128
+cpu = 1
+platforms = ["linux", "windows"]
+
+[profile.listed.platform.windows]
+command = "cargo test --lib"
+
+[profile.open]
+zones = ["local", "shared", "lan", "remote"]
+command = "cargo test"
+timeout_s = 60
+mem_mb = 128
+cpu = 1
+"#;
+    let parsed = lr_core::parse_profile_file(text).unwrap();
+    let by = |n: &str| {
+        parsed
+            .profiles
+            .iter()
+            .find(|p| p.name == n)
+            .unwrap()
+            .clone()
+    };
+    let warned = platform_narrowing_warnings(&parsed.profiles);
+    assert_eq!(warned.len(), 1, "{warned:?}");
+    assert!(
+        warned[0].contains("profile narrow") && warned[0].contains("limited to windows"),
+        "{warned:?}"
+    );
+    assert!(platforms_line(&by("narrow")).contains("serves only windows"));
+    assert_eq!(
+        platforms_line(&by("listed")),
+        "profile listed serves linux, windows"
+    );
+    assert_eq!(
+        platforms_line(&by("open")),
+        "profile open serves every platform"
+    );
+}

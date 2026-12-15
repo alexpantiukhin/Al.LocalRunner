@@ -5,29 +5,15 @@ use axum::response::{IntoResponse, Response};
 use axum::Json;
 use lr_abstractions::{CancelRequest, DataSource};
 use lr_core::JobId;
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 use std::sync::Arc;
 
 const REASON_MAX: usize = 200;
-const MANY_MAX: usize = 500;
 
 #[derive(Deserialize)]
 pub(crate) struct CancelBody {
     job: String,
     reason: Option<String>,
-}
-
-#[derive(Deserialize)]
-pub(crate) struct CancelManyBody {
-    jobs: Vec<String>,
-    reason: Option<String>,
-}
-
-#[derive(Serialize)]
-struct Outcome {
-    job: String,
-    ok: bool,
-    error: Option<String>,
 }
 
 fn request<D>(state: &AppState<D>, reason: Option<String>) -> CancelRequest {
@@ -70,33 +56,4 @@ where
         Ok(()) => StatusCode::NO_CONTENT.into_response(),
         Err(e) => data_error(&e),
     }
-}
-
-/// Cancels the jobs listed in the dialog of the separate "cancel filtered" action, one by one,
-/// and reports each result.
-pub(crate) async fn cancel_many<D>(
-    State(state): State<Arc<AppState<D>>>,
-    headers: HeaderMap,
-    Json(body): Json<CancelManyBody>,
-) -> Response
-where
-    D: DataSource + 'static,
-{
-    if !state.csrf_ok(&headers) {
-        return forged();
-    }
-    if body.jobs.is_empty() || body.jobs.len() > MANY_MAX {
-        return (StatusCode::BAD_REQUEST, "1 to 500 jobs").into_response();
-    }
-    let mut outcomes = Vec::with_capacity(body.jobs.len());
-    for job in body.jobs {
-        let req = request(&state, body.reason.clone());
-        let result = state.source.cancel(&JobId(job.clone()), req).await;
-        outcomes.push(Outcome {
-            job,
-            ok: result.is_ok(),
-            error: result.err().map(|e| e.to_string()),
-        });
-    }
-    Json(outcomes).into_response()
 }

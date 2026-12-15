@@ -38,6 +38,9 @@ pub struct FakeRoles {
     pub service_runner: Option<Option<bool>>,
     pub service_unreachable: bool,
     pub pool_hangs: bool,
+    /// The runners show up in `after_restart` only this long after the first question.
+    pub back_after: Option<std::time::Duration>,
+    pub first_asked: Mutex<Option<tokio::time::Instant>>,
     pub service_rights: bool,
     pub service_starts: Mutex<Vec<Vec<String>>>,
     pub dashboard: bool,
@@ -67,6 +70,8 @@ impl FakeRoles {
             service_runner: None,
             service_unreachable: false,
             pool_hangs: false,
+            back_after: None,
+            first_asked: Mutex::new(None),
             service_rights: true,
             service_starts: Mutex::new(Vec::new()),
             dashboard: false,
@@ -202,6 +207,16 @@ impl Roles for FakeRoles {
         if self.pool_hangs {
             let far = tokio::time::Instant::now() + std::time::Duration::from_secs(3600);
             tokio::time::sleep_until(far).await;
+        }
+        if let Some(delay) = self.back_after {
+            let first = *self
+                .first_asked
+                .lock()
+                .unwrap()
+                .get_or_insert(tokio::time::Instant::now());
+            if first.elapsed() < delay {
+                return Vec::new();
+            }
         }
         self.after_restart.lock().unwrap().clone()
     }

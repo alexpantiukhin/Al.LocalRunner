@@ -200,6 +200,11 @@ impl AgentControl {
         let since = self.shared.state().lost_since;
         (since.is_none(), since)
     }
+
+    /// The job the runner runs now, if any.
+    pub fn running_job(&self) -> Option<JobId> {
+        self.shared.state().job.as_ref().map(|c| c.job.clone())
+    }
 }
 
 pub(crate) struct Current {

@@ -84,6 +84,35 @@ async fn single_machine_submit_wait_passes_and_history_has_one_row() {
         "the stored log is masked: {log}"
     );
 
+    let waited = hub(&layout).await.expect("hub channel");
+    waited
+        .send(&lr_proto::CliRequest::Wait { job: job.clone() })
+        .await
+        .expect("wait is sent");
+    let mut streamed = String::new();
+    loop {
+        match waited.recv::<lr_proto::CliReply>().await.expect("reply") {
+            lr_proto::CliReply::Output { text, .. } => streamed.push_str(&text),
+            lr_proto::CliReply::Exit { state, .. } => {
+                assert_eq!(state, JobState::Passed);
+                break;
+            }
+            _ => continue,
+        }
+    }
+    waited.close().await;
+    assert!(
+        streamed.is_empty(),
+        "the hub does not replay the log of a finished order: {streamed}"
+    );
+    let mut replayed = String::new();
+    lr_cli::commands::jobs::stored_log(&layout, &job, &Arc::new(Redactor::new(&[])), &mut |t| {
+        replayed.push_str(t)
+    })
+    .await
+    .expect("wait reads the stored log of a finished order");
+    assert!(replayed.contains(MASKED_LINE), "{replayed}");
+
     runners.stopped().await;
     hub_role.stopped().await;
     broker.stopped().await;

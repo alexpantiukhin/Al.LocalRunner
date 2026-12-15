@@ -31,9 +31,19 @@ impl ArgSpec {
     /// The declaration as one phrase for a message: the name, `required` or the default, and
     /// what it accepts.
     pub fn brief(&self) -> String {
-        let mut parts = vec![match &self.default {
-            Some(d) => format!("default {d}"),
-            None => "required".to_string(),
+        self.brief_used(crate::profile_bind::ArgUse::Always)
+    }
+
+    /// [`brief`](ArgSpec::brief) for an argument the commands use as `used`: one without a
+    /// default is `required` only when a command always needs it, else `optional` (it stands
+    /// only in optional segments) or `unused`.
+    pub fn brief_used(&self, used: crate::profile_bind::ArgUse) -> String {
+        use crate::profile_bind::ArgUse;
+        let mut parts = vec![match (&self.default, used) {
+            (Some(d), _) => format!("default {d}"),
+            (None, ArgUse::Always) => "required".to_string(),
+            (None, ArgUse::OptionalOnly) => "optional".to_string(),
+            (None, ArgUse::Never) => "unused".to_string(),
         }];
         if let Some(list) = &self.one_of {
             parts.push(format!("one of {}", list.join("|")));
@@ -56,6 +66,19 @@ pub fn declared_list(specs: &[ArgSpec]) -> String {
         false => specs
             .iter()
             .map(ArgSpec::brief)
+            .collect::<Vec<_>>()
+            .join("; "),
+    }
+}
+
+/// [`declared_list`] that labels each argument by how `commands` use it (see
+/// [`ArgSpec::brief_used`]).
+pub fn declared_list_used(specs: &[ArgSpec], commands: &[&str]) -> String {
+    match specs.is_empty() {
+        true => "none".to_string(),
+        false => specs
+            .iter()
+            .map(|s| s.brief_used(crate::profile_bind::arg_use(commands, specs, &s.name)))
             .collect::<Vec<_>>()
             .join("; "),
     }

@@ -66,6 +66,7 @@ async fn run_job(layout: &Layout, dir: &TempDir) -> JobId {
         detach: false,
         wait: true,
         intake_wait_s: None,
+        dry_run: false,
     });
     let job = match client.call::<_, CliReply>(&submit).await.expect("submit") {
         CliReply::Submitted { job, .. } => job,

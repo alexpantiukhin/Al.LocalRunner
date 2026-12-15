@@ -106,6 +106,7 @@ async fn place(layout: &Layout, broker: &Running, identity: lr_core::Identity) -
         detach: true,
         wait: false,
         intake_wait_s: None,
+        dry_run: false,
     });
     let job = match client.call::<_, CliReply>(&req).await.expect("submit") {
         CliReply::Submitted { job, .. } => job,

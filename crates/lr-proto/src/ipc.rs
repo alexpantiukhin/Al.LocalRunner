@@ -120,6 +120,49 @@ pub struct SubmitRequest {
     /// then the answer comes at once.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub intake_wait_s: Option<u32>,
+    /// `--dry-run`: build the order, ask the brokers whether they would take it and answer
+    /// [`CliReply::DryRun`]; nothing is queued and no job id is allocated. Absent from older
+    /// senders.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub dry_run: bool,
+}
+
+/// What the hub found out about an order that was not placed (`submit --dry-run`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "verdict", rename_all = "snake_case")]
+pub enum DryRunVerdict {
+    /// The order would be taken by this broker.
+    Accepted {
+        /// The broker the hub would choose.
+        broker: String,
+    },
+    /// No broker answered now: the order would wait in the hub outbox.
+    Waits {
+        /// Why.
+        reason: String,
+    },
+    /// The order would be refused.
+    Refused {
+        /// The `rejected_*` code.
+        code: ReasonCode,
+        /// The text the submitter would get.
+        detail: String,
+    },
+}
+
+/// One runner a dry run looked at.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DryRunRunner {
+    /// The broker that lists it.
+    pub broker: String,
+    /// Its name; absent for a line about the broker itself (it did not answer, or it would
+    /// refuse the order).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub runner: Option<String>,
+    /// Whether the order fits it.
+    pub fits: bool,
+    /// Why it does not fit, or what else is known.
+    pub note: String,
 }
 
 /// What a cancel names.
@@ -268,6 +311,19 @@ pub enum CliReply {
         job: JobId,
         /// Warnings for the submitter (uncommitted changes of a commit order); absent from
         /// older hubs.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        warnings: Vec<String>,
+    },
+    /// The answer to a `--dry-run` submit: the order as it would be placed, the brokers'
+    /// verdict and the runners looked at.
+    DryRun {
+        /// The order as built from the profile and the arguments.
+        spec: Box<crate::job::OrderSpec>,
+        /// Whether it would be taken.
+        verdict: DryRunVerdict,
+        /// The runners of the allowed brokers and whether the order fits them.
+        runners: Vec<DryRunRunner>,
+        /// The warnings a real submit would print.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         warnings: Vec<String>,
     },
@@ -537,6 +593,10 @@ pub enum ControlReply {
         /// runners.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         config_hash: Option<String>,
+        /// The job the runner runs now, read by `upgrade` on a node without a hub; absent when
+        /// it runs none and from older runners.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        running_job: Option<String>,
     },
 }
 
@@ -563,6 +623,7 @@ message!(
     local: true,
     [
         "submitted",
+        "dry_run",
         "rejected",
         "output",
         "exit",

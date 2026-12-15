@@ -146,11 +146,32 @@ pub fn install_from(
         return Ok(0);
     }
     init(layout, role)?;
-    println!(
+    println!("{}", installed_line(&dir));
+    if let Some(hint) = non_interactive_hint(&dir, cfg!(windows)) {
+        println!("{hint}");
+    }
+    Ok(0)
+}
+
+/// The line `install` ends with.
+pub fn installed_line(dir: &Path) -> String {
+    format!(
         "installed in {}; open a new terminal for PATH, then: up, broker add or hub join",
         dir.display()
-    );
-    Ok(0)
+    )
+}
+
+/// The second line of `install` on Unix: a shell that runs one command (`ssh host 'localrunner status'`,
+/// a script, an agent) does not read the profile files that got `dir` on `PATH`, so it needs the
+/// full path or a `PATH` set where it reads it. `None` on Windows, whose user `Path` every process gets.
+pub fn non_interactive_hint(dir: &Path, windows: bool) -> Option<String> {
+    (!windows).then(|| {
+        format!(
+            "a shell that runs a single command (ssh host 'localrunner status', a script) does not read the profile: call {} by its full path, or put {} on PATH where that shell reads it",
+            dir.join("localrunner").display(),
+            dir.display()
+        )
+    })
 }
 
 /// Whether `uninstall --purge` may delete the state directory `root`: `--yes`, or `yes`

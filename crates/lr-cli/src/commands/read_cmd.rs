@@ -138,6 +138,80 @@ pub fn other_broker_lines(holder: &str, rows: &[crate::dashboard::FitRow]) -> Ve
         .collect()
 }
 
+/// The one line that names why a job was stopped for exceeding a declared ceiling, read from the
+/// text of `explain` (the runner writes `declared mem_mb exceeded: declared 4000 MB, ceiling
+/// 5000 MB, peak 5200 MB; raise mem_mb in the profile`): the resource, the claim, the peak and
+/// the ceiling, and what to do. `None` when the text names no such stop.
+pub fn exceeded_line(explained: &str) -> Option<String> {
+    let (head, rest) = explained.split_once(" exceeded: declared ")?;
+    let key = head.rsplit(' ').next()?;
+    let what = match key {
+        "mem_mb" => "memory",
+        "disk_mb" => "disk",
+        _ => return None,
+    };
+    let mb = |text: &str, after: &str| -> Option<u64> {
+        let from = text.find(after)? + after.len();
+        let digits: String = text[from..]
+            .chars()
+            .take_while(char::is_ascii_digit)
+            .collect();
+        digits.parse().ok()
+    };
+    let claim = rest.split_once(" MB")?.0.trim().parse::<u64>().ok()?;
+    let ceiling = mb(rest, "ceiling ")?;
+    let peak = mb(rest, "peak ")?;
+    Some(format!(
+        "stopped: {what} above the runner ceiling (claim {claim} MB, peak {peak} MB, ceiling {ceiling} MB); raise {key} in the profile"
+    ))
+}
+
+/// [`exceeded_line`] of the order `job`, asked from the brokers; `None` when it was not stopped
+/// for a ceiling or the brokers do not answer.
+pub async fn exceeded_note(client: &IpcClient, job: &JobId) -> Option<String> {
+    let (_, text, _) = explain_with_detail(client, job, None, None).await.ok()?;
+    exceeded_line(&text)
+}
+
+/// Where a finished order ran: the runner, the broker that holds the run and the platform.
+pub struct RanOn {
+    /// The runner as `broker:runner`.
+    pub runner: Option<String>,
+    /// The broker whose history holds the run.
+    pub broker: String,
+    /// The platform the order asked for, when it named one.
+    pub platform: Option<String>,
+    /// The operating system the runner reported.
+    pub runner_os: Option<String>,
+}
+
+impl RanOn {
+    /// The runner, its broker and its system on one line; an unknown part is left out.
+    pub fn line(&self) -> String {
+        let runner = self.runner.as_deref().unwrap_or("-");
+        let mut line = format!("runner {runner}, broker {}", self.broker);
+        if let Some(os) = self.runner_os.as_deref().or(self.platform.as_deref()) {
+            line.push_str(&format!(", {os}"));
+        }
+        line
+    }
+}
+
+async fn ran_on(client: &IpcClient, job: &JobId) -> Option<RanOn> {
+    let (broker, detail) = super::history_cmd::find_job(client, None, job).await.ok()?;
+    let runner_os = super::history_cmd::os_of(client, &broker, &detail).await;
+    Some(RanOn {
+        runner: detail
+            .summary
+            .runner
+            .is_some()
+            .then(|| super::history_cmd::runner_shown(&broker, &detail.summary.runner)),
+        broker,
+        platform: detail.summary.platform,
+        runner_os,
+    })
+}
+
 /// `explain <job>`.
 pub async fn explain_cmd(layout: &Layout, a: ExplainArgs) -> Result<i32, String> {
     let client = hub(layout).await?;
@@ -147,6 +221,10 @@ pub async fn explain_cmd(layout: &Layout, a: ExplainArgs) -> Result<i32, String>
         Ok((broker, text, _)) if text.starts_with("finished") => {
             log_hint(layout, &client, &job, broker).await
         }
+        _ => None,
+    };
+    let ran = match &found {
+        Ok((_, text, _)) if text.starts_with("finished") => ran_on(&client, &job).await,
         _ => None,
     };
     let others = match &found {
@@ -168,6 +246,14 @@ pub async fn explain_cmd(layout: &Layout, a: ExplainArgs) -> Result<i32, String>
         if let Some(h) = &hint {
             doc["hint"] = json!(h);
         }
+        if let Some(r) = &ran {
+            doc["ran"] = json!({
+                "runner": r.runner,
+                "broker": r.broker,
+                "platform": r.platform,
+                "runner_os": r.runner_os,
+            });
+        }
         if let Some(detail) = detail {
             doc["detail"] = json!(detail);
         }
@@ -177,6 +263,9 @@ pub async fn explain_cmd(layout: &Layout, a: ExplainArgs) -> Result<i32, String>
         card.row("job", job.to_string());
         card.row("broker", broker);
         card.row("waits", text);
+        if let Some(r) = ran {
+            card.row("ran on", r.line());
+        }
         if let Some(h) = hint {
             card.row("hint", h);
         }
@@ -710,7 +799,7 @@ pub fn runner_cards(
             .iter()
             .find(|(j, _)| j == b)
             .map_or(&[][..], |(_, s)| s.as_slice());
-        for r in runners.iter().filter(|r| r.name == name) {
+        for r in runners.iter().filter(|r| same_runner(&r.name, name)) {
             lines.push(out.paint(&format!("broker {b}"), Tone::Head));
             let card = runner_card_with(r, &runner_jobs(name, on_broker));
             lines.extend(indented(card.lines(out)));
@@ -728,7 +817,7 @@ pub async fn jobs_on_runner(
 ) -> Vec<(String, Vec<JobSummary>)> {
     let mut found = Vec::new();
     for (b, runners, _) in per {
-        if !runners.iter().any(|r| r.name == name) {
+        if !runners.iter().any(|r| same_runner(&r.name, name)) {
             continue;
         }
         let mut jobs = Vec::new();
@@ -813,16 +902,61 @@ pub fn hidden_long_offline_text(broker: &str, count: usize) -> String {
     )
 }
 
+/// Whether the runner listed as `listed` is the one asked for as `asked`: a runner of the local
+/// broker is listed as `local:NAME` and asked for as `NAME` by `up` and `down`, either form
+/// names it.
+pub fn same_runner(listed: &str, asked: &str) -> bool {
+    listed.trim_start_matches("local:") == asked.trim_start_matches("local:")
+}
+
+/// The name `asked` as the brokers of `per` list it; `asked` itself when none does.
+pub fn listed_name(per: &[RunnerView], asked: &str) -> String {
+    per.iter()
+        .flat_map(|(_, runners, _)| runners)
+        .find(|r| same_runner(&r.name, asked))
+        .map_or_else(|| asked.to_string(), |r| r.name.clone())
+}
+
+/// The runners of this installation whose process answers on its control channel while no
+/// broker lists them as online: started, and not reported yet.
+pub fn starting_runners(
+    per: &[RunnerView],
+    alive: &std::collections::BTreeSet<String>,
+) -> Vec<String> {
+    alive
+        .iter()
+        .filter(|name| {
+            !per.iter()
+                .flat_map(|(_, runners, _)| runners)
+                .any(|r| r.online && same_runner(&r.name, name))
+        })
+        .cloned()
+        .collect()
+}
+
+/// The line about a runner that is `starting`.
+pub fn starting_text(name: &str) -> String {
+    format!(
+        "{name}: starting: its process runs and has not reported to the broker yet; `localrunner runners {name}` shows it once it does"
+    )
+}
+
 /// `runners [--broker B] [--all]`.
 pub async fn runners(layout: &Layout, a: RunnersArgs) -> Result<i32, String> {
     let client = hub(layout).await?;
     let fetched = fetch_runner_view(&client, a.broker.as_deref()).await;
-    let jobs = match (&fetched, a.name.as_deref()) {
+    let asked = match (&fetched, a.name.as_deref()) {
+        (Ok((per, _)), Some(name)) => Some(listed_name(per, name)),
+        _ => a.name.clone(),
+    };
+    let jobs = match (&fetched, asked.as_deref()) {
         (Ok((per, _)), Some(name)) if !a.json => jobs_on_runner(&client, per, name).await,
         _ => Vec::new(),
     };
     client.close().await;
     let (per, problems) = fetched?;
+    let alive = super::up_cmd::running_roles(layout).await.runners;
+    let starting = starting_runners(&per, &alive);
     let (per, hidden) = if a.all || a.name.is_some() {
         (per, Vec::new())
     } else {
@@ -830,6 +964,9 @@ pub async fn runners(layout: &Layout, a: RunnersArgs) -> Result<i32, String> {
     };
     if a.json {
         let mut out = runners_document(&per, &problems);
+        if !starting.is_empty() {
+            out["starting"] = json!(starting);
+        }
         if !hidden.is_empty() {
             out["hidden_long_offline"] = json!(hidden
                 .iter()
@@ -845,11 +982,21 @@ pub async fn runners(layout: &Layout, a: RunnersArgs) -> Result<i32, String> {
             println!("{}", crate::upgrade_lock::describe(&lock));
         }
         let out = Out::detect();
-        let lines = match a.name.as_deref() {
+        let lines = match asked.as_deref() {
             Some(name) => {
                 let cards = runner_cards(&per, name, &jobs, &out);
                 if cards.is_empty() {
-                    return Err(format!("no runner called {name} on the brokers asked"));
+                    if let Some(s) = starting.iter().find(|s| same_runner(s, name)) {
+                        println!("{}", starting_text(s));
+                        return Ok(0);
+                    }
+                    let near = match name.strip_prefix("local:") {
+                        Some(_) => String::new(),
+                        None => format!("; did you mean `local:{name}`?"),
+                    };
+                    return Err(format!(
+                        "no runner called {name} on the brokers asked{near}"
+                    ));
                 }
                 cards
             }
@@ -857,6 +1004,11 @@ pub async fn runners(layout: &Layout, a: RunnersArgs) -> Result<i32, String> {
         };
         for line in lines {
             println!("{line}");
+        }
+        if asked.is_none() {
+            for s in &starting {
+                println!("{}", out.paint(&starting_text(s), Tone::Warn));
+            }
         }
         for (broker, count) in &hidden {
             println!(
