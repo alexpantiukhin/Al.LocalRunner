@@ -135,7 +135,7 @@ fn the_runner_tells_its_secrets_by_name_with_source_and_state_and_never_a_value(
     assert_eq!(state("vault"), ("keychain", false));
     assert_eq!(
         wire.job_env.iter().map(String::as_str).collect::<Vec<_>>(),
-        ["ANDROID_HOME", "JAVA_HOME"]
+        ["ANDROID_HOME", "JAVA_HOME", "PYTHONIOENCODING", "PYTHONUTF8"]
     );
     let sent = serde_json::to_string(&wire).unwrap();
     assert!(!sent.contains("/opt/jdk"), "{sent}");
