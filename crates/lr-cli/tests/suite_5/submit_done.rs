@@ -77,6 +77,7 @@ fn request(wait: bool) -> SubmitRequest {
         detach: false,
         wait,
         intake_wait_s: None,
+        dry_run: false,
     }
 }
 

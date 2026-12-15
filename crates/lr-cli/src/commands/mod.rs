@@ -35,6 +35,7 @@ pub mod upgrade_cmd;
 pub mod upgrade_compose;
 pub mod upgrade_fetch;
 pub mod upgrade_jobs;
+pub mod dry_run;
 pub mod upgrade_pool;
 pub mod variant_check;
 pub mod view;
@@ -125,6 +126,12 @@ pub struct OrderArgs {
     /// refuse it: a refusal is then found by `wait` or `history show`, not by `submit`.
     #[arg(long)]
     pub no_intake_check: bool,
+    /// Check the order and place nothing: print the profile with the final arguments, the
+    /// steps, what the order claims, the runners it fits and the reason for each it does not,
+    /// and the verdict of intake. No job id is taken; the exit code is 0 when the order would be
+    /// accepted (or would wait for a broker) and 1 when it would be refused.
+    #[arg(long)]
+    pub dry_run: bool,
 }
 
 /// `--source` of `status`.

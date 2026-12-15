@@ -451,7 +451,7 @@ pub async fn submit(
 ) -> Result<i32, String> {
     let identity = identity(args.label.as_deref(), args.note.as_deref())?;
     let client = hub(layout).await?;
-    let detach = effective_detach(args.detach, no_detach, wait);
+    let detach = effective_detach(args.detach, no_detach, wait) && !args.dry_run;
     let label = identity.label.clone();
     let profile = args.profile.clone();
     let req = SubmitRequest {
@@ -466,6 +466,7 @@ pub async fn submit(
         detach,
         wait,
         intake_wait_s: intake_wait(wait, args.no_intake_check),
+        dry_run: args.dry_run,
     };
     let mut stdout = std::io::stdout();
     let mut placed: Option<String> = None;
@@ -505,6 +506,26 @@ pub async fn submit_on(
         CliReply::Submitted { job, warnings } => {
             print_warnings(&warnings, &mut std::io::stderr());
             job
+        }
+        CliReply::DryRun {
+            spec,
+            verdict,
+            runners,
+            warnings,
+        } => {
+            let text = match json {
+                true => format!(
+                    "{}\n",
+                    super::dry_run::document(&spec, &verdict, &runners, &warnings)
+                ),
+                false => {
+                    let lines = super::dry_run::lines(&spec, &verdict, &runners, &warnings, redactor);
+                    format!("{}\n", lines.join("\n"))
+                }
+            };
+            out(&text);
+            client.close().await;
+            return Ok(super::dry_run::exit_code(&verdict));
         }
         CliReply::Rejected { code, detail } => {
             eprintln!("rejected ({code}): {detail}");

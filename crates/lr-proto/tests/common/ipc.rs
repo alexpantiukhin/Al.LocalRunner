@@ -16,6 +16,7 @@ pub fn cli_requests() -> Vec<CliRequest> {
             detach: true,
             wait: false,
             intake_wait_s: None,
+            dry_run: false,
         }),
         CliRequest::Done { job: job(1) },
         CliRequest::Wait { job: job(1) },
@@ -57,6 +58,20 @@ pub fn cli_replies() -> Vec<CliReply> {
         CliReply::Rejected {
             code: ReasonCode::Rejected(RejectReason::NoLocalBroker),
             detail: "no local broker".into(),
+        },
+        CliReply::DryRun {
+            spec: Box::new(order_spec()),
+            verdict: DryRunVerdict::Refused {
+                code: ReasonCode::Rejected(RejectReason::NoMatchingRunner),
+                detail: "no matching runner".into(),
+            },
+            runners: vec![DryRunRunner {
+                broker: "local".into(),
+                runner: Some("r1".into()),
+                fits: false,
+                note: "memory".into(),
+            }],
+            warnings: vec!["warning: x".into()],
         },
         CliReply::Output {
             job: job(1),

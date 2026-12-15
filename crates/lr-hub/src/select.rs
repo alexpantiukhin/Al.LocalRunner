@@ -8,7 +8,8 @@ use crate::LOCAL_BROKER;
 use lr_abstractions::Frame;
 use lr_core::{satisfies, Requirements, Zone};
 use lr_proto::{
-    BrokerToHub, CapabilitiesQuery, HubToBroker, OrderSpec, ReasonCode, RejectReason, RunnerCaps,
+    BrokerToHub, CapabilitiesQuery, DryRunRunner, HubToBroker, OrderSpec, ReasonCode,
+    RejectReason, RunnerCaps,
 };
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -320,6 +321,54 @@ impl Choice {
             })
             .collect();
         Pass::NoneSuitable(figures.join("; "))
+    }
+
+    /// What each broker of the allowed zones says about the order and each of its runners: the
+    /// dry run of `submit` lists it. A broker that does not answer, or would refuse the order,
+    /// is one line about the broker.
+    pub(crate) async fn survey(&self) -> Vec<DryRunRunner> {
+        let groups = self.groups();
+        let all: Vec<Candidate> = groups.iter().flatten().cloned().collect();
+        let answers = self.query(&all).await;
+        let mut out = Vec::new();
+        for c in &all {
+            match answers.get(&c.name) {
+                Some(Answer::Runners(runners, _)) if !runners.is_empty() => {
+                    for r in runners {
+                        let (fits, note) = match (r.online, satisfies(&r.clone().into_capabilities(), &self.req)) {
+                            (false, _) => (false, "not connected".to_string()),
+                            (true, Ok(())) => (true, "fits".to_string()),
+                            (true, Err(m)) => (false, m.to_string()),
+                        };
+                        out.push(DryRunRunner {
+                            broker: c.name.clone(),
+                            runner: Some(r.name.clone()),
+                            fits,
+                            note,
+                        });
+                    }
+                }
+                Some(Answer::Runners(..)) => out.push(DryRunRunner {
+                    broker: c.name.clone(),
+                    runner: None,
+                    fits: false,
+                    note: "the broker has no runners".into(),
+                }),
+                Some(Answer::Refused(_, detail)) => out.push(DryRunRunner {
+                    broker: c.name.clone(),
+                    runner: None,
+                    fits: false,
+                    note: format!("the broker would refuse the order: {detail}"),
+                }),
+                _ => out.push(DryRunRunner {
+                    broker: c.name.clone(),
+                    runner: None,
+                    fits: false,
+                    note: "the broker did not answer".into(),
+                }),
+            }
+        }
+        out
     }
 
     /// The broker, other than `from`, that would start the order now, nearest zone first. Only

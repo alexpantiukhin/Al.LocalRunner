@@ -96,6 +96,10 @@ impl Engine {
                         .into(),
             });
         }
+        if req.dry_run {
+            self.dry_run(spec, warnings, reply.clone());
+            return None;
+        }
         let job = self.ids.next(now);
         let id = &req.identity;
         let (handle, log) = match (handle_path(&id.cwd, &job), log_path(&id.cwd, &job)) {

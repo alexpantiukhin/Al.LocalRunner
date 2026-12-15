@@ -5,11 +5,58 @@ use crate::select::{allowed_zones, broker_zone, Candidate, Choice, Decision};
 use crate::track::{Finished, Stage};
 use lr_abstractions::{Frame, Level, OutboxKind};
 use lr_core::{JobId, JobState, Timestamp};
-use lr_proto::{CliReply, HubToBroker, ProtocolErrorCode, ReasonCode, RejectReason, Withdraw};
+use lr_proto::{
+    CliReply, DryRunVerdict, HubToBroker, OrderSpec, ProtocolErrorCode, ReasonCode, RejectReason,
+    Withdraw,
+};
+use tokio::sync::mpsc;
 
 pub(crate) const UP_HINT: &str = "no runner on your installation, start it: localrunner up";
 
 impl Engine {
+    /// `submit --dry-run`: asks the brokers of the order's zones what they would do with it and
+    /// answers `reply` with the verdict and the runners looked at. Nothing is stored, no job id
+    /// is taken, no broker gets the order.
+    pub(crate) fn dry_run(
+        &self,
+        spec: OrderSpec,
+        warnings: Vec<String>,
+        reply: mpsc::Sender<CliReply>,
+    ) {
+        let candidates: Vec<Candidate> = self
+            .links
+            .iter()
+            .map(|(n, l)| Candidate {
+                name: n.clone(),
+                zone: broker_zone(n, l.zone),
+                out: l.out.clone(),
+            })
+            .collect();
+        let choice = Choice {
+            policy: self.policy.brokers.clone(),
+            req: spec.requirements.clone(),
+            probe: Some(Box::new(spec.clone())),
+            candidates,
+            shared: self.s.clone(),
+        };
+        tokio::spawn(async move {
+            let runners = choice.survey().await;
+            let verdict = match choice.run().await {
+                Decision::Chosen(broker) => DryRunVerdict::Accepted { broker },
+                Decision::Wait(reason) => DryRunVerdict::Waits { reason },
+                Decision::Reject(code, detail) => DryRunVerdict::Refused { code, detail },
+            };
+            let _ = reply
+                .send(CliReply::DryRun {
+                    spec: Box::new(spec),
+                    verdict,
+                    runners,
+                    warnings,
+                })
+                .await;
+        });
+    }
+
     pub(crate) fn start_selection(&mut self, job: &JobId) {
         let Some(track) = self.tracks.get_mut(job) else {
             return;

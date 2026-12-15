@@ -1,0 +1,127 @@
+use lr_cli::commands::dry_run::{claims_line, document, exit_code, lines};
+use lr_core::{Identity, Requirements, Source, StepSpec, Timestamp};
+use lr_obs::Redactor;
+use lr_proto::{DryRunRunner, DryRunVerdict, OrderSpec, ReasonCode, RejectReason, WireCode};
+
+fn requirements() -> Requirements {
+    Requirements {
+        platform: None,
+        timeout_s: 600,
+        mem_mb: 2048,
+        cpu: 2,
+        disk_mb: 0,
+        programs: Vec::new(),
+        tags: ["gpu".to_string()].into(),
+        exclusive: Default::default(),
+        services: Vec::new(),
+        secrets: Default::default(),
+        cache: Vec::new(),
+        zones: None,
+        commands: Default::default(),
+        variant_gate: Default::default(),
+        env: Default::default(),
+    }
+}
+
+fn spec() -> OrderSpec {
+    OrderSpec {
+        profile: "unit".into(),
+        requirements: requirements(),
+        steps: vec![StepSpec {
+            name: "test".into(),
+            command: "cargo test --ref main".into(),
+            timeout_s: 300,
+            mem_mb: None,
+            cpu: None,
+            tags: None,
+            secrets: Vec::new(),
+            continue_on_failure: false,
+            requires_env: Vec::new(),
+        }],
+        zone_steps: Default::default(),
+        variants: Default::default(),
+        enqueued_at: Timestamp(1),
+        identity: Identity {
+            label: "agent".into(),
+            note: None,
+            os_user: "u".into(),
+            host: "h".into(),
+            sender_pid: 1,
+            sender_start: None,
+            cwd: "/w".into(),
+            worktree_root: None,
+            repo_root: None,
+            project: "p".into(),
+            source: Source::Session,
+        },
+        code: WireCode::Own,
+        wanted_priority: None,
+        overrides: Default::default(),
+        args: vec![("ref".into(), "main".into())],
+        labels: Vec::new(),
+        zones_default: false,
+    }
+}
+
+fn runners() -> Vec<DryRunRunner> {
+    vec![
+        DryRunRunner {
+            broker: "local".into(),
+            runner: Some("r1".into()),
+            fits: true,
+            note: "fits".into(),
+        },
+        DryRunRunner {
+            broker: "vps".into(),
+            runner: Some("r2".into()),
+            fits: false,
+            note: "tag gpu is not declared".into(),
+        },
+    ]
+}
+
+#[test]
+fn a_dry_run_prints_the_arguments_steps_claims_runners_and_verdict() {
+    let verdict = DryRunVerdict::Accepted { broker: "local".into() };
+    let text = lines(&spec(), &verdict, &runners(), &[], &Redactor::new(&[])).join("\n");
+    for needle in [
+        "nothing was queued",
+        "profile: unit",
+        "arguments: ref=main",
+        "test: cargo test --ref main (timeout 300 s)",
+        "memory 2048 MB, cpu 2",
+        "tags gpu",
+        "local:r1: fits",
+        "vps:r2: does not fit: tag gpu is not declared",
+        "verdict: accepted; the order would go to broker local",
+    ] {
+        assert!(text.contains(needle), "{needle}\n{text}");
+    }
+    assert_eq!(exit_code(&verdict), 0);
+}
+
+#[test]
+fn a_refused_order_gives_exit_code_one_and_the_reason() {
+    let verdict = DryRunVerdict::Refused {
+        code: ReasonCode::Rejected(RejectReason::NoMatchingRunner),
+        detail: "no matching runner".into(),
+    };
+    let text = lines(&spec(), &verdict, &runners(), &[], &Redactor::new(&[])).join("\n");
+    assert!(text.contains("verdict: refused") && text.contains("no matching runner"), "{text}");
+    assert_eq!(exit_code(&verdict), 1);
+    let waits = DryRunVerdict::Waits { reason: "brokers unavailable".into() };
+    assert_eq!(exit_code(&waits), 0);
+}
+
+#[test]
+fn the_json_document_says_whether_the_order_would_be_accepted() {
+    let verdict = DryRunVerdict::Accepted { broker: "local".into() };
+    let doc = document(&spec(), &verdict, &runners(), &[]);
+    assert_eq!(doc["dry_run"], true);
+    assert_eq!(doc["accepted"], true);
+    assert_eq!(doc["profile"], "unit");
+    assert_eq!(doc["claims"]["mem_mb"], 2048);
+    assert_eq!(doc["runners"][1]["fits"], false);
+    assert_eq!(doc["verdict"]["verdict"], "accepted");
+    assert!(claims_line(&requirements()).contains("timeout 600 s"));
+}
