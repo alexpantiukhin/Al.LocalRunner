@@ -212,7 +212,7 @@ async fn upgrade_with_an_older_database_keeps_a_backup_and_uninstall_keeps_state
     sql(
         &broker_db,
         "ALTER TABLE job DROP COLUMN zone; ALTER TABLE job DROP COLUMN priority; \
-         ALTER TABLE job DROP COLUMN rule; \
+         ALTER TABLE job DROP COLUMN rule; ALTER TABLE job DROP COLUMN runner_os; \
          ALTER TABLE job DROP COLUMN peak_mem_mb; ALTER TABLE job DROP COLUMN peak_disk_mb; \
          ALTER TABLE runner DROP COLUMN enforcement; ALTER TABLE runner DROP COLUMN version; \
          ALTER TABLE runner DROP COLUMN environment; ALTER TABLE runner DROP COLUMN os; \
@@ -225,7 +225,7 @@ async fn upgrade_with_an_older_database_keeps_a_backup_and_uninstall_keeps_state
     assert_eq!(schema_version(&backup), 1);
     assert_eq!(schema_version(&hub_db), 2);
     assert!(main.root.join("broker.db.bak-1").is_file());
-    assert_eq!(schema_version(&broker_db), 10);
+    assert_eq!(schema_version(&broker_db), 11);
     passes(&main, &repo, "quick").await;
     assert_eq!(
         history(&main).await.len(),

@@ -143,9 +143,8 @@ pub fn other_broker_lines(holder: &str, rows: &[crate::dashboard::FitRow]) -> Ve
 /// 5000 MB, peak 5200 MB; raise mem_mb in the profile`): the resource, the claim, the peak and
 /// the ceiling, and what to do. `None` when the text names no such stop.
 pub fn exceeded_line(explained: &str) -> Option<String> {
-    let at = explained.find("declared ")?;
-    let rest = &explained[at + "declared ".len()..];
-    let (key, rest) = rest.split_once(" exceeded: declared ")?;
+    let (head, rest) = explained.split_once(" exceeded: declared ")?;
+    let key = head.rsplit(' ').next()?;
     let what = match key {
         "mem_mb" => "memory",
         "disk_mb" => "disk",

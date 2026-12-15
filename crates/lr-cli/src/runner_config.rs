@@ -157,6 +157,7 @@ impl RunnerConfig {
         }
         settings.mem_mb = mem_mb;
         settings.cpu = u32::try_from(cpu).unwrap_or(u32::MAX);
+        add_default_job_env(&mut settings);
         let secrets = extra
             .secret
             .iter()
@@ -237,6 +238,22 @@ impl RunnerConfig {
             }
         }
         problems
+    }
+}
+
+/// The variables a job gets unless the owner sets or inherits the name in `[job_env]`: a Python
+/// program then writes UTF-8 into the log, not the code page of the console (`PYTHONUTF8 = "0"`
+/// in `[job_env]` turns it off). The runner itself does not know them: they are put into
+/// `[job_env]` here, where the owner's values win.
+pub const DEFAULT_JOB_ENV: [(&str, &str); 2] =
+    [("PYTHONUTF8", "1"), ("PYTHONIOENCODING", "utf-8")];
+
+fn add_default_job_env(settings: &mut RunnerSettings) {
+    for (name, value) in DEFAULT_JOB_ENV {
+        let named = |n: &String| n.eq_ignore_ascii_case(name);
+        if !settings.job_env.keys().any(named) && !settings.job_env_inherit.iter().any(named) {
+            settings.job_env.insert(name.to_string(), value.to_string());
+        }
     }
 }
 

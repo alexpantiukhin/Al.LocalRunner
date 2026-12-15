@@ -466,7 +466,7 @@ fn local_channels_open_with_a_version_and_a_channel() {
 
 #[test]
 fn cli_read_answer_names_the_broker() {
-    let CliReply::Read { broker, .. } = &cli_replies()[5] else {
+    let CliReply::Read { broker, .. } = &cli_replies()[6] else {
         panic!()
     };
     assert_eq!(broker, "local");
