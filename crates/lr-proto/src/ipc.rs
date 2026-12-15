@@ -537,6 +537,10 @@ pub enum ControlReply {
         /// runners.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         config_hash: Option<String>,
+        /// The job the runner runs now, read by `upgrade` on a node without a hub; absent when
+        /// it runs none and from older runners.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        running_job: Option<String>,
     },
 }
 

@@ -65,12 +65,14 @@ fn a_runner_that_answers_failed_to_status_gives_no_line() {
         connected: true,
         since: None,
         config_hash: None,
+        running_job: None,
     };
     assert_eq!(runner_link_line("r1", &connected), None);
     let lost = ControlReply::Link {
         connected: false,
         since: None,
         config_hash: None,
+        running_job: None,
     };
     assert_eq!(
         runner_link_line("r1", &lost).as_deref(),

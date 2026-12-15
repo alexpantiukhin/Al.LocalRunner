@@ -214,11 +214,13 @@ pub fn control_replies() -> Vec<ControlReply> {
             connected: false,
             since: Some(lr_core::Timestamp(7)),
             config_hash: None,
+            running_job: None,
         },
         ControlReply::Link {
             connected: true,
             since: None,
             config_hash: Some("ab".repeat(32)),
+            running_job: Some("j1".into()),
         },
     ]
 }

@@ -110,20 +110,23 @@ impl Activity {
         }
     }
 
-    /// The line for running jobs that this upgrade does not stop; none when there are none.
+    /// The lines for running jobs that this upgrade does not stop; none when there are none.
+    /// The first names them, then one line per job says what stopping the hub does to it.
     pub fn elsewhere_lines(&self, local: &BTreeSet<String>) -> Vec<String> {
         let (_, elsewhere) = self.split(local);
-        match elsewhere.is_empty() {
-            true => Vec::new(),
-            false => vec![format!(
-                "running on runners this upgrade does not stop (not waited for): {}",
-                elsewhere
-                    .iter()
-                    .map(|j| j.job.clone())
-                    .collect::<Vec<_>>()
-                    .join(", ")
-            )],
+        if elsewhere.is_empty() {
+            return Vec::new();
         }
+        let mut out = vec![format!(
+            "running on runners this upgrade does not stop (not waited for): {}",
+            elsewhere
+                .iter()
+                .map(|j| j.job.clone())
+                .collect::<Vec<_>>()
+                .join(", ")
+        )];
+        out.extend(elsewhere.iter().map(|j| hub_stop_effect(&j.job)));
+        out
     }
 
     /// Adds the jobs of one broker's whole `status` (every page of its queue).
@@ -173,13 +176,56 @@ impl Activity {
     }
 }
 
-/// Asks the hub of this OS user which jobs run and wait; without a hub the jobs are not known.
+/// What stopping the hub does to the running job `job` that the upgrade does not stop: nothing
+/// is cancelled, the job runs on, and only the `wait` on it ends (exit 3).
+pub fn hub_stop_effect(job: &str) -> String {
+    format!(
+        "  {job}: stopping the hub does not cancel it, the job runs on at its broker; a `wait` on it ends with exit 3 and `localrunner wait {job}` picks it up once the hub is back (a hub absent longer than `[orphans] absent_after_min` leaves the waiting orders to the policy)"
+    )
+}
+
+/// The activity of a node without a hub, from what its runners report: `(name, job)` for each
+/// runner of this installation whose control channel answered, `job` the one it runs now.
+pub fn activity_from_runners(reports: &[(String, Option<String>)]) -> Activity {
+    let mut out = Activity {
+        note: Some(
+            "the hub is not running: the running jobs are read from the runners of this machine; waiting orders are not known"
+                .into(),
+        ),
+        ..Activity::default()
+    };
+    for (name, job) in reports {
+        let Some(job) = job else { continue };
+        out.running.push(format!("{job} on local:{name}"));
+        out.running_jobs.push(RunningJob {
+            job: job.clone(),
+            runner: Some(format!("local:{name}")),
+            running_ms: None,
+        });
+    }
+    out
+}
+
+async fn runner_reports(layout: &Layout) -> Vec<(String, Option<String>)> {
+    let Ok(principal) = lr_net::current_os_principal() else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for name in layout.runner_names() {
+        if let Some(lr_proto::ControlReply::Link { running_job, .. }) =
+            crate::config_drift::runner_status(layout, &principal, &name).await
+        {
+            out.push((name, running_job));
+        }
+    }
+    out
+}
+
+/// Asks the hub of this OS user which jobs run and wait; without a hub the running jobs are
+/// read from the runners of this machine, and the waiting orders are not known.
 pub async fn activity(layout: &Layout) -> Activity {
     let Ok(client) = super::jobs::hub(layout).await else {
-        return Activity {
-            note: Some("the hub is not running: running jobs are not known".into()),
-            ..Activity::default()
-        };
+        return activity_from_runners(&runner_reports(layout).await);
     };
     let mut out = Activity::default();
     match known_brokers(&client).await {
