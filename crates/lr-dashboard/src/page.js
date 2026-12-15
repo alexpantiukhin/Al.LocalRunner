@@ -364,7 +364,7 @@
     }
     backButtons();
   }
-  function openJob(j, inside) { go({ type: "job", id: j.detail.summary.job, job: j, broker: j.broker, tab: "details" }, inside); }
+  function openJob(j, inside) { go({ type: "job", id: j.detail.summary.job, job: j, broker: j.broker, tab: S.cardTab || "details" }, inside); }
   function slotOf(j) { return j.slot || j.waiting_slot; }
   function openRow(j, inside) { if (slotOf(j)) openRunner(j.broker, slotOf(j).runner, inside); else openJob(j, inside); }
   function openRunner(broker, name, inside) { go({ type: "runner", broker: broker, name: name }, inside); }
@@ -373,6 +373,7 @@
   function setTab(t) {
     if (!S.cur || S.cur.type !== "job") return;
     S.cur.tab = t;
+    S.cardTab = t;
     showTab();
   }
   function showTab() {
