@@ -21,8 +21,9 @@ pub fn bind_args(
     if specs.is_empty() {
         return Ok(());
     }
+    let commands: Vec<String> = steps.iter().map(|s| s.command.clone()).collect();
     for step in steps {
-        step.command = render_top(&step.command, specs, &values)?;
+        step.command = render_top(&step.command, specs, &values, &commands)?;
     }
     Ok(())
 }
@@ -48,8 +49,9 @@ pub fn preview_args(
     } else {
         resolve(specs, &[])?
     };
+    let commands: Vec<String> = steps.iter().map(|s| s.command.clone()).collect();
     for step in steps {
-        step.command = render_top(&step.command, specs, &values)?;
+        step.command = render_top(&step.command, specs, &values, &commands)?;
     }
     Ok(())
 }
@@ -114,11 +116,17 @@ fn check_value(spec: &ArgSpec, value: &str) -> Result<(), ProfileError> {
     Ok(())
 }
 
-fn render_top(text: &str, specs: &[ArgSpec], values: &Values) -> Result<String, ProfileError> {
+fn render_top(
+    text: &str,
+    specs: &[ArgSpec],
+    values: &Values,
+    commands: &[String],
+) -> Result<String, ProfileError> {
     render(text, specs, values).map_err(|name| {
+        let commands: Vec<&str> = commands.iter().map(String::as_str).collect();
         args_err(format!(
             "argument `{name}` is required: pass --arg {name}=VALUE or declare a default; the profile takes: {}",
-            crate::profile_args::declared_list(specs)
+            crate::profile_args::declared_list_used(specs, &commands)
         ))
     })
 }
