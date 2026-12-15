@@ -147,3 +147,16 @@ fn capabilities_carry_the_os_the_host_reported() {
         Some("Debian GNU/Linux 12 (bookworm)")
     );
 }
+
+#[test]
+fn python_writes_utf8_unless_job_env_says_otherwise() {
+    let env = parse("").base_env();
+    assert!(env.contains(&("PYTHONUTF8".into(), "1".into())), "{env:?}");
+    assert!(
+        env.contains(&("PYTHONIOENCODING".into(), "utf-8".into())),
+        "{env:?}"
+    );
+    let off = parse("[job_env]\nPYTHONUTF8 = \"0\"\n").base_env();
+    let values: Vec<_> = off.iter().filter(|(n, _)| n == "PYTHONUTF8").collect();
+    assert_eq!(values, [&("PYTHONUTF8".to_string(), "0".to_string())]);
+}

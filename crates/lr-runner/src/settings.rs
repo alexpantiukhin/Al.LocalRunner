@@ -357,10 +357,15 @@ impl RunnerSettings {
     }
 
     /// The environment every job, service and `[programs]` check gets, before the OS variables
-    /// the executor adds: `PATH`, `HOME` and `TEMP`, then the `[job_env]` variables, which
-    /// replace a variable of the same name (`HOME` included).
+    /// the executor adds: `PATH`, `HOME` and `TEMP`, `PYTHONUTF8=1` and
+    /// `PYTHONIOENCODING=utf-8` (a Python program writes UTF-8 into the log, not the code page
+    /// of the console), then the `[job_env]` variables, which replace a variable of the same
+    /// name (`HOME` included; `PYTHONUTF8 = "0"` there turns the default off).
     pub fn base_env(&self) -> Vec<(String, String)> {
-        let mut env = Vec::new();
+        let mut env = vec![
+            ("PYTHONUTF8".to_string(), "1".to_string()),
+            ("PYTHONIOENCODING".to_string(), "utf-8".to_string()),
+        ];
         for (name, value) in [
             ("PATH", &self.path),
             ("HOME", &self.home),
