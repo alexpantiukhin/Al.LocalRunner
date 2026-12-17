@@ -11,7 +11,8 @@ use crate::unmanaged_hooks::{
     HookFiles, HookFlags, HooksRemoval, JOB_COMPLETED_VAR, JOB_STARTED_VAR,
 };
 use lr_proto::{
-    BrokerToHub, HubToBroker, UnmanagedAdd, UnmanagedDone, UnmanagedKind, UnmanagedLabel, UnmanagedRemove,
+    BrokerToHub, HubToBroker, UnmanagedAdd, UnmanagedDone, UnmanagedKind, UnmanagedLabel,
+    UnmanagedRemove,
 };
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -300,7 +301,9 @@ pub async fn label_with(layout: &Layout, name: &str, label: Option<String>) -> R
     let mut out = Reported::default();
     out.stdout.push(match label {
         Some(l) => format!("the slots of {name} are planned with the client label {l}"),
-        None => format!("the label of {name} is cleared; its slots carry the label of the hook's OS user"),
+        None => format!(
+            "the label of {name} is cleared; its slots carry the label of the hook's OS user"
+        ),
     });
     out
 }

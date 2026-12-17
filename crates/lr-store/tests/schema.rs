@@ -643,7 +643,9 @@ fn a_version_11_file_gets_the_label_column_of_unmanaged_runners_and_keeps_its_ro
     assert_eq!(version_of(&path), schema::BROKER.version);
     let conn = Connection::open(&path).unwrap();
     let label: Option<String> = conn
-        .query_row("SELECT label FROM unmanaged WHERE name = 'ci'", [], |r| r.get(0))
+        .query_row("SELECT label FROM unmanaged WHERE name = 'ci'", [], |r| {
+            r.get(0)
+        })
         .unwrap();
     assert_eq!(label, None);
     assert!(path.with_file_name("broker.db.bak-11").is_file());

@@ -10,7 +10,8 @@ use super::reserve::requirements_of;
 use super::{Client, Engine, Role};
 use lr_abstractions::{Level, ReserveRow, UnmanagedRow};
 use lr_core::{
-    ClientView, Declared, Endpoint, JobId, Order, QueueEntry, RunnerView, Timestamp, Zone, SLOT_PREFIX,
+    ClientView, Declared, Endpoint, JobId, Order, QueueEntry, RunnerView, Timestamp, Zone,
+    SLOT_PREFIX,
 };
 use lr_proto::{
     BlockingJob, BrokerToHub, HeldSlot, ProtocolError, ProtocolErrorCode, QueueEvent, RunnerInfo,
@@ -309,7 +310,11 @@ impl Engine {
             .put_unmanaged(row.clone())
             .await
             .map_err(storage_error)?;
-        self.diag(Level::Info, "unmanaged runner label set", &[("runner", name)]);
+        self.diag(
+            Level::Info,
+            "unmanaged runner label set",
+            &[("runner", name)],
+        );
         self.unmanaged.insert(name.to_string(), row);
         self.unmanaged_changed(name);
         self.plan().await;
