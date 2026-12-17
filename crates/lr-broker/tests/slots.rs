@@ -324,6 +324,24 @@ async fn a_slot_registered_with_a_label_is_ordered_by_the_rules_of_that_label() 
 }
 
 #[tokio::test]
+async fn adding_a_registration_again_without_a_label_keeps_its_label() {
+    let h = Harness::start(CI_FIRST);
+    let (r, _agent) = busy_runner(&h).await;
+    let mut alex = h.local_hub("alex").await;
+    added(&mut alex, "a", 3600).await;
+    added_labelled(&mut alex, "b", "ci").await;
+    added(&mut alex, "b", 3600).await;
+    alex.send(&acquire("a")).await;
+    assert!(alex.sync().await.is_empty());
+    let mut second = h.local_hub("alex").await;
+    second.send(&acquire("b")).await;
+    assert!(second.sync().await.is_empty());
+    end_j1(&r).await;
+    assert_eq!(granted(&mut second).await.name, "b");
+    alex.quiet().await;
+}
+
+#[tokio::test]
 async fn the_label_of_a_registration_is_set_and_cleared_by_a_command() {
     let h = Harness::start(CI_FIRST);
     let (r, _agent) = busy_runner(&h).await;

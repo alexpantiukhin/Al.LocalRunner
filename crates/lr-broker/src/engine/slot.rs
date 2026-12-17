@@ -220,7 +220,7 @@ impl Engine {
             registered_at: self.now(),
             last_hook_at,
             last_hook,
-            label: req.label,
+            label: req.label.or_else(|| old.and_then(|o| o.label.clone())),
         };
         let keep_slot = self.held_slot(&name).is_some();
         self.store
