@@ -18,6 +18,7 @@ fn add_kind(name: &str, kind: UnmanagedKind, ttl_s: u64) -> HubToBroker {
         kind,
         dir: Some("/opt/actions-runner".into()),
         ttl_s,
+        label: None,
     })
 }
 
@@ -39,6 +40,30 @@ fn release(name: &str) -> HubToBroker {
 
 async fn added(c: &mut Conn, name: &str, ttl_s: u64) {
     c.send(&add(name, ttl_s)).await;
+    match c.hub().await {
+        BrokerToHub::UnmanagedDone(d) => assert_eq!(d.name, name),
+        other => panic!("expected unmanaged_done, got {other:?}"),
+    }
+}
+
+async fn added_labelled(c: &mut Conn, name: &str, label: &str) {
+    let mut msg = add(name, 3600);
+    if let HubToBroker::UnmanagedAdd(a) = &mut msg {
+        a.label = Some(label.into());
+    }
+    c.send(&msg).await;
+    match c.hub().await {
+        BrokerToHub::UnmanagedDone(d) => assert_eq!(d.name, name),
+        other => panic!("expected unmanaged_done, got {other:?}"),
+    }
+}
+
+async fn labelled(c: &mut Conn, name: &str, label: Option<&str>) {
+    c.send(&HubToBroker::UnmanagedLabel(UnmanagedLabel {
+        name: name.into(),
+        label: label.map(str::to_string),
+    }))
+    .await;
     match c.hub().await {
         BrokerToHub::UnmanagedDone(d) => assert_eq!(d.name, name),
         other => panic!("expected unmanaged_done, got {other:?}"),
@@ -277,6 +302,61 @@ async fn a_slot_is_ordered_by_the_priority_rules_like_an_order() {
     alex.quiet().await;
     assert!(released(&mut carol, "b").await);
     assert_eq!(granted(&mut alex).await.name, "a");
+}
+
+#[tokio::test]
+async fn a_slot_registered_with_a_label_is_ordered_by_the_rules_of_that_label() {
+    let h = Harness::start(CI_FIRST);
+    let (r, _agent) = busy_runner(&h).await;
+    let mut alex = h.local_hub("alex").await;
+    added(&mut alex, "a", 3600).await;
+    added_labelled(&mut alex, "b", "ci").await;
+    alex.send(&acquire("a")).await;
+    assert!(alex.sync().await.is_empty());
+    let mut second = h.local_hub("alex").await;
+    second.send(&acquire("b")).await;
+    assert!(second.sync().await.is_empty());
+    end_j1(&r).await;
+    assert_eq!(granted(&mut second).await.name, "b");
+    alex.quiet().await;
+    assert!(released(&mut second, "b").await);
+    assert_eq!(granted(&mut alex).await.name, "a");
+}
+
+#[tokio::test]
+async fn the_label_of_a_registration_is_set_and_cleared_by_a_command() {
+    let h = Harness::start(CI_FIRST);
+    let (r, _agent) = busy_runner(&h).await;
+    let mut alex = h.local_hub("alex").await;
+    added(&mut alex, "a", 3600).await;
+    added(&mut alex, "b", 3600).await;
+    labelled(&mut alex, "b", Some("ci")).await;
+    labelled(&mut alex, "b", None).await;
+    labelled(&mut alex, "b", Some("ci")).await;
+    alex.send(&acquire("a")).await;
+    assert!(alex.sync().await.is_empty());
+    let mut second = h.local_hub("alex").await;
+    second.send(&acquire("b")).await;
+    assert!(second.sync().await.is_empty());
+    labelled(&mut alex, "b", None).await;
+    end_j1(&r).await;
+    assert_eq!(granted(&mut alex).await.name, "a");
+    second.quiet().await;
+}
+
+#[tokio::test]
+async fn labelling_an_unknown_runner_is_refused() {
+    let h = Harness::start("");
+    let mut alex = h.local_hub("alex").await;
+    let e = refused(
+        &mut alex,
+        &HubToBroker::UnmanagedLabel(UnmanagedLabel {
+            name: "nobody".into(),
+            label: Some("ci".into()),
+        }),
+    )
+    .await;
+    assert_eq!(e.code, ProtocolErrorCode::Malformed);
 }
 
 #[tokio::test]
@@ -1172,6 +1252,7 @@ async fn re_adding_with_another_directory_is_refused_and_the_same_one_keeps_the_
         kind: UnmanagedKind::Actions,
         dir: Some("/opt/other-runner".into()),
         ttl_s: 3600,
+        label: None,
     });
     let e = refused(&mut hook, &other).await;
     assert_eq!(e.code, ProtocolErrorCode::NameTaken);

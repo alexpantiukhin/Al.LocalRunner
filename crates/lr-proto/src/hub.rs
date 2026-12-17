@@ -165,6 +165,9 @@ pub struct UnmanagedAdd {
     pub dir: Option<String>,
     /// Seconds after which a held slot is taken back.
     pub ttl_s: u64,
+    /// Client label the slots of the runner are planned with, so a `[[rule]]` can match them; absent keeps the label of the OS user that runs the hooks.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
 }
 
 /// Remove an unmanaged runner.
@@ -172,6 +175,16 @@ pub struct UnmanagedAdd {
 pub struct UnmanagedRemove {
     /// Name of the runner.
     pub name: String,
+}
+
+/// Set or clear the client label the slots of an unmanaged runner are planned with.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UnmanagedLabel {
+    /// Name of the runner.
+    pub name: String,
+    /// The new label; `None` clears it, so the slots carry the label of the hook's client again.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
 }
 
 /// An unmanaged runner was added or removed.
@@ -220,6 +233,8 @@ pub enum HubToBroker {
     UnmanagedAdd(UnmanagedAdd),
     /// Remove an unmanaged runner.
     UnmanagedRemove(UnmanagedRemove),
+    /// Set or clear the client label of an unmanaged runner.
+    UnmanagedLabel(UnmanagedLabel),
     /// A refusal.
     Error(ProtocolError),
 }
@@ -297,6 +312,7 @@ message!(
         "slot_release",
         "unmanaged_add",
         "unmanaged_remove",
+        "unmanaged_label",
         "error"
     ],
     check: |m: &HubToBroker| match m {

@@ -495,6 +495,7 @@ fn slot_and_unmanaged_messages_round_trip() {
                     | HubToBroker::SlotRelease(_)
                     | HubToBroker::UnmanagedAdd(_)
                     | HubToBroker::UnmanagedRemove(_)
+                    | HubToBroker::UnmanagedLabel(_)
             )
         })
         .collect();

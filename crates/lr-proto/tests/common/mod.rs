@@ -454,8 +454,13 @@ pub fn hub_to_broker() -> Vec<HubToBroker> {
             kind: UnmanagedKind::Actions,
             dir: Some("/opt/runner".into()),
             ttl_s: 3600,
+            label: Some("ci".into()),
         }),
         HubToBroker::UnmanagedRemove(UnmanagedRemove { name: "ci".into() }),
+        HubToBroker::UnmanagedLabel(UnmanagedLabel {
+            name: "ci".into(),
+            label: None,
+        }),
         HubToBroker::Error(protocol_error()),
     ]
 }

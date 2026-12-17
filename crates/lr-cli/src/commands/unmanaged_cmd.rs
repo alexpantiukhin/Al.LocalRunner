@@ -11,7 +11,7 @@ use crate::unmanaged_hooks::{
     HookFiles, HookFlags, HooksRemoval, JOB_COMPLETED_VAR, JOB_STARTED_VAR,
 };
 use lr_proto::{
-    BrokerToHub, HubToBroker, UnmanagedAdd, UnmanagedDone, UnmanagedKind, UnmanagedRemove,
+    BrokerToHub, HubToBroker, UnmanagedAdd, UnmanagedDone, UnmanagedKind, UnmanagedLabel, UnmanagedRemove,
 };
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -127,13 +127,26 @@ pub async fn run_with(
             dir,
             ttl,
             max_wait,
+            label,
         } => {
             let flags = HookFlags {
                 max_wait,
                 ..HookFlags::resolved(layout, state_flag, config_flag, env_state, default_root)
             };
-            add_with_flags(layout, exe, os, &name, kind, dir.as_deref(), ttl, &flags).await
+            add_labelled(
+                layout,
+                exe,
+                os,
+                &name,
+                kind,
+                dir.as_deref(),
+                ttl,
+                &flags,
+                label.as_deref(),
+            )
+            .await
         }
+        UnmanagedAction::Label { name, label } => label_with(layout, &name, label).await,
         UnmanagedAction::Remove { name } => remove_with(layout, os, &name).await,
     }
 }
@@ -166,6 +179,23 @@ pub async fn add_with_flags(
     dir: Option<&Path>,
     ttl: Duration,
     flags: &HookFlags,
+) -> Reported {
+    add_labelled(layout, exe, os, name, kind, dir, ttl, flags, None).await
+}
+
+/// [`add_with_flags`] that also registers `label` as the client label the slots of the runner
+/// are planned with.
+#[allow(clippy::too_many_arguments)]
+pub async fn add_labelled(
+    layout: &Layout,
+    exe: &Path,
+    os: Os,
+    name: &str,
+    kind: UnmanagedKindArg,
+    dir: Option<&Path>,
+    ttl: Duration,
+    flags: &HookFlags,
+    label: Option<&str>,
 ) -> Reported {
     let UnmanagedKindArg::Actions = kind;
     let flags = match (
@@ -204,6 +234,7 @@ pub async fn add_with_flags(
         kind: UnmanagedKind::Actions,
         dir: Some(dir.display().to_string()),
         ttl_s: ttl.as_secs(),
+        label: label.map(str::to_string),
     });
     let done = match ask(layout, request).await {
         Ok(done) => done,
@@ -230,8 +261,11 @@ pub async fn add_with_flags(
                 .max_wait
                 .map(|w| format!(" --max-wait {}s", w.as_secs()))
                 .unwrap_or_default();
+            let label_flag = label
+                .map(|l| format!(" --label {}", quote(os, l)))
+                .unwrap_or_default();
             let retry = format!(
-                "localrunner{} unmanaged add {name} --dir {}{ttl_flag}{wait_flag}",
+                "localrunner{} unmanaged add {name} --dir {}{ttl_flag}{wait_flag}{label_flag}",
                 flags.quoted(os),
                 quote(os, &dir.display().to_string())
             );
@@ -250,6 +284,24 @@ pub async fn add_with_flags(
         "registered {name}; hooks written to {hooks}; restart the Actions runner so it reads .env"
     ));
     out.stdout.push(LIMITS.into());
+    out
+}
+
+/// `unmanaged label`: sets `label` as the client label the slots of runner `name` are planned with,
+/// or clears it when `label` is `None`.
+pub async fn label_with(layout: &Layout, name: &str, label: Option<String>) -> Reported {
+    let request = HubToBroker::UnmanagedLabel(UnmanagedLabel {
+        name: name.into(),
+        label: label.clone(),
+    });
+    if let Err(e) = ask(layout, request).await {
+        return Reported::fail(e);
+    }
+    let mut out = Reported::default();
+    out.stdout.push(match label {
+        Some(l) => format!("the slots of {name} are planned with the client label {l}"),
+        None => format!("the label of {name} is cleared; its slots carry the label of the hook's OS user"),
+    });
     out
 }
 
