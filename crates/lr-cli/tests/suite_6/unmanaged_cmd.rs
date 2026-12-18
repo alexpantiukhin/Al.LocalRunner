@@ -1021,7 +1021,7 @@ fn write_hooks_without_max_wait_are_byte_for_byte_the_hooks_of_before() {
             write_hooks_with(os, &runner, Path::new(exe), "ci", &HookFlags::default()).unwrap();
         assert_eq!(
             std::fs::read_to_string(&files.started).unwrap(),
-            full_hook(os, exe, "ci", "acquire", "", &files.log)
+            full_hook(os, exe, "ci", "acquire", " --max-wait 3600s", &files.log)
         );
         assert_eq!(
             std::fs::read_to_string(&files.completed).unwrap(),

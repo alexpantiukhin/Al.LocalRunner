@@ -62,6 +62,11 @@ fn ps_quote(text: &str) -> String {
     format!("'{}'", text.replace('\'', "''"))
 }
 
+/// How long the `job-started` hook waits for the slot when `unmanaged add` was given no
+/// `--max-wait`: a wait counts against the `timeout-minutes` of the GitHub job, so it has a
+/// bound; the job limit needs a margin above it.
+pub const DEFAULT_MAX_WAIT: std::time::Duration = std::time::Duration::from_secs(3600);
+
 /// The state and configuration directories the hooks are told to use: the global flags the
 /// registration was made with, so that the hooks talk to the broker it was registered in.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -70,8 +75,8 @@ pub struct HookFlags {
     pub state_dir: Option<PathBuf>,
     /// `--config-dir` of the registration.
     pub config_dir: Option<PathBuf>,
-    /// `--max-wait` of the acquire hook (`job-started`); none, the hook waits as long as the job
-    /// lets it.
+    /// `--max-wait` of the acquire hook (`job-started`); none, the hook is written with
+    /// [`DEFAULT_MAX_WAIT`].
     pub max_wait: Option<std::time::Duration>,
 }
 
@@ -123,7 +128,7 @@ impl HookFlags {
 fn script(os: Os, exe: &Path, flags: &HookFlags, verb: &str, name: &str, log: &Path) -> String {
     let (exe, log, name) = (exe.display().to_string(), log.display().to_string(), name);
     let wait = match (verb, flags.max_wait) {
-        ("acquire", Some(w)) => format!(" --max-wait {}s", w.as_secs()),
+        ("acquire", w) => format!(" --max-wait {}s", w.unwrap_or(DEFAULT_MAX_WAIT).as_secs()),
         _ => String::new(),
     };
     if os == Os::Windows {
