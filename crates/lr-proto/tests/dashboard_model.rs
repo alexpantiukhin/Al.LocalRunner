@@ -66,6 +66,7 @@ fn snapshot() -> DashboardSnapshot {
             },
             runners: vec![runner_info()],
             stale: true,
+            note: None,
         }],
         runner_cards: vec![RunnerCardRows {
             broker: "home".into(),

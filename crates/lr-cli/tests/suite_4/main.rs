@@ -1,5 +1,6 @@
 #[path = "../common/mod.rs"]
 mod common;
+mod dashboard_parallel;
 mod dry_run_output;
 
 mod log_unreachable;

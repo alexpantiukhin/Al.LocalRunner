@@ -301,7 +301,7 @@
         el("strong", { text: m.broker }),
         el("span", { cls: "chips" }, m.roles.map(function (r) { return el("span", { cls: "chip", text: r }); }))
       ]),
-      el("div", { cls: "node-line", text: down ? "no connection · last known values" : (m.os || "OS unknown") + (m.version ? " · localrunner " + m.version : "") }),
+      el("div", { cls: "node-line", text: down ? (m.note ? m.note + " · " + ((m.host.length || m.container.length) ? "last known values" : "nothing known yet") : "no connection · last known values") : (m.os || "OS unknown") + (m.version ? " · localrunner " + m.version : "") }),
       el("div", { cls: "node-line", text: "disk free " + gb(m.diskFreeMb) }),
       el("div", { cls: "node-line", text: poolText(m.pool) }),
       el("div", { cls: "node-line", text: "queue " + m.queue + (m.queue === 1 ? " order" : " orders") })

@@ -830,6 +830,87 @@ pub async fn read(
     }
 }
 
+fn request_kind(r: &ReadRequest) -> &'static str {
+    match r {
+        ReadRequest::Status(_) => "status",
+        ReadRequest::Runners => "runners",
+        _ => "other",
+    }
+}
+
+fn reply_kind(r: &ReadReply) -> Option<&'static str> {
+    match r {
+        ReadReply::Status(_) => Some("status"),
+        ReadReply::Runners { .. } => Some("runners"),
+        _ => None,
+    }
+}
+
+/// Asks all `requests` at once and collects the answers in the order of the requests, so one
+/// slow broker costs its own wait and not the sum of the waits. The hub relays each request on
+/// its own; an answer carries its broker, and the kind of the data tells a `status` from a
+/// `runners`; a refusal that names a broker (`broker X did not answer`) goes to that broker's
+/// first open request, any other to the first open one.
+pub async fn read_all(
+    client: &IpcClient,
+    requests: Vec<(String, ReadRequest)>,
+) -> Vec<Result<ReadReply, String>> {
+    let mut slots: Vec<Option<Result<ReadReply, String>>> = requests.iter().map(|_| None).collect();
+    for (broker, request) in &requests {
+        let req = CliRequest::Read(CliRead {
+            broker: Some(broker.clone()),
+            request: request.clone(),
+        });
+        if let Err(e) = client.send(&req).await {
+            return requests.iter().map(|_| Err(e.clone())).collect();
+        }
+    }
+    while slots.iter().any(Option::is_none) {
+        let reply = match client.recv::<CliReply>().await {
+            Ok(r) => r,
+            Err(e) => {
+                for s in slots.iter_mut().filter(|s| s.is_none()) {
+                    *s = Some(Err(e.clone()));
+                }
+                break;
+            }
+        };
+        let open = |slots: &Vec<Option<Result<ReadReply, String>>>, broker: &str, kind: Option<&str>| {
+            requests.iter().enumerate().position(|(i, (b, r))| {
+                slots[i].is_none()
+                    && b == broker
+                    && kind.is_none_or(|k| request_kind(r) == k)
+            })
+        };
+        match reply {
+            CliReply::Read { broker, reply } => {
+                let at = open(&slots, &broker, reply_kind(&reply))
+                    .or_else(|| open(&slots, &broker, None));
+                if let Some(i) = at {
+                    slots[i] = Some(Ok(reply));
+                }
+            }
+            CliReply::Error(e) => {
+                let at = requests
+                    .iter()
+                    .enumerate()
+                    .position(|(i, (b, _))| {
+                        slots[i].is_none() && e.message.contains(&format!("broker {b} "))
+                    })
+                    .or_else(|| slots.iter().position(Option::is_none));
+                if let Some(i) = at {
+                    slots[i] = Some(Err(format!("broker {}: {}", requests[i].0, e.message)));
+                }
+            }
+            _ => continue,
+        }
+    }
+    slots
+        .into_iter()
+        .map(|s| s.unwrap_or_else(|| Err("no answer".into())))
+        .collect()
+}
+
 /// Applies `recent` to the orders that left the queue on this side too: a broker older than
 /// the filter ignores it and sends its latest ones, which are cut here to those that ended at
 /// or after `since` and to at most `count`, newest first as they came.
