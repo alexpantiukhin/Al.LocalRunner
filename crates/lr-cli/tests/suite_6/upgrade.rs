@@ -1179,6 +1179,21 @@ async fn a_hub_that_does_not_answer_ends_the_reconnect_check_within_the_bound() 
         "a hub that does not answer ends the check like a runner that is not back: {took:?} against {never_back:?}"
     );
     let said = report_of(&o);
+    assert!(
+        said.contains("r1: not known whether it reconnected"),
+        "{said}"
+    );
+    assert!(said.contains("could not read the pool"), "{said}");
+    assert!(!said.contains("did not reconnect"), "{said}");
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_runner_missing_from_a_readable_pool_did_not_reconnect() {
+    let mut c = case("0.1.0 (protocol 1.0)", "0.1.1 (protocol 1.0)");
+    c.pool = vec![peer("local:r1", "local:alex", Some("0.1.0"), true)];
+    c.after_restart = vec![peer("local:other", "local:alex", Some("0.1.1"), true)];
+    let o = run(c).await;
+    let said = report_of(&o);
     assert!(said.contains("r1: did not reconnect within 60 s"), "{said}");
 }
 
