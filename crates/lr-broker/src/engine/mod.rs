@@ -458,7 +458,7 @@ impl Engine {
             Role::Slot(_) => self.drop_slot_waits(conn).await,
             Role::Runner(name) => {
                 if self.runners.get(&name).and_then(|r| r.conn) == Some(conn) {
-                    self.runner_gone(&name).await;
+                    self.runner_gone(&name, "connection closed").await;
                 }
             }
             Role::Pending => {}

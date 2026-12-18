@@ -85,6 +85,11 @@ impl Engine {
             }
         }
         for r in &removed {
+            self.diag(
+                Level::Info,
+                "runner removed from the broker",
+                &[("runner", r), ("reason", "its owner key was removed or revoked"), ("owner", name)],
+            );
             self.runners.remove(r);
             self.forget_runner(r);
         }

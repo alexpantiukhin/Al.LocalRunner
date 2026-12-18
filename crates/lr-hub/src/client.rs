@@ -216,11 +216,22 @@ async fn session(
     {
         return true;
     }
-    tokio::select! {
-        _ = writer(shared, t.as_ref(), out_rx) => {}
-        _ = reader(target, shared, events, t.as_ref()) => {}
-        _ = kill.notified() => {}
-    }
+    let connected_at = std::time::Instant::now();
+    let reason = tokio::select! {
+        _ = writer(shared, t.as_ref(), out_rx) => "the send side ended",
+        _ = reader(target, shared, events, t.as_ref()) => "connection closed or unreadable",
+        _ = kill.notified() => "closed by the hub: send queue full or a reconnect was asked",
+    };
+    let connected_for = format!("{}", connected_at.elapsed().as_secs());
+    shared.diag(
+        Level::Warn,
+        "broker left the hub's list",
+        &[
+            ("broker", &target.name),
+            ("reason", reason),
+            ("connected_s", &connected_for),
+        ],
+    );
     shared.pending.close_streams(&target.name);
     t.close().await;
     let _ = events

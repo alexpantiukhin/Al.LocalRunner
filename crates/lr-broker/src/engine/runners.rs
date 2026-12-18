@@ -176,9 +176,14 @@ impl Engine {
                     c.role = Role::Pending;
                 }
                 self.close(old);
-                self.runner_gone(name).await;
+                self.runner_gone(name, "replaced by a new registration").await;
             }
         }
+        self.diag(
+            Level::Info,
+            "runner joined the pool",
+            &[("runner", name), ("first_contact", if first_contact { "yes" } else { "no" })],
+        );
         let now = self.now();
         let last_heard = match self.runners.get(name) {
             Some(prev) if prev.connected_once && !prev.heartbeat_proven => prev.last_heard,
@@ -331,7 +336,19 @@ impl Engine {
         let Some(slot) = self.runners.get_mut(name) else {
             return;
         };
-        let was_online = slot.liveness(now) == RunnerLiveness::Online;
+        let liveness = slot.liveness(now);
+        let was_online = liveness == RunnerLiveness::Online;
+        if !was_online && slot.conn.is_some() {
+            let state = format!("{liveness:?}");
+            self.diag(
+                Level::Info,
+                "runner is back in the pool",
+                &[("runner", name), ("was", &state)],
+            );
+        }
+        let Some(slot) = self.runners.get_mut(name) else {
+            return;
+        };
         slot.last_seen = now;
         slot.last_heard = now;
         slot.heartbeat_proven = true;
@@ -362,7 +379,7 @@ impl Engine {
         }
     }
 
-    pub(crate) async fn runner_gone(&mut self, name: &str) {
+    pub(crate) async fn runner_gone(&mut self, name: &str, reason: &str) {
         let now = self.now();
         let hold_s = self.upgrade_hold_s();
         let Some(slot) = self.runners.get_mut(name) else {
@@ -371,6 +388,14 @@ impl Engine {
         if slot.conn.take().is_none() {
             return;
         }
+        self.diag(
+            Level::Info,
+            "runner left the pool",
+            &[("runner", name), ("reason", reason)],
+        );
+        let Some(slot) = self.runners.get_mut(name) else {
+            return;
+        };
         slot.load = None;
         if slot.drains_for_upgrade() {
             slot.hold_until = Some(now.plus_secs(hold_s));

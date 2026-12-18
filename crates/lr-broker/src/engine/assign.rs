@@ -412,7 +412,7 @@ impl Engine {
         match msg {
             RunnerToBroker::Heartbeat { load } => self.runner_heartbeat(&name, load).await,
             RunnerToBroker::Bye(_) => {
-                self.runner_gone(&name).await;
+                self.runner_gone(&name, "the runner said bye").await;
                 self.close(conn);
             }
             RunnerToBroker::Started(s) => {
