@@ -339,9 +339,35 @@ pub async fn build_snapshot_page(
         });
     }
     add_hub_orders(&mut snap, hub_orders(client).await, filter);
+    drop_moved_duplicates(&mut snap);
     let order = hub_queue_order(client, filter, &snap).await;
     number_queue(&mut snap, &order);
     Ok(snap)
+}
+
+/// An order that moved between brokers has a record at each: the one the first broker closed
+/// as `moved` and the live one. A card and its `follow` take the first record of a job id, so
+/// the closed record is left out while the order has a live row elsewhere.
+pub fn drop_moved_duplicates(snap: &mut DashboardSnapshot) {
+    let live: std::collections::BTreeSet<(String, String)> = snap
+        .jobs
+        .iter()
+        .filter(|j| j.list != DashboardList::History)
+        .map(|j| {
+            (
+                j.detail.summary.job.0.clone(),
+                j.detail.summary.client_label.clone(),
+            )
+        })
+        .collect();
+    snap.jobs.retain(|j| {
+        j.list != DashboardList::History
+            || !crate::commands::history_cmd::is_moved(&j.detail.summary)
+            || !live.contains(&(
+                j.detail.summary.job.0.clone(),
+                j.detail.summary.client_label.clone(),
+            ))
+    });
 }
 
 pub type QueueKey = (std::cmp::Reverse<i64>, Timestamp, String, String);

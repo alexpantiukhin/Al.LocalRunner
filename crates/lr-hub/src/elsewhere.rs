@@ -25,6 +25,7 @@ impl Engine {
             return;
         }
         track.moved_until = Some(now.plus_secs(MOVE_PAUSE_S));
+        track.move_declined = Some(from.to_string());
         let gen = track.gen;
         let others: Vec<_> = self
             .links

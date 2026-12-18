@@ -248,6 +248,38 @@ async fn an_order_that_stays_is_asked_again_only_after_the_pause() {
 }
 
 #[tokio::test]
+async fn a_broker_that_keeps_the_order_is_not_asked_over_and_over() {
+    let mut rig = Rig::new();
+    rig.join("far").await;
+    rig.join("lan-a").await;
+    let far = rig.broker(
+        "far",
+        Zone::Remote,
+        Script::linux(Zone::Remote).start_now(false),
+    );
+    let lan = rig.broker(
+        "lan-a",
+        Zone::Lan,
+        Script::linux(Zone::Lan).start_now(false),
+    );
+    rig.start();
+    wait_connected(&[&far, &lan]).await;
+    rig.cli()
+        .await
+        .submit(submit("remote", Some("linux")))
+        .await;
+    until(&lan, "order placed", || lan.orders().len() == 1).await;
+    settle().await;
+    far.set(|s| s.start_now = Some(true));
+    rig.leap(16).await;
+    until(&lan, "asked back", || lan.withdraws() == 1).await;
+    rig.leap(70).await;
+    until(&lan, "asked again", || lan.withdraws() == 2).await;
+    rig.leap(600).await;
+    assert_eq!(lan.withdraws(), 2, "after two answers that keep the order the hub stops asking");
+}
+
+#[tokio::test]
 async fn an_order_the_broker_no_longer_holds_is_closed_as_lost_and_not_asked_again() {
     let mut rig = Rig::new();
     rig.join("far").await;

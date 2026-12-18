@@ -34,6 +34,9 @@ pub type ReloadPolicy = Arc<dyn Fn() -> Result<HubPolicy, String> + Send + Sync>
 const EVENT_QUEUE: usize = 1024;
 pub(crate) const MOVE_CHECK_S: u64 = 15;
 pub(crate) const MOVE_PAUSE_S: u64 = 60;
+/// How often the hub asks the same broker to give a waiting order back before it stops: a
+/// broker that keeps the order after that is not going to give it.
+pub(crate) const MAX_ASKED_BACK: u32 = 2;
 /// How long a broker that refused an order at intake is not offered that order again: the cause
 /// (a policy, a runner) can be fixed meanwhile.
 pub(crate) const EXCLUDE_S: u64 = 300;

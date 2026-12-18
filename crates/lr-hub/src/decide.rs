@@ -1,4 +1,4 @@
-use crate::engine::{Engine, Event, EXCLUDE_S, LOCAL_BROKER, MOVE_CHECK_S, MOVE_PAUSE_S};
+use crate::engine::{Engine, Event, EXCLUDE_S, LOCAL_BROKER, MAX_ASKED_BACK, MOVE_CHECK_S, MOVE_PAUSE_S};
 use crate::limits::{Overflow, RECENT_MAX};
 use crate::orders::order_payload;
 use crate::select::{allowed_zones, broker_zone, Candidate, Choice, Decision};
@@ -119,6 +119,7 @@ impl Engine {
                     && t.spec.is_some()
                     && !t.local_only()
                     && t.moved_until.is_none_or(|at| at <= now)
+                    && t.move_declined.as_deref() != t.order.broker.as_deref()
                     && t.order
                         .broker
                         .as_ref()
@@ -201,6 +202,10 @@ impl Engine {
             return;
         }
         track.moved_until = Some(now.plus_secs(MOVE_PAUSE_S));
+        track.asked_back += 1;
+        if track.asked_back >= MAX_ASKED_BACK {
+            track.move_declined = Some(from.to_string());
+        }
         self.s.diag(
             Level::Info,
             "a waiting order is asked back to start at another broker",
