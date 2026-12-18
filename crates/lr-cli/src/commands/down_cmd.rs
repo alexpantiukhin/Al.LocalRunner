@@ -344,6 +344,10 @@ pub trait Roles: Send + Sync {
     async fn running_job_list(&self) -> Option<Vec<super::upgrade_jobs::RunningJob>> {
         None
     }
+    /// A line per broker whose jobs could not be read just now, with the reason.
+    async fn unreadable_brokers(&self) -> Vec<String> {
+        Vec::new()
+    }
     /// How job `job` ended or where it stands, as `state, reason`; `None` when the brokers do
     /// not say.
     async fn job_outcome(&self, _job: &str) -> Option<String> {
@@ -485,7 +489,11 @@ impl Roles for IpcRoles<'_> {
 
     async fn running_job_list(&self) -> Option<Vec<super::upgrade_jobs::RunningJob>> {
         let seen = super::upgrade_jobs::activity(self.layout).await;
-        seen.note.is_none().then_some(seen.running_jobs)
+        seen.listing.then_some(seen.running_jobs)
+    }
+
+    async fn unreadable_brokers(&self) -> Vec<String> {
+        super::upgrade_jobs::activity(self.layout).await.unreadable
     }
 
     async fn hub_orders(&self) -> Option<usize> {

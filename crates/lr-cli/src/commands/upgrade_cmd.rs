@@ -920,10 +920,20 @@ impl Job<'_> {
             tokio::time::sleep(RECONNECT_POLL).await;
         };
         if !readable {
-            roles.say_err(
-                "the list of running jobs could not be read from the hub or the broker, so it is not known whether the awaited jobs ended: the hub and the broker keep running, nothing replaced; run `upgrade` again",
-            );
+            let why = roles.unreadable_brokers().await;
+            let why = match why.is_empty() {
+                true => "the hub did not answer".to_string(),
+                false => why.join("; "),
+            };
+            roles.say_err(&format!(
+                "the list of running jobs could not be read ({why}), so it is not known whether the awaited jobs ended: the hub and the broker keep running, the runners start again, nothing replaced; run `upgrade` again"
+            ));
             return false;
+        }
+        for line in roles.unreadable_brokers().await {
+            roles.say_err(&format!(
+                "warn  {line}: its jobs are not counted; the list is built from the brokers that answered"
+            ));
         }
         for job in blocking
             .running_jobs
