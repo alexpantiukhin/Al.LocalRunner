@@ -400,6 +400,7 @@ fn busy() -> Activity {
         }],
         queued: vec!["j2".into(), "j3".into()],
         note: None,
+        ..Activity::default()
     }
 }
 

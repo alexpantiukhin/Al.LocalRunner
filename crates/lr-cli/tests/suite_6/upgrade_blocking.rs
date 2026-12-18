@@ -18,6 +18,7 @@ fn mixed() -> Activity {
         running_jobs: vec![job("j1", "local:r1"), job("j9", "vps:vps-1")],
         queued: vec!["q1".into()],
         note: None,
+        ..Activity::default()
     }
 }
 

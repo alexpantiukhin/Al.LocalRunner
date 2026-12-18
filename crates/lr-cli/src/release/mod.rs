@@ -12,7 +12,8 @@ mod update;
 use std::fmt;
 
 pub use fetch::{
-    asset_name, asset_url, latest_version, status_error, valid_version, Fetch, UreqFetch,
+    asset_name, asset_url, download_resuming, latest_version, status_error, valid_version, Fetch,
+    Opened, UreqFetch,
 };
 pub use keys::trusted_keys;
 pub use sshsig::verify_signature;
