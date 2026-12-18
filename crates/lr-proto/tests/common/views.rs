@@ -32,6 +32,7 @@ pub fn read_requests() -> Vec<ReadRequest> {
             cursor: Some("c2".into()),
             offset: Some(40),
             mine: true,
+            kind: Some(RunKind::Slot),
         }),
         ReadRequest::HistoryShow {
             job: job(1),
