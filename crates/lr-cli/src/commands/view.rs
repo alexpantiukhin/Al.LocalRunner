@@ -263,7 +263,13 @@ fn waiting_slot_row(s: &WaitingSlot) -> Vec<Cell> {
         Cell::dim("-"),
         Cell::plain(s.runner.clone()),
         Cell::plain(format_ms(s.waiting_s.saturating_mul(1000))),
-        Cell::plain(waiting_slot_text(s) + &slot_standing(s.client_label.as_deref(), s.priority)),
+        Cell::plain(
+            match s.position {
+                Some(p) => format!("#{p} "),
+                None => String::new(),
+            } + &waiting_slot_text(s)
+                + &slot_standing(s.client_label.as_deref(), s.priority),
+        ),
     ]
 }
 

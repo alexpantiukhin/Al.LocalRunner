@@ -247,6 +247,7 @@ fn a_waiting_slot_is_a_waiting_row_with_what_it_waits_for() {
         wait_code: Some("memory".into()),
         client_label: None,
         priority: None,
+        position: None,
     }];
     let text = status_text(&[("local".into(), view.clone())], Timestamp(400_000));
     assert!(!text.contains("(no jobs)"), "{text}");

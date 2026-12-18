@@ -79,6 +79,8 @@ impl Engine {
                 ))
             })
             .collect();
+        let waiting_ids: Vec<JobId> = plan.waiting.iter().map(|(id, _)| id.clone()).collect();
+        self.tell_slot_waiters(&waiting_ids, now);
         self.evict_idle(plan.waiting.first().map(|(_, w)| w));
         self.note_waits(&plan.waiting);
         self.note_offline(&plan.waiting, now);

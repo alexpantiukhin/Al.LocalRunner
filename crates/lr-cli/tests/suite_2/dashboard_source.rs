@@ -962,6 +962,7 @@ fn with_waiting_slot(inner: Answer) -> Answer {
             wait_code: Some("memory".into()),
             client_label: None,
             priority: None,
+            position: None,
         }];
         CliReply::Read {
             broker: name,

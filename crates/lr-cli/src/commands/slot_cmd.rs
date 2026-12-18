@@ -10,7 +10,7 @@ use crate::paths::Layout;
 use lr_abstractions::Clock;
 use lr_core::Timestamp;
 use lr_proto::{
-    BrokerToHub, HubToBroker, SlotAcquire, SlotRelease, HEARTBEAT_INTERVAL_S,
+    BrokerToHub, HubToBroker, SlotAcquire, SlotRelease, SlotWaiting, HEARTBEAT_INTERVAL_S,
     MISSED_HEARTBEATS_OFFLINE,
 };
 use std::io::Write;
@@ -25,6 +25,8 @@ pub const BACKOFF_MIN: Duration = Duration::from_secs(1);
 pub const BACKOFF_MAX: Duration = Duration::from_secs(10);
 /// How long a hook waits for the broker to answer its release.
 pub const REPLY_WAIT: Duration = Duration::from_secs(10);
+/// How often a waiting hook says again that it waits, when nothing changed.
+pub const REPEAT: Duration = Duration::from_secs(300);
 
 const SILENCE_S: u64 = HEARTBEAT_INTERVAL_S * MISSED_HEARTBEATS_OFFLINE as u64;
 
@@ -57,6 +59,9 @@ struct Hook<'a> {
     what: &'static str,
     name: &'a str,
     out: Hooked,
+    live: bool,
+    waiting: Option<SlotWaiting>,
+    waiting_at: Timestamp,
 }
 
 impl<'a> Hook<'a> {
@@ -67,7 +72,42 @@ impl<'a> Hook<'a> {
             what,
             name,
             out: Hooked::default(),
+            live: false,
+            waiting: None,
+            waiting_at: Timestamp(0),
         }
+    }
+
+    /// A line for the job log: printed at once when the hook runs for real, so the person
+    /// who watches the job sees the wait as it goes; collected otherwise.
+    fn say(&mut self, line: String) {
+        if self.live {
+            println!("{line}");
+            let _ = std::io::stdout().flush();
+        } else {
+            self.out.stdout.push(line);
+        }
+    }
+
+    /// What the hook waits for, in one line.
+    fn waiting_line(&self, w: &SlotWaiting) -> String {
+        let reason = w
+            .reason
+            .as_deref()
+            .map(|r| format!("; {r}"))
+            .unwrap_or_default();
+        let holders = if w.holders.is_empty() {
+            String::new()
+        } else {
+            format!("; held by: {}", w.holders.join("; "))
+        };
+        format!(
+            "localrunner: waiting for the pool of {}: place {} of {}, waited {}{holders}{reason}",
+            self.name,
+            w.position,
+            w.of,
+            duration_text(Duration::from_secs(w.waited_s))
+        )
     }
 
     fn note(&mut self, reason: &str) {
@@ -116,7 +156,7 @@ fn duration_text(d: Duration) -> String {
 
 /// `slot acquire <name> [--max-wait] --log <file>` on the wall clock; the exit code.
 pub async fn acquire(layout: &Layout, name: &str, max_wait: Option<Duration>, log: &Path) -> i32 {
-    acquire_with(&lr_exec::SystemClock, layout, name, max_wait, log)
+    acquire_live(&lr_exec::SystemClock, layout, name, max_wait, log, true)
         .await
         .print()
 }
@@ -166,7 +206,20 @@ pub async fn acquire_with(
     max_wait: Option<Duration>,
     log: &Path,
 ) -> Hooked {
+    acquire_live(clock, layout, name, max_wait, log, false).await
+}
+
+/// [`acquire_with`] that prints what the hook waits for as it goes when `live`.
+pub async fn acquire_live(
+    clock: &dyn Clock,
+    layout: &Layout,
+    name: &str,
+    max_wait: Option<Duration>,
+    log: &Path,
+    live: bool,
+) -> Hooked {
     let mut hook = Hook::new(clock, log, "acquire", name);
+    hook.live = live;
     let deadline = max_wait.map(|w| later(clock.now(), w));
     let first = match deadline {
         Some(at) => tokio::select! {
@@ -191,12 +244,10 @@ pub async fn acquire_with(
     };
     let mut contact = clock.now();
     loop {
-        let lost = match wait_on(clock, &mut link, name, deadline, &mut contact).await {
+        let lost = match wait_on(clock, &mut link, name, deadline, &mut contact, &mut hook).await {
             Waited::Granted(until) => {
                 link.close().await;
-                hook.out
-                    .stdout
-                    .push(format!("slot granted until {}", format_time(until)));
+                hook.say(format!("slot granted until {}", format_time(until)));
                 return hook.end(0);
             }
             Waited::Denied(message) => {
@@ -231,8 +282,13 @@ pub async fn acquire_with(
 }
 
 fn exhausted(mut hook: Hook<'_>, max_wait: Option<Duration>) -> Hooked {
+    let holders = match hook.waiting.as_ref().filter(|w| !w.holders.is_empty()) {
+        Some(w) => format!("; held by: {}", w.holders.join("; ")),
+        None => String::new(),
+    };
     let text = format!(
-        "no slot within {}: the pool stays busy",
+        "no slot of {} within {}: the pool stays busy{holders}",
+        hook.name,
         duration_text(max_wait.unwrap_or_default())
     );
     hook.note(&text);
@@ -246,15 +302,21 @@ async fn wait_on(
     name: &str,
     deadline: Option<Timestamp>,
     contact: &mut Timestamp,
+    hook: &mut Hook<'_>,
 ) -> Waited {
-    let ask = HubToBroker::SlotAcquire(SlotAcquire { name: name.into() });
+    let ask = HubToBroker::SlotAcquire(SlotAcquire {
+        name: name.into(),
+        progress: true,
+    });
     if let Err(e) = link.send(&ask).await {
         return Waited::Lost(e);
     }
     let mut beat = clock.now().plus_secs(HEARTBEAT_INTERVAL_S);
+    let mut repeat = later(clock.now(), REPEAT);
     loop {
         enum Step {
             Got(Result<BrokerToHub, String>),
+            Repeat,
             Beat,
             Silent,
             Expired,
@@ -269,6 +331,7 @@ async fn wait_on(
         let step = tokio::select! {
             m = link.recv() => Step::Got(m),
             _ = clock.sleep_until(beat) => Step::Beat,
+            _ = clock.sleep_until(repeat) => Step::Repeat,
             _ = clock.sleep_until(silent_at) => Step::Silent,
             _ = expired => Step::Expired,
         };
@@ -278,6 +341,26 @@ async fn wait_on(
             }
             Step::Got(Ok(BrokerToHub::SlotDenied(d))) if d.name == name => {
                 return Waited::Denied(d.message)
+            }
+            Step::Got(Ok(BrokerToHub::SlotWaiting(w))) if w.name == name => {
+                *contact = clock.now();
+                let line = hook.waiting_line(&w);
+                hook.say(line.clone());
+                hook.note(&line);
+                hook.waiting = Some(w);
+                hook.waiting_at = clock.now();
+                repeat = later(clock.now(), REPEAT);
+            }
+            Step::Repeat => {
+                repeat = later(clock.now(), REPEAT);
+                if let Some(w) = hook.waiting.clone() {
+                    let waited = SlotWaiting {
+                        waited_s: w.waited_s + since(clock.now(), hook.waiting_at).as_secs(),
+                        ..w
+                    };
+                    let line = hook.waiting_line(&waited);
+                    hook.say(line);
+                }
             }
             Step::Got(Ok(_)) => *contact = clock.now(),
             Step::Got(Err(e)) => return Waited::Lost(e),

@@ -31,7 +31,10 @@ fn remove(name: &str) -> HubToBroker {
 }
 
 fn acquire(name: &str) -> HubToBroker {
-    HubToBroker::SlotAcquire(SlotAcquire { name: name.into() })
+    HubToBroker::SlotAcquire(SlotAcquire {
+        name: name.into(),
+        progress: false,
+    })
 }
 
 fn release(name: &str) -> HubToBroker {
@@ -398,6 +401,45 @@ async fn a_slot_cut_by_its_ttl_is_a_timeout_history_record() {
     let all = history_of(&mut alex, Some(RunKind::Slot)).await;
     assert_eq!(all.len(), 1, "{all:?}");
     assert_eq!(all[0].1, JobState::Timeout);
+}
+
+#[tokio::test]
+async fn a_hook_that_asks_is_told_its_place_and_the_holders_and_one_that_does_not_is_not() {
+    let h = Harness::start("");
+    let (r, _agent) = busy_runner(&h).await;
+    let mut asking = h.local_hub("alex").await;
+    added(&mut asking, "a", 3600).await;
+    asking
+        .send(&HubToBroker::SlotAcquire(SlotAcquire {
+            name: "a".into(),
+            progress: true,
+        }))
+        .await;
+    let told = match asking.hub().await {
+        BrokerToHub::SlotWaiting(w) => w,
+        other => panic!("expected slot_waiting, got {other:?}"),
+    };
+    assert_eq!((told.position, told.of), (1, 1), "{told:?}");
+    assert!(
+        told.holders.iter().any(|t| t.starts_with("job of agent, running")),
+        "{told:?}"
+    );
+    assert!(told.reason.is_some(), "{told:?}");
+    let mut quiet = h.local_hub("alex").await;
+    added(&mut quiet, "b", 3600).await;
+    quiet.send(&acquire("b")).await;
+    assert!(quiet.sync().await.is_empty());
+    end_j1(&r).await;
+    loop {
+        match asking.hub().await {
+            BrokerToHub::SlotWaiting(_) => continue,
+            BrokerToHub::SlotGranted(g) => {
+                assert_eq!(g.name, "a");
+                break;
+            }
+            other => panic!("unexpected {other:?}"),
+        }
+    }
 }
 
 #[tokio::test]

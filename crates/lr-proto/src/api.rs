@@ -524,6 +524,9 @@ pub struct WaitingSlot {
     /// The priority the rules of the policy give the slot, as for an order.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub priority: Option<i64>,
+    /// Its place in the broker's waiting list, orders and slots together, from 1.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub position: Option<u32>,
 }
 
 /// Who a waiting order waits for and for how long at most.

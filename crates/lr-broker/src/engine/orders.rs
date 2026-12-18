@@ -274,7 +274,7 @@ impl Engine {
 
     async fn slot_message(&mut self, conn: ConnId, msg: HubToBroker) {
         match msg {
-            HubToBroker::SlotAcquire(s) => self.slot_acquire(conn, &s.name).await,
+            HubToBroker::SlotAcquire(s) => self.slot_acquire(conn, &s.name, s.progress).await,
             HubToBroker::SlotRelease(s) => self.slot_release(conn, &s.name).await,
             HubToBroker::UnmanagedAdd(a) => {
                 let name = a.name.clone();
