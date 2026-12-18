@@ -644,10 +644,10 @@ async fn acquire_repeats_the_line_while_nothing_changes() {
             "job of laptop, running 1 min",
         )))
         .await;
-        tokio::time::sleep_until(
-            clock.base + lr_cli::commands::slot_cmd::REPEAT + Duration::from_secs(5),
-        )
-        .await;
+        for _ in 0..21 {
+            tokio::time::sleep(Duration::from_secs(HEARTBEAT_INTERVAL_S)).await;
+            conn.send(BrokerToHub::Heartbeat).await;
+        }
         conn.send(BrokerToHub::SlotGranted(SlotGranted {
             name: "ci".into(),
             expires_at: at(36000),
