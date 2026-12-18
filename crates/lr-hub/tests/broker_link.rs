@@ -124,4 +124,3 @@ async fn a_broker_that_goes_away_leaves_a_line_with_the_reason() {
     assert!(field("reason").is_some_and(|r| !r.is_empty()), "{line:?}");
     assert!(field("connected_s").is_some(), "{line:?}");
 }
-

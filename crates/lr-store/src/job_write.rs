@@ -103,7 +103,14 @@ pub(crate) fn slot_run(conn: &mut Connection, record: &lr_abstractions::JobRecor
         tx.execute(
             "UPDATE job SET zone = ?3, priority = ?4, rule = ?5, runner_os = ?6 \
              WHERE client_key = ?1 AND id = ?2",
-            params![j.key.client, j.key.job.0, j.zone, j.priority, j.rule, j.runner_os],
+            params![
+                j.key.client,
+                j.key.job.0,
+                j.zone,
+                j.priority,
+                j.rule,
+                j.runner_os
+            ],
         )?;
         tx.execute(
             "INSERT INTO job_spec (client_key, job_id, resolved_json, order_json) \

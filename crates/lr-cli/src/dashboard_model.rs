@@ -9,10 +9,10 @@ use lr_abstractions::HistoryWindow;
 use lr_core::{JobId, JobState, Timestamp};
 use lr_obs::Redactor;
 use lr_proto::{
-    effective_limit, BrokerRunners, BrokerStatus, CliReply, CliRequest, DashboardJob, DashboardList,
-    DashboardSnapshot, GridCount, HeldSlot, HistoryFilter, HistoryPage, HubOrder, JobDetail,
-    JobSummary, PoolLoad, ReadReply, ReadRequest, RunnerCardRows, StatusFilter, StepView, WaitingSlot,
-    HISTORY_LIMIT_MAX,
+    effective_limit, BrokerRunners, BrokerStatus, CliReply, CliRequest, DashboardJob,
+    DashboardList, DashboardSnapshot, GridCount, HeldSlot, HistoryFilter, HistoryPage, HubOrder,
+    JobDetail, JobSummary, PoolLoad, ReadReply, ReadRequest, RunnerCardRows, StatusFilter,
+    StepView, WaitingSlot, HISTORY_LIMIT_MAX,
 };
 use std::time::Duration;
 
@@ -565,8 +565,8 @@ pub fn keep_last_known(snap: &mut DashboardSnapshot, last: Option<&DashboardSnap
             .runners
             .iter()
             .position(|r| r.broker == old.broker && r.stale && r.runners.is_empty());
-        let absent = down.contains(&old.broker)
-            && !snap.runners.iter().any(|r| r.broker == old.broker);
+        let absent =
+            down.contains(&old.broker) && !snap.runners.iter().any(|r| r.broker == old.broker);
         if unread.is_none() && !absent {
             continue;
         }

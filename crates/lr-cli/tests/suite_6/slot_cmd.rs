@@ -591,10 +591,20 @@ async fn acquire_says_what_it_waits_for_each_time_the_broker_tells_it_and_when_i
     let side = async {
         let conn = broker.accept().await;
         conn.expect_acquire("ci").await;
-        conn.send(BrokerToHub::SlotWaiting(waiting(2, 3, 0, "job of laptop, running 4 min")))
-            .await;
-        conn.send(BrokerToHub::SlotWaiting(waiting(1, 3, 40, "job of laptop, running 5 min")))
-            .await;
+        conn.send(BrokerToHub::SlotWaiting(waiting(
+            2,
+            3,
+            0,
+            "job of laptop, running 4 min",
+        )))
+        .await;
+        conn.send(BrokerToHub::SlotWaiting(waiting(
+            1,
+            3,
+            40,
+            "job of laptop, running 5 min",
+        )))
+        .await;
         conn.send(BrokerToHub::SlotGranted(SlotGranted {
             name: "ci".into(),
             expires_at: at(3600),
@@ -603,7 +613,8 @@ async fn acquire_says_what_it_waits_for_each_time_the_broker_tells_it_and_when_i
         conn
     };
     let (out, _conn) =
-        bounded(async { tokio::join!(acquire_with(&clock, &layout, "ci", None, &log), side) }).await;
+        bounded(async { tokio::join!(acquire_with(&clock, &layout, "ci", None, &log), side) })
+            .await;
     assert_eq!(out.code, 0, "{out:?}");
     assert_eq!(out.stdout.len(), 3, "{out:?}");
     assert!(out.stdout[0].contains("place 2 of 3"), "{out:?}");
@@ -626,9 +637,17 @@ async fn acquire_repeats_the_line_while_nothing_changes() {
     let side = async {
         let conn = broker.accept().await;
         conn.expect_acquire("ci").await;
-        conn.send(BrokerToHub::SlotWaiting(waiting(1, 1, 0, "job of laptop, running 1 min")))
-            .await;
-        tokio::time::sleep_until(clock.base + lr_cli::commands::slot_cmd::REPEAT * 2 + Duration::from_secs(5)).await;
+        conn.send(BrokerToHub::SlotWaiting(waiting(
+            1,
+            1,
+            0,
+            "job of laptop, running 1 min",
+        )))
+        .await;
+        tokio::time::sleep_until(
+            clock.base + lr_cli::commands::slot_cmd::REPEAT * 2 + Duration::from_secs(5),
+        )
+        .await;
         conn.send(BrokerToHub::SlotGranted(SlotGranted {
             name: "ci".into(),
             expires_at: at(36000),
@@ -637,7 +656,8 @@ async fn acquire_repeats_the_line_while_nothing_changes() {
         conn
     };
     let (out, _conn) =
-        bounded(async { tokio::join!(acquire_with(&clock, &layout, "ci", None, &log), side) }).await;
+        bounded(async { tokio::join!(acquire_with(&clock, &layout, "ci", None, &log), side) })
+            .await;
     assert_eq!(out.stdout.len(), 4, "{out:?}");
     assert!(out.stdout[1].contains("waited 5m"), "{out:?}");
     assert!(out.stdout[2].contains("waited 10m"), "{out:?}");
@@ -653,8 +673,13 @@ async fn the_exhausted_wait_names_the_slot_the_holder_and_the_wait() {
     let side = async {
         let conn = broker.accept().await;
         conn.expect_acquire("ci").await;
-        conn.send(BrokerToHub::SlotWaiting(waiting(1, 1, 0, "job of laptop, running 1 min")))
-            .await;
+        conn.send(BrokerToHub::SlotWaiting(waiting(
+            1,
+            1,
+            0,
+            "job of laptop, running 1 min",
+        )))
+        .await;
         let _ = conn.recv().await;
         conn.send(BrokerToHub::SlotReleased(SlotReleased {
             name: "ci".into(),
@@ -668,7 +693,10 @@ async fn the_exhausted_wait_names_the_slot_the_holder_and_the_wait() {
         bounded(async { tokio::join!(acquire_with(&clock, &layout, "ci", wait, &log), side) })
             .await;
     assert_eq!(out.code, 1, "{out:?}");
-    assert!(out.stderr[0].starts_with("no slot of ci within 30s"), "{out:?}");
+    assert!(
+        out.stderr[0].starts_with("no slot of ci within 30s"),
+        "{out:?}"
+    );
     assert!(
         out.stderr[0].contains("held by: job of laptop, running 1 min"),
         "{out:?}"

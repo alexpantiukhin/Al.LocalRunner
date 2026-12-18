@@ -250,7 +250,9 @@ fn slot_row(s: &HeldSlot) -> Vec<Cell> {
 /// The client label and the priority of a slot as the tail of its `status` line.
 pub fn slot_standing(label: Option<&str>, priority: Option<i64>) -> String {
     let label = label.map(|l| format!("  client {l}")).unwrap_or_default();
-    let priority = priority.map(|p| format!("  priority {p}")).unwrap_or_default();
+    let priority = priority
+        .map(|p| format!("  priority {p}"))
+        .unwrap_or_default();
     format!("{label}{priority}")
 }
 
@@ -888,13 +890,12 @@ pub async fn read_all(
                 break;
             }
         };
-        let open = |slots: &Vec<Option<Result<ReadReply, String>>>, broker: &str, kind: Option<&str>| {
-            requests.iter().enumerate().position(|(i, (b, r))| {
-                slots[i].is_none()
-                    && b == broker
-                    && kind.is_none_or(|k| request_kind(r) == k)
-            })
-        };
+        let open =
+            |slots: &Vec<Option<Result<ReadReply, String>>>, broker: &str, kind: Option<&str>| {
+                requests.iter().enumerate().position(|(i, (b, r))| {
+                    slots[i].is_none() && b == broker && kind.is_none_or(|k| request_kind(r) == k)
+                })
+            };
         match reply {
             CliReply::Read { broker, reply } => {
                 let at = open(&slots, &broker, reply_kind(&reply))

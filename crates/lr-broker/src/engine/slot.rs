@@ -10,13 +10,13 @@ use super::reserve::requirements_of;
 use super::{Client, Engine, Role};
 use lr_abstractions::{Level, ReserveRow, UnmanagedRow};
 use lr_core::{
-    JobState, ClientView, Declared, Endpoint, JobId, Order, QueueEntry, RunnerView, Timestamp, Zone,
-    SLOT_PREFIX,
+    ClientView, Declared, Endpoint, JobId, JobState, Order, QueueEntry, RunnerView, Timestamp,
+    Zone, SLOT_PREFIX,
 };
 use lr_proto::{
     BlockingJob, BrokerToHub, HeldSlot, ProtocolError, ProtocolErrorCode, QueueEvent, RunnerInfo,
-    RunnerKind, RunnerLiveness, SlotDenied, SlotGranted, SlotReleased, SlotWaiting, UnmanagedAdd, UnmanagedInfo,
-    UnmanagedKind, UnmanagedState, WaitingSlot, WireCapabilities,
+    RunnerKind, RunnerLiveness, SlotDenied, SlotGranted, SlotReleased, SlotWaiting, UnmanagedAdd,
+    UnmanagedInfo, UnmanagedKind, UnmanagedState, WaitingSlot, WireCapabilities,
 };
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -503,16 +503,15 @@ impl Engine {
             Some(conn),
             &format!("replaced by a newer slot acquire for {name}"),
         );
-        self.slot_waits
-            .insert(
-                name.to_string(),
-                SlotWait {
-                    conn,
-                    since: now,
-                    progress,
-                    told: None,
-                },
-            );
+        self.slot_waits.insert(
+            name.to_string(),
+            SlotWait {
+                conn,
+                since: now,
+                progress,
+                told: None,
+            },
+        );
         self.unmanaged_changed(name);
         self.plan().await;
     }
@@ -690,7 +689,10 @@ impl Engine {
             accepted_at: since,
         };
         let label = (!view.label.is_empty()).then(|| view.label.clone());
-        (label, Some(self.policy.policy().priority_origin(&entry).priority))
+        (
+            label,
+            Some(self.policy.policy().priority_origin(&entry).priority),
+        )
     }
 
     fn slot_client(&self, conn: ConnId) -> Option<Client> {

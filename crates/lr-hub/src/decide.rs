@@ -1,4 +1,6 @@
-use crate::engine::{Engine, Event, EXCLUDE_S, LOCAL_BROKER, MAX_ASKED_BACK, MOVE_CHECK_S, MOVE_PAUSE_S};
+use crate::engine::{
+    Engine, Event, EXCLUDE_S, LOCAL_BROKER, MAX_ASKED_BACK, MOVE_CHECK_S, MOVE_PAUSE_S,
+};
 use crate::limits::{Overflow, RECENT_MAX};
 use crate::orders::order_payload;
 use crate::select::{allowed_zones, broker_zone, Candidate, Choice, Decision};

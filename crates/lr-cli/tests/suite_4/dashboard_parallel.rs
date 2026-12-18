@@ -74,10 +74,21 @@ async fn every_answer_goes_to_the_request_of_its_broker_whatever_the_order() {
     )
     .await;
     assert_eq!(got.len(), 3);
-    assert!(matches!(&got[0], Ok(ReadReply::Failed { .. })), "{:?}", got[0]);
+    assert!(
+        matches!(&got[0], Ok(ReadReply::Failed { .. })),
+        "{:?}",
+        got[0]
+    );
     let slow = got[1].as_ref().expect_err("the slow broker did not answer");
-    assert!(slow.contains("broker slow") && slow.contains("did not answer"), "{slow}");
-    assert!(matches!(&got[2], Ok(ReadReply::Failed { .. })), "{:?}", got[2]);
+    assert!(
+        slow.contains("broker slow") && slow.contains("did not answer"),
+        "{slow}"
+    );
+    assert!(
+        matches!(&got[2], Ok(ReadReply::Failed { .. })),
+        "{:?}",
+        got[2]
+    );
 }
 
 fn queued(broker: &str, job: &str, priority: Option<i64>, queued_at: u64) -> DashboardJob {
@@ -142,7 +153,10 @@ fn the_queue_of_all_brokers_is_one_sequence_by_priority_then_age() {
     };
     let order: Vec<QueueKey> = Vec::new();
     number_queue(&mut snap, &order);
-    assert!(snap.jobs.iter().all(|j| j.position == Some(1)), "an empty order changes nothing");
+    assert!(
+        snap.jobs.iter().all(|j| j.position == Some(1)),
+        "an empty order changes nothing"
+    );
     let keys = |j: &DashboardJob| {
         (
             std::cmp::Reverse(j.priority.unwrap_or(0)),
@@ -160,5 +174,8 @@ fn the_queue_of_all_brokers_is_one_sequence_by_priority_then_age() {
             .find(|j| j.detail.summary.job.0 == id)
             .and_then(|j| j.position)
     };
-    assert_eq!((n("b"), n("c"), n("a"), n("d")), (Some(1), Some(2), Some(3), Some(4)));
+    assert_eq!(
+        (n("b"), n("c"), n("a"), n("d")),
+        (Some(1), Some(2), Some(3), Some(4))
+    );
 }

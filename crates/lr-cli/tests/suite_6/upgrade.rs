@@ -647,23 +647,32 @@ async fn the_unreadable_broker_is_named_when_the_job_list_cannot_be_read() {
     let o = run(c).await;
     assert_eq!(o.result, Ok(1));
     assert!(
-        o.said_err.iter().any(|l| l.contains("broker vps2 is unreachable")),
+        o.said_err
+            .iter()
+            .any(|l| l.contains("broker vps2 is unreachable")),
         "{:?}",
         o.said_err
     );
 }
 
 #[tokio::test(start_paused = true)]
-async fn a_broker_that_does_not_answer_does_not_stop_the_upgrade_when_the_others_say_the_jobs_ended() {
+async fn a_broker_that_does_not_answer_does_not_stop_the_upgrade_when_the_others_say_the_jobs_ended(
+) {
     let mut c = busy_case();
     c.running = running(true, true, &["r1"]);
     c.answers = 3;
     c.listed = Some(Vec::new());
     c.unreadable = vec!["broker vps2 is unreachable".into()];
     let o = run(c).await;
-    assert!(!o.copies.is_empty(), "the binary is replaced: {:?}", o.said_err);
     assert!(
-        o.said_err.iter().any(|l| l.contains("broker vps2 is unreachable")),
+        !o.copies.is_empty(),
+        "the binary is replaced: {:?}",
+        o.said_err
+    );
+    assert!(
+        o.said_err
+            .iter()
+            .any(|l| l.contains("broker vps2 is unreachable")),
         "the broker is named: {:?}",
         o.said_err
     );

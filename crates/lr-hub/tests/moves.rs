@@ -276,7 +276,11 @@ async fn a_broker_that_keeps_the_order_is_not_asked_over_and_over() {
     rig.leap(70).await;
     until(&lan, "asked again", || lan.withdraws() == 2).await;
     rig.leap(600).await;
-    assert_eq!(lan.withdraws(), 2, "after two answers that keep the order the hub stops asking");
+    assert_eq!(
+        lan.withdraws(),
+        2,
+        "after two answers that keep the order the hub stops asking"
+    );
 }
 
 #[tokio::test]

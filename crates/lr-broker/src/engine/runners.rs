@@ -176,13 +176,17 @@ impl Engine {
                     c.role = Role::Pending;
                 }
                 self.close(old);
-                self.runner_gone(name, "replaced by a new registration").await;
+                self.runner_gone(name, "replaced by a new registration")
+                    .await;
             }
         }
         self.diag(
             Level::Info,
             "runner joined the pool",
-            &[("runner", name), ("first_contact", if first_contact { "yes" } else { "no" })],
+            &[
+                ("runner", name),
+                ("first_contact", if first_contact { "yes" } else { "no" }),
+            ],
         );
         let now = self.now();
         let last_heard = match self.runners.get(name) {

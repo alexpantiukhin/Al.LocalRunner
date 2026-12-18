@@ -85,9 +85,11 @@ async fn a_broker_that_does_not_answer_does_not_hide_the_log_of_another() {
     let client = hub_with_a_silent_broker().await;
     let redactor = Arc::new(Redactor::new(&[]));
     let mut text = String::new();
-    let broker = find_log(&client, None, &query(), &redactor, &mut |t| text.push_str(t))
-        .await
-        .expect("the log is found on the reachable broker");
+    let broker = find_log(&client, None, &query(), &redactor, &mut |t| {
+        text.push_str(t)
+    })
+    .await
+    .expect("the log is found on the reachable broker");
     assert_eq!(broker, "vps");
     assert_eq!(text, "the log\n");
 }

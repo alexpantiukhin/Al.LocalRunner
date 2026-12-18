@@ -149,4 +149,3 @@ fn json_keeps_a_moved_record_whose_continuation_is_not_in_the_page() {
     assert_eq!(entries.len(), 1);
     assert_eq!(entries[0]["outcome"], "moved");
 }
-

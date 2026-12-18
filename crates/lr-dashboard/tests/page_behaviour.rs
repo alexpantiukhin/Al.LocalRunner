@@ -2239,12 +2239,23 @@ fn the_nodes_tab_shows_the_same_nodes_as_a_table_after_the_switch() {
         .collect();
     assert_eq!(
         header,
-        ["Name", "Kind", "Zone", "State", "Version", "Tags", "Free resources", "Queue"]
+        [
+            "Name",
+            "Kind",
+            "Zone",
+            "State",
+            "Version",
+            "Tags",
+            "Free resources",
+            "Queue"
+        ]
     );
     let rows = out["rows"].as_array().unwrap();
     assert!(rows.len() >= 2, "{out}");
-    assert!(rows.iter().any(|r| r.as_str().unwrap().contains("box-1")), "{out}");
+    assert!(
+        rows.iter().any(|r| r.as_str().unwrap().contains("box-1")),
+        "{out}"
+    );
     let sorted = out["sorted"].as_array().unwrap();
     assert_eq!(sorted.len(), rows.len(), "{out}");
 }
-

@@ -421,7 +421,9 @@ async fn a_hook_that_asks_is_told_its_place_and_the_holders_and_one_that_does_no
     };
     assert_eq!((told.position, told.of), (1, 1), "{told:?}");
     assert!(
-        told.holders.iter().any(|t| t.starts_with("job of agent, running")),
+        told.holders
+            .iter()
+            .any(|t| t.starts_with("job of agent, running")),
         "{told:?}"
     );
     assert!(told.reason.is_some(), "{told:?}");

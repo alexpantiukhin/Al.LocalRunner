@@ -247,7 +247,8 @@ pub async fn activity(layout: &Layout) -> Activity {
                         "broker {} is unreachable: its jobs are not known",
                         b.name
                     ));
-                    out.unreadable.push(format!("broker {} is unreachable", b.name));
+                    out.unreadable
+                        .push(format!("broker {} is unreachable", b.name));
                     continue;
                 }
                 let (client, name) = (&client, &b.name);
