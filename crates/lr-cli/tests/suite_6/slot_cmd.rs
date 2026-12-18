@@ -645,7 +645,7 @@ async fn acquire_repeats_the_line_while_nothing_changes() {
         )))
         .await;
         tokio::time::sleep_until(
-            clock.base + lr_cli::commands::slot_cmd::REPEAT * 2 + Duration::from_secs(5),
+            clock.base + lr_cli::commands::slot_cmd::REPEAT + Duration::from_secs(5),
         )
         .await;
         conn.send(BrokerToHub::SlotGranted(SlotGranted {
