@@ -111,6 +111,9 @@ impl BrokerStore for FaultyStore {
         }
         self.inner.accept(intake).await
     }
+    async fn record_slot_run(&self, run: lr_abstractions::JobRecord) -> Result<(), StoreError> {
+        self.inner.record_slot_run(run).await
+    }
     async fn orders(&self) -> Result<Vec<OrderRow>, StoreError> {
         self.inner.orders().await
     }

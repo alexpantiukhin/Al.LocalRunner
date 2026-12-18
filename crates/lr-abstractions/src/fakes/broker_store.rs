@@ -129,6 +129,10 @@ impl BrokerStore for MemoryBrokerStore {
         self.lock().accept(intake)
     }
 
+    async fn record_slot_run(&self, run: JobRecord) -> Result<(), StoreError> {
+        self.lock().slot_run(run)
+    }
+
     async fn orders(&self) -> Result<Vec<OrderRow>, StoreError> {
         Ok(self.lock().orders())
     }

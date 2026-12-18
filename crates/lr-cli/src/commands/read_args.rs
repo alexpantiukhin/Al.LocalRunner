@@ -62,6 +62,15 @@ pub struct ExplainArgs {
     pub json: bool,
 }
 
+/// What `history --kind` selects.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, clap::ValueEnum)]
+pub enum KindArg {
+    /// Orders of clients.
+    Order,
+    /// Holds of slots of unmanaged runners.
+    Slot,
+}
+
 /// Filters of `history`.
 #[derive(Args, Debug)]
 pub struct HistoryFilters {
@@ -101,6 +110,9 @@ pub struct HistoryFilters {
     /// Only this runner.
     #[arg(long)]
     pub runner: Option<String>,
+    /// Only orders, or only the holds of slots of unmanaged runners; both by default.
+    #[arg(long, value_enum)]
+    pub kind: Option<KindArg>,
     /// Runs of this client key instead of this client's own.
     #[arg(long, conflicts_with = "all")]
     pub client: Option<String>,

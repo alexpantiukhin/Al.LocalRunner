@@ -350,6 +350,56 @@ async fn waiting_and_held_slots_report_their_label_and_priority() {
     assert_eq!(view.slots[0].priority, Some(50));
 }
 
+fn history_ids(reply: ReadReply) -> Vec<(JobId, JobState)> {
+    match reply {
+        ReadReply::History { jobs, .. } => jobs.into_iter().map(|j| (j.job, j.state)).collect(),
+        other => panic!("expected history, got {other:?}"),
+    }
+}
+
+async fn history_of(c: &mut Conn, kind: Option<RunKind>) -> Vec<(JobId, JobState)> {
+    history_ids(
+        c.read(ReadRequest::History(HistoryFilter {
+            kind,
+            ..HistoryFilter::default()
+        }))
+        .await,
+    )
+}
+
+#[tokio::test]
+async fn a_released_slot_is_a_passed_history_record_that_the_kind_filter_selects() {
+    let h = Harness::start("");
+    let mut hook = h.local_slot("alex").await;
+    added(&mut hook, "ci", 3600).await;
+    hook.send(&acquire("ci")).await;
+    granted(&mut hook).await;
+    h.clock.advance(Duration::from_secs(20));
+    assert!(released(&mut hook, "ci").await);
+    let mut alex = h.local_hub("alex").await;
+    let all = history_of(&mut alex, None).await;
+    assert_eq!(all.len(), 1, "{all:?}");
+    assert!(all[0].0 .0.starts_with("ci (slot @"), "{all:?}");
+    assert_eq!(all[0].1, JobState::Passed);
+    assert_eq!(history_of(&mut alex, Some(RunKind::Slot)).await, all);
+    assert!(history_of(&mut alex, Some(RunKind::Order)).await.is_empty());
+}
+
+#[tokio::test]
+async fn a_slot_cut_by_its_ttl_is_a_timeout_history_record() {
+    let h = Harness::start("");
+    let mut hook = h.local_slot("alex").await;
+    added(&mut hook, "ci", 60).await;
+    hook.send(&acquire("ci")).await;
+    granted(&mut hook).await;
+    h.clock.advance(Duration::from_secs(90));
+    h.poke().await;
+    let mut alex = h.local_hub("alex").await;
+    let all = history_of(&mut alex, Some(RunKind::Slot)).await;
+    assert_eq!(all.len(), 1, "{all:?}");
+    assert_eq!(all[0].1, JobState::Timeout);
+}
+
 #[tokio::test]
 async fn adding_a_registration_again_without_a_label_keeps_its_label() {
     let h = Harness::start(CI_FIRST);

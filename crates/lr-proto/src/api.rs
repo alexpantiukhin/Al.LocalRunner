@@ -127,6 +127,32 @@ pub struct HistoryFilter {
     /// puts the asker's key in place of `client`. Absent from older senders.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub mine: bool,
+    /// Only orders or only the holds of slots of unmanaged runners; absent shows both.
+    /// Absent from older senders, and an older broker ignores it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<RunKind>,
+}
+
+/// What a history record is: an order that ran, or the hold of a slot of an unmanaged runner.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RunKind {
+    /// An order of a client.
+    Order,
+    /// The hold of a slot of an unmanaged runner.
+    Slot,
+}
+
+impl RunKind {
+    /// The kind of the record with this job id: the hold of a slot has the id
+    /// `<runner> (slot @<start in ms>)`.
+    pub fn of(job: &lr_core::JobId) -> RunKind {
+        if job.0.contains(" (slot @") {
+            RunKind::Slot
+        } else {
+            RunKind::Order
+        }
+    }
 }
 
 impl HistoryFilter {

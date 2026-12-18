@@ -72,6 +72,34 @@ impl BrokerState {
         Ok(Admission::Accepted)
     }
 
+    pub(crate) fn slot_run(&mut self, record: JobRecord) -> Result<(), StoreError> {
+        let key = record.job.key.clone();
+        if self.runs.contains_key(&key) {
+            return Ok(());
+        }
+        let order = OrderRow {
+            key: key.clone(),
+            client_machine: record.job.client_machine.clone(),
+            spec_json: String::new(),
+            platform: None,
+            priority_hint: None,
+            enqueued_at: record.job.queued_at,
+            state: String::new(),
+        };
+        self.runs.insert(
+            key,
+            Run {
+                record,
+                log: Vec::new(),
+                truncated: false,
+                order,
+                received: BTreeMap::new(),
+                to_runner: 0,
+            },
+        );
+        Ok(())
+    }
+
     pub(crate) fn orders(&self) -> Vec<OrderRow> {
         let mut out: Vec<OrderRow> = self.orders.values().cloned().collect();
         out.sort_by(|a, b| (a.enqueued_at, &a.key).cmp(&(b.enqueued_at, &b.key)));

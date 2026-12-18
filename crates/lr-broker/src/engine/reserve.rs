@@ -156,6 +156,9 @@ impl Engine {
         }
         for name in &lapsed {
             let slot = self.is_slot_row(name);
+            if slot {
+                self.record_slot_end(name, true).await;
+            }
             self.reserves.remove(name);
             if let Err(e) = self.store.drop_reserve(name).await {
                 self.diag(

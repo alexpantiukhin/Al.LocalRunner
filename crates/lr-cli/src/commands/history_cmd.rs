@@ -38,6 +38,10 @@ pub fn history_filter(f: &HistoryFilters, now: Timestamp) -> HistoryFilter {
         cursor: None,
         offset: None,
         mine: f.client.is_none() && !f.all,
+        kind: f.kind.map(|k| match k {
+            super::read_args::KindArg::Order => lr_proto::RunKind::Order,
+            super::read_args::KindArg::Slot => lr_proto::RunKind::Slot,
+        }),
     }
 }
 
