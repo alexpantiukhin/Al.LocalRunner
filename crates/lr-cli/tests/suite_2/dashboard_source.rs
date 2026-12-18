@@ -273,7 +273,16 @@ async fn snapshot_collects_queue_runners_and_history_from_every_broker() {
         .iter()
         .find(|j| j.detail.summary.job.0 == "wait-office")
         .unwrap();
-    assert_eq!(waiting.position, Some(1));
+    let home = snap
+        .jobs
+        .iter()
+        .find(|j| j.detail.summary.job.0 == "wait-home")
+        .unwrap();
+    assert_eq!(
+        (home.position, waiting.position),
+        (Some(1), Some(2)),
+        "the queue is one sequence over all brokers, not one per broker"
+    );
     assert_eq!(
         waiting.detail.wait_reason.as_deref(),
         Some("runner of office busy")
