@@ -605,6 +605,17 @@ pub enum UnmanagedAction {
         /// `15m`, `2h`) and fails the job; without it the hook waits as long as the job lets it.
         #[arg(long, value_name = "TIME", value_parser = super::upgrade_cmd::parse_duration)]
         max_wait: Option<std::time::Duration>,
+        /// Client label the slots of this runner are planned with, so a `[[rule]]` with `when = { client_label = "LABEL" }` can give them a priority apart from the orders of the OS user that runs the hooks; without it the slots carry the label of that user.
+        #[arg(long, value_name = "LABEL")]
+        label: Option<String>,
+    },
+    /// Set or clear the client label the slots of runner NAME are planned with. Without LABEL the
+    /// label is cleared and the slots carry the label of the OS user that runs the hooks again.
+    Label {
+        /// Name the runner was registered with.
+        name: String,
+        /// The new client label.
+        label: Option<String>,
     },
     /// Unregister runner NAME, give its slot back and delete the hook files and `.env` lines
     /// `unmanaged add` wrote.

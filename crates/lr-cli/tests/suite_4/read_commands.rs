@@ -1827,6 +1827,7 @@ fn unmanaged(name: &str, state: UnmanagedState, seen: Option<u64>) -> RunnerInfo
         held_since: (state == UnmanagedState::Held).then_some(Timestamp(SEEN)),
         hooks_seen_at: seen.map(Timestamp),
         last_hook: seen.map(|_| "job-started".to_string()),
+        label: None,
     });
     r
 }

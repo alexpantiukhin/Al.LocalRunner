@@ -40,7 +40,8 @@ CREATE TABLE unmanaged (
     ttl_s         INTEGER NOT NULL,
     registered_at INTEGER NOT NULL,
     last_hook_at  INTEGER,
-    last_hook     TEXT
+    last_hook     TEXT,
+    label         TEXT
 );
 
 CREATE TABLE runner (

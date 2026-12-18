@@ -10,7 +10,8 @@ use super::reserve::requirements_of;
 use super::{Client, Engine, Role};
 use lr_abstractions::{Level, ReserveRow, UnmanagedRow};
 use lr_core::{
-    Declared, Endpoint, JobId, Order, QueueEntry, RunnerView, Timestamp, Zone, SLOT_PREFIX,
+    ClientView, Declared, Endpoint, JobId, Order, QueueEntry, RunnerView, Timestamp, Zone,
+    SLOT_PREFIX,
 };
 use lr_proto::{
     BlockingJob, BrokerToHub, HeldSlot, ProtocolError, ProtocolErrorCode, QueueEvent, RunnerInfo,
@@ -219,6 +220,7 @@ impl Engine {
             registered_at: self.now(),
             last_hook_at,
             last_hook,
+            label: req.label.or_else(|| old.and_then(|o| o.label.clone())),
         };
         let keep_slot = self.held_slot(&name).is_some();
         self.store
@@ -288,6 +290,35 @@ impl Engine {
         self.diag(Level::Info, "unmanaged runner removed", &[("runner", name)]);
         self.plan().await;
         Ok(dir)
+    }
+
+    /// Sets or clears the client label of the registration `name`; a waiting slot is planned
+    /// again with it, a held slot keeps what it was granted.
+    pub(crate) async fn unmanaged_label(
+        &mut self,
+        name: &str,
+        label: Option<String>,
+    ) -> Result<(), ProtocolError> {
+        let Some(mut row) = self.unmanaged.get(name).cloned() else {
+            return Err(refusal(
+                ProtocolErrorCode::Malformed,
+                format!("no unmanaged runner {name} is registered"),
+            ));
+        };
+        row.label = label;
+        self.store
+            .put_unmanaged(row.clone())
+            .await
+            .map_err(storage_error)?;
+        self.diag(
+            Level::Info,
+            "unmanaged runner label set",
+            &[("runner", name)],
+        );
+        self.unmanaged.insert(name.to_string(), row);
+        self.unmanaged_changed(name);
+        self.plan().await;
+        Ok(())
     }
 
     /// Drops the waiting request for `name` and tells its connection why, unless that
@@ -447,7 +478,7 @@ impl Engine {
             return false;
         };
         let group = self.slot_client(conn).map(|c| {
-            let view = client_view(&c);
+            let view = self.slot_view(name, &c);
             self.policy.policy().group_of(&view)
         });
         let row = self.slot_row(name, ttl_s, now);
@@ -484,6 +515,16 @@ impl Engine {
         false
     }
 
+    /// The client a slot is planned as: the hook's client, with the label of the registration
+    /// when it has one.
+    fn slot_view(&self, name: &str, client: &Client) -> ClientView {
+        let mut view = client_view(client);
+        if let Some(label) = self.unmanaged.get(name).and_then(|r| r.label.clone()) {
+            view.label = label;
+        }
+        view
+    }
+
     fn slot_client(&self, conn: ConnId) -> Option<Client> {
         match &self.conns.get(&conn)?.role {
             Role::Hub(client) | Role::Slot(client) => Some(client.clone()),
@@ -508,7 +549,7 @@ impl Engine {
                         declared: Declared::default(),
                         wanted_priority: None,
                     },
-                    client: client_view(&client),
+                    client: self.slot_view(name, &client),
                     accepted_at: wait.since,
                 })
             })
@@ -629,6 +670,7 @@ impl Engine {
                         held_since: held.map(|r| r.taken_at),
                         hooks_seen_at: row.last_hook_at,
                         last_hook: row.last_hook.clone(),
+                        label: row.label.clone(),
                     }),
                 }
             })

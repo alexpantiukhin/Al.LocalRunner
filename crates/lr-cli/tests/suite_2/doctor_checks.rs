@@ -821,6 +821,7 @@ mod unmanaged_doctor {
                 held_since: None,
                 hooks_seen_at: seen.map(Timestamp),
                 last_hook: None,
+                label: None,
             }),
         }
     }
@@ -966,6 +967,7 @@ mod unmanaged_doctor {
                     registered_at: Timestamp(NOW),
                     last_hook_at: None,
                     last_hook: None,
+                    label: None,
                 })
                 .await
                 .unwrap();

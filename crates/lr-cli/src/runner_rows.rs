@@ -171,6 +171,9 @@ fn unmanaged_rows(r: &RunnerInfo, u: &UnmanagedInfo, jobs: &[RunnerJob]) -> Vec<
         format!("{} s (a held slot is taken back after it)", u.ttl_s),
         CardTone::Plain,
     ));
+    if let Some(label) = &u.label {
+        rows.push(CardRow::new("label", label.clone(), CardTone::Plain));
+    }
     rows.push(CardRow::new("slot", slot, CardTone::Plain));
     rows.push(match u.hooks_seen_at {
         Some(at) => CardRow::new("hooks seen", format_time(at), CardTone::Plain),

@@ -773,6 +773,9 @@ pub struct UnmanagedInfo {
     pub hooks_seen_at: Option<Timestamp>,
     /// Name of the last hook seen.
     pub last_hook: Option<String>,
+    /// Client label its slots are planned with, when the registration sets one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
 }
 
 /// Seconds of silence after which an offline runner counts as long offline and is left out of

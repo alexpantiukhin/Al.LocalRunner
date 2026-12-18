@@ -222,6 +222,7 @@ impl Engine {
             | HubToBroker::SlotRelease(_)
             | HubToBroker::UnmanagedAdd(_)
             | HubToBroker::UnmanagedRemove(_)
+            | HubToBroker::UnmanagedLabel(_)
                 if client.machine.is_some() =>
             {
                 self.error(
@@ -233,7 +234,8 @@ impl Engine {
             m @ (HubToBroker::SlotAcquire(_)
             | HubToBroker::SlotRelease(_)
             | HubToBroker::UnmanagedAdd(_)
-            | HubToBroker::UnmanagedRemove(_)) => self.slot_message(conn, m).await,
+            | HubToBroker::UnmanagedRemove(_)
+            | HubToBroker::UnmanagedLabel(_)) => self.slot_message(conn, m).await,
             HubToBroker::Error(_) => {}
         }
     }
@@ -260,7 +262,8 @@ impl Engine {
             m @ (HubToBroker::SlotAcquire(_)
             | HubToBroker::SlotRelease(_)
             | HubToBroker::UnmanagedAdd(_)
-            | HubToBroker::UnmanagedRemove(_)) => self.slot_message(conn, m).await,
+            | HubToBroker::UnmanagedRemove(_)
+            | HubToBroker::UnmanagedLabel(_)) => self.slot_message(conn, m).await,
             _ => self.error(
                 conn,
                 ProtocolErrorCode::Unauthorized,
@@ -291,6 +294,17 @@ impl Engine {
                         name: r.name,
                         warnings: Vec::new(),
                         dir,
+                    }),
+                    Err(e) => BrokerToHub::Error(e),
+                };
+                self.send(conn, &reply);
+            }
+            HubToBroker::UnmanagedLabel(l) => {
+                let reply = match self.unmanaged_label(&l.name, l.label).await {
+                    Ok(()) => BrokerToHub::UnmanagedDone(UnmanagedDone {
+                        name: l.name,
+                        warnings: Vec::new(),
+                        dir: None,
                     }),
                     Err(e) => BrokerToHub::Error(e),
                 };
