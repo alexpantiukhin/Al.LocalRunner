@@ -71,6 +71,8 @@ fn slot_job(broker: &str, slot: HeldSlot) -> DashboardJob {
         DashboardList::Running,
         detail_of(summary, Vec::new(), None),
     );
+    j.detail.summary.client_label = slot.client_label.clone().unwrap_or_default();
+    j.priority = slot.priority;
     j.slot = Some(slot);
     j
 }
@@ -86,6 +88,8 @@ fn waiting_slot_job(broker: &str, slot: WaitingSlot) -> DashboardJob {
         detail_of(summary, Vec::new(), Some(wait)),
     );
     j.wait_code = slot.wait_code.clone();
+    j.detail.summary.client_label = slot.client_label.clone().unwrap_or_default();
+    j.priority = slot.priority;
     j.waiting_slot = Some(slot);
     j
 }

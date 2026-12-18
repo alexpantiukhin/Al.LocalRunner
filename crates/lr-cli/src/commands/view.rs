@@ -243,8 +243,15 @@ fn slot_row(s: &HeldSlot) -> Vec<Cell> {
         Cell::plain(format!(
             "slot of the unmanaged runner, TTL {} (a ceiling: the hook releases it when its job ends)",
             format_ms(s.ttl_s.saturating_mul(1000))
-        )),
+        ) + &slot_standing(s.client_label.as_deref(), s.priority)),
     ]
+}
+
+/// The client label and the priority of a slot as the tail of its `status` line.
+pub fn slot_standing(label: Option<&str>, priority: Option<i64>) -> String {
+    let label = label.map(|l| format!("  client {l}")).unwrap_or_default();
+    let priority = priority.map(|p| format!("  priority {p}")).unwrap_or_default();
+    format!("{label}{priority}")
 }
 
 fn waiting_slot_row(s: &WaitingSlot) -> Vec<Cell> {
@@ -256,7 +263,7 @@ fn waiting_slot_row(s: &WaitingSlot) -> Vec<Cell> {
         Cell::dim("-"),
         Cell::plain(s.runner.clone()),
         Cell::plain(format_ms(s.waiting_s.saturating_mul(1000))),
-        Cell::plain(waiting_slot_text(s)),
+        Cell::plain(waiting_slot_text(s) + &slot_standing(s.client_label.as_deref(), s.priority)),
     ]
 }
 

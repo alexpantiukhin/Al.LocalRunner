@@ -561,7 +561,7 @@ impl Engine {
             accepted_at: since,
         };
         let label = (!view.label.is_empty()).then(|| view.label.clone());
-        (label, Some(self.policy.policy().priority_of(&entry)))
+        (label, Some(self.policy.policy().priority_origin(&entry).priority))
     }
 
     fn slot_client(&self, conn: ConnId) -> Option<Client> {
