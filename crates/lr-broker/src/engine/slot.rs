@@ -525,6 +525,45 @@ impl Engine {
         view
     }
 
+    /// The client label and the priority a slot has: of the hook's client when it is known,
+    /// else of the registration's label alone.
+    fn slot_standing(
+        &self,
+        name: &str,
+        client: Option<&Client>,
+        since: Timestamp,
+    ) -> (Option<String>, Option<i64>) {
+        let view = match client {
+            Some(c) => self.slot_view(name, c),
+            None => ClientView {
+                key: String::new(),
+                label: self
+                    .unmanaged
+                    .get(name)
+                    .and_then(|r| r.label.clone())
+                    .unwrap_or_default(),
+                machine_id: String::new(),
+                endpoint: virtual_endpoint(),
+            },
+        };
+        let entry = QueueEntry {
+            order: Order {
+                job: slot_id(name),
+                requirements: requirements_of(
+                    &self.slot_row(name, self.unmanaged.get(name).map_or(0, |r| r.ttl_s), since),
+                    self.unmanaged.get(name).map_or(0, |r| r.ttl_s),
+                ),
+                enqueued_at: since,
+                declared: Declared::default(),
+                wanted_priority: None,
+            },
+            client: view.clone(),
+            accepted_at: since,
+        };
+        let label = (!view.label.is_empty()).then(|| view.label.clone());
+        (label, Some(self.policy.policy().priority_of(&entry)))
+    }
+
     fn slot_client(&self, conn: ConnId) -> Option<Client> {
         match &self.conns.get(&conn)?.role {
             Role::Hub(client) | Role::Slot(client) => Some(client.clone()),
@@ -595,11 +634,16 @@ impl Engine {
         self.reserves
             .values()
             .filter(|row| self.is_slot_row(&row.name))
-            .map(|row| HeldSlot {
-                runner: row.name.clone(),
-                held_since: row.taken_at,
-                held_s: now.millis_since(row.taken_at) / 1000,
-                ttl_s: row.expires_at.millis_since(row.taken_at) / 1000,
+            .map(|row| {
+                let (client_label, priority) = self.slot_standing(&row.name, None, row.taken_at);
+                HeldSlot {
+                    runner: row.name.clone(),
+                    held_since: row.taken_at,
+                    held_s: now.millis_since(row.taken_at) / 1000,
+                    ttl_s: row.expires_at.millis_since(row.taken_at) / 1000,
+                    client_label,
+                    priority,
+                }
             })
             .collect()
     }
@@ -612,7 +656,12 @@ impl Engine {
             .filter(|(name, _)| self.unmanaged.contains_key(*name))
             .map(|(name, wait)| {
                 let why = self.slot_wait_reasons.get(name);
+                let client = self.slot_client(wait.conn);
+                let (client_label, priority) =
+                    self.slot_standing(name, client.as_ref(), wait.since);
                 WaitingSlot {
+                    client_label,
+                    priority,
                     runner: name.clone(),
                     waiting_since: wait.since,
                     waiting_s: now.millis_since(wait.since) / 1000,

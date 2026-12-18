@@ -168,6 +168,8 @@ fn slot_view() -> lr_proto::StatusView {
             held_since: Timestamp(0),
             held_s: 360,
             ttl_s: 21600,
+            client_label: None,
+            priority: None,
         }],
         waiting_slots: Vec::new(),
     }
@@ -243,6 +245,8 @@ fn a_waiting_slot_is_a_waiting_row_with_what_it_waits_for() {
         waiting_s: 90,
         wait_reason: Some("needs 16384 MB, 15872 free".into()),
         wait_code: Some("memory".into()),
+        client_label: None,
+        priority: None,
     }];
     let text = status_text(&[("local".into(), view.clone())], Timestamp(400_000));
     assert!(!text.contains("(no jobs)"), "{text}");

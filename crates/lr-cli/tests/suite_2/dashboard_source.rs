@@ -894,6 +894,8 @@ fn with_slot(inner: Answer) -> Answer {
             held_since: Timestamp(1_700_000_000_000),
             held_s: 360,
             ttl_s: 21600,
+            client_label: None,
+            priority: None,
         }];
         CliReply::Read {
             broker: name,
@@ -958,6 +960,8 @@ fn with_waiting_slot(inner: Answer) -> Answer {
             waiting_s: 90,
             wait_reason: Some("needs 4096 MB, 3584 free".into()),
             wait_code: Some("memory".into()),
+            client_label: None,
+            priority: None,
         }];
         CliReply::Read {
             broker: name,

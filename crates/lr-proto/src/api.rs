@@ -467,6 +467,12 @@ pub struct HeldSlot {
     pub held_s: u64,
     /// Its time to live in seconds: the ceiling of the hold, not its expected length.
     pub ttl_s: u64,
+    /// The client label the slot is planned as, the same one an order of that client carries.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub client_label: Option<String>,
+    /// The priority the rules of the policy give the slot, as for an order.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub priority: Option<i64>,
 }
 
 /// A slot an unmanaged runner asked for and waits for: its hook holds the job of that runner
@@ -486,6 +492,12 @@ pub struct WaitingSlot {
     /// The kind of the wait, as [`QueueItem::wait_code`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub wait_code: Option<String>,
+    /// The client label the slot is planned as, the same one an order of that client carries.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub client_label: Option<String>,
+    /// The priority the rules of the policy give the slot, as for an order.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub priority: Option<i64>,
 }
 
 /// Who a waiting order waits for and for how long at most.

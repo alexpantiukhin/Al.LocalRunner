@@ -324,6 +324,33 @@ async fn a_slot_registered_with_a_label_is_ordered_by_the_rules_of_that_label() 
 }
 
 #[tokio::test]
+async fn waiting_and_held_slots_report_their_label_and_priority() {
+    let h = Harness::start(CI_FIRST);
+    let (r, mut agent) = busy_runner(&h).await;
+    let mut alex = h.local_hub("alex").await;
+    added_labelled(&mut alex, "b", "ci").await;
+    alex.send(&acquire("b")).await;
+    assert!(alex.sync().await.is_empty());
+    let view = status_of(
+        agent
+            .read(ReadRequest::Status(StatusFilter::default()))
+            .await,
+    );
+    assert_eq!(view.waiting_slots.len(), 1, "{view:?}");
+    assert_eq!(view.waiting_slots[0].client_label.as_deref(), Some("ci"));
+    assert_eq!(view.waiting_slots[0].priority, Some(50));
+    end_j1(&r).await;
+    assert_eq!(granted(&mut alex).await.name, "b");
+    let view = status_of(
+        agent
+            .read(ReadRequest::Status(StatusFilter::default()))
+            .await,
+    );
+    assert_eq!(view.slots[0].client_label.as_deref(), Some("ci"));
+    assert_eq!(view.slots[0].priority, Some(50));
+}
+
+#[tokio::test]
 async fn adding_a_registration_again_without_a_label_keeps_its_label() {
     let h = Harness::start(CI_FIRST);
     let (r, _agent) = busy_runner(&h).await;
@@ -1338,6 +1365,8 @@ async fn a_held_slot_is_a_running_row() {
             held_since: Timestamp(START),
             held_s: 20,
             ttl_s: 3600,
+            client_label: None,
+            priority: Some(0),
         }]
     );
     let filtered = StatusFilter {
