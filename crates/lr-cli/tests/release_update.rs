@@ -465,7 +465,8 @@ mod resuming_download {
 
     impl Read for CutAfter {
         fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
-            if self.left == 0 {
+            let more = (self.data.position() as usize) < self.data.get_ref().len();
+            if self.left == 0 && more {
                 return Err(std::io::Error::new(
                     std::io::ErrorKind::TimedOut,
                     "connection reset",
@@ -492,7 +493,7 @@ mod resuming_download {
             |from| {
                 asked.push(from);
                 let rest = whole[from as usize..].to_vec();
-                let cut = if from == 0 { 70_000 } else { rest.len() };
+                let cut = if from == 0 { 70_000 } else { usize::MAX };
                 Ok(Opened {
                     length: Some(rest.len() as u64),
                     reader: Box::new(CutAfter {
@@ -519,7 +520,7 @@ mod resuming_download {
             5,
             |_| {
                 opened += 1;
-                let cut = if opened == 1 { 50_000 } else { whole.len() };
+                let cut = if opened == 1 { 50_000 } else { usize::MAX };
                 Ok(Opened {
                     length: Some(whole.len() as u64),
                     reader: Box::new(CutAfter {

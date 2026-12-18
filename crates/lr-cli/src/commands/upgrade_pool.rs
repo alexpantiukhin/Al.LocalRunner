@@ -189,6 +189,9 @@ pub enum Reconnected {
     Refused(String),
     /// It is online, but on this other version.
     OtherVersion(String),
+    /// The check could not read the pool (the broker answered late or not at all), so it is
+    /// not known whether the runner is back.
+    Unread(String),
 }
 
 /// The lines about the secrets that a runner `upgrade` restarted has no value for now, read from
@@ -236,6 +239,10 @@ pub fn report_lines(
             )),
             Reconnected::Refused(why) => Some(format!(
                 "{name}: did not reconnect within {} s after the restart: {why}",
+                RECONNECT_WITHIN.as_secs()
+            )),
+            Reconnected::Unread(why) => Some(format!(
+                "{name}: not known whether it reconnected: the check could not read the pool within {} s ({why}); look at it: localrunner runners",
                 RECONNECT_WITHIN.as_secs()
             )),
             Reconnected::OtherVersion(v) => Some(format!(

@@ -661,7 +661,7 @@ async fn a_broker_that_does_not_answer_does_not_stop_the_upgrade_when_the_others
     c.listed = Some(Vec::new());
     c.unreadable = vec!["broker vps2 is unreachable".into()];
     let o = run(c).await;
-    assert_eq!(o.result, Ok(0), "{:?}", o.said_err);
+    assert!(!o.copies.is_empty(), "the binary is replaced: {:?}", o.said_err);
     assert!(
         o.said_err.iter().any(|l| l.contains("broker vps2 is unreachable")),
         "the broker is named: {:?}",

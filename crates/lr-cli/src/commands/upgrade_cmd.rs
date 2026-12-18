@@ -752,10 +752,12 @@ impl Job<'_> {
         }
         let until = tokio::time::Instant::now() + RECONNECT_WITHIN;
         let mut now = Vec::new();
+        let mut read_once = false;
         loop {
             let answer = tokio::time::timeout_at(until, roles.pool_after_restart()).await;
             let late = answer.is_err();
             if let Ok(listed) = answer {
+                read_once |= !listed.is_empty();
                 now = listed;
             }
             let seen: Vec<(String, Reconnected)> = names
@@ -769,6 +771,14 @@ impl Job<'_> {
                 let seen = seen
                     .into_iter()
                     .map(|(n, back)| match back {
+                        Reconnected::No if !read_once => (
+                            n,
+                            Reconnected::Unread(if late {
+                                "the broker did not answer in time".into()
+                            } else {
+                                "the broker listed no runners".into()
+                            }),
+                        ),
                         Reconnected::No => {
                             match super::upgrade_pool::runner_refusal(self.layout, &n) {
                                 Some(why) => (n, Reconnected::Refused(why)),
