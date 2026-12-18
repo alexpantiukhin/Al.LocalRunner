@@ -409,7 +409,12 @@ fn a_service_that_stays_old_gives_exit_code_2_and_failures_keep_their_codes() {
     assert_eq!(exit_with_service(0, 0, false), 0);
     assert_eq!(exit_with_service(0, 0, true), 2);
     assert_eq!(exit_with_service(1, 0, true), 1);
-    assert_eq!(exit_with_service(0, 1, true), 1);
+    assert_eq!(
+        exit_with_service(0, 1, true),
+        2,
+        "a refused or failed elevation leaves the service old: exit 2"
+    );
+    assert_eq!(exit_with_service(0, 1, false), 1);
 }
 
 #[test]

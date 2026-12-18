@@ -348,20 +348,17 @@ pub fn service_warning(old: Option<&str>, new: &str, command: &str) -> Option<St
 }
 
 /// The exit code of `upgrade` after the broker service step: the code of the upgrade itself
-/// when it failed, then the code of the service update when that failed, and 2 when the
-/// service is still on the old version (the node is not fully updated).
+/// when it failed, then 2 whenever the service is still on the old version (the node is not
+/// fully updated, whatever the step that was to update it returned), then the code of the
+/// service update when that failed.
 pub fn exit_with_service(upgraded: i32, updated: i32, service_old: bool) -> i32 {
     if upgraded != 0 {
         return upgraded;
     }
-    if updated != 0 {
-        return updated;
-    }
     if service_old {
-        2
-    } else {
-        0
+        return 2;
     }
+    updated
 }
 
 /// `upgrade` as the command line runs it: refused as root or administrator unless
