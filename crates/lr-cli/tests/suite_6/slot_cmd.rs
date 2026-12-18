@@ -658,9 +658,9 @@ async fn acquire_repeats_the_line_while_nothing_changes() {
     let (out, _conn) =
         bounded(async { tokio::join!(acquire_with(&clock, &layout, "ci", None, &log), side) })
             .await;
-    assert_eq!(out.stdout.len(), 4, "{out:?}");
+    assert_eq!(out.stdout.len(), 3, "{out:?}");
     assert!(out.stdout[1].contains("waited 5m"), "{out:?}");
-    assert!(out.stdout[2].contains("waited 10m"), "{out:?}");
+    assert!(out.stdout[2].starts_with("slot granted until"), "{out:?}");
 }
 
 #[tokio::test(start_paused = true)]

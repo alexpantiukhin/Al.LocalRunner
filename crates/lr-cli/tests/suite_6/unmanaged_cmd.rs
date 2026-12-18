@@ -98,8 +98,13 @@ fn write_hooks_quotes_a_directory_with_spaces() {
     let log = runner.join("localrunner-hook.log");
     for (text, verb) in [(&started, "acquire"), (&completed, "release")] {
         assert!(text.contains(&format!("'{}'", exe().display())), "{text}");
+        let wait = if verb == "acquire" {
+            " --max-wait 3600s"
+        } else {
+            ""
+        };
         assert!(
-            text.contains(&format!("slot {verb} 'ci' --log '{}'", log.display())),
+            text.contains(&format!("slot {verb} 'ci'{wait} --log '{}'", log.display())),
             "{text}"
         );
     }
@@ -582,8 +587,13 @@ fn write_hooks_with_flags_puts_them_before_slot_quoted_for_each_shell() {
     let unix = write_hooks_with(Os::Linux, &runner, Path::new("/opt/lr"), "ci", &flags).unwrap();
     for (path, verb) in [(&unix.started, "acquire"), (&unix.completed, "release")] {
         let text = std::fs::read_to_string(path).unwrap();
+        let wait = if verb == "acquire" {
+            " --max-wait 3600s"
+        } else {
+            ""
+        };
         let want = format!(
-            "'/opt/lr' --state-dir '/var/lib/my state/o'\\''brien' --config-dir '/etc/my config' slot {verb} 'ci' --log "
+            "'/opt/lr' --state-dir '/var/lib/my state/o'\\''brien' --config-dir '/etc/my config' slot {verb} 'ci'{wait} --log "
         );
         assert!(text.contains(&want), "{text}");
     }
