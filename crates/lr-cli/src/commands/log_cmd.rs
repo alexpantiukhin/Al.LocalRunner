@@ -157,6 +157,7 @@ pub async fn find_log_with(
                         let rest = printer.finish();
                         if q.follow {
                             out(&rest);
+                            warn_unreachable(&problems);
                             return Ok(b);
                         }
                         held.push_str(&rest);
@@ -168,10 +169,20 @@ pub async fn find_log_with(
                     reply: ReadReply::NotFound { .. },
                     ..
                 } => break,
-                CliReply::Read { reply, .. } => return Err(problem(&b, &reply)),
+                CliReply::Read { reply, .. } => {
+                    if broker.is_some() {
+                        return Err(problem(&b, &reply));
+                    }
+                    problems.push(problem(&b, &reply));
+                    break;
+                }
                 CliReply::Error(e) => {
                     out(&printer.finish());
-                    return Err(format!("broker {b}: {}", e.message));
+                    if broker.is_some() {
+                        return Err(format!("broker {b}: {}", e.message));
+                    }
+                    problems.push(format!("broker {b}: {}", e.message));
+                    break;
                 }
                 _ => continue,
             }
@@ -179,6 +190,7 @@ pub async fn find_log_with(
     }
     if let Some((b, text)) = choose_log(found) {
         out(&text);
+        warn_unreachable(&problems);
         return Ok(b);
     }
     if let Ok((_, text, _)) =
@@ -190,7 +202,16 @@ pub async fn find_log_with(
         0,
         format!("job {} is not found on the brokers of this hub", q.job),
     );
+    if broker.is_none() && problems.len() > 1 {
+        problems.push("use --broker to ask one broker".to_string());
+    }
     Err(problems.join("\n"))
+}
+
+fn warn_unreachable(problems: &[String]) {
+    for p in problems {
+        eprintln!("warn {p}");
+    }
 }
 
 /// The error for an order the brokers recorded but that has no log (a refused order never ran):
