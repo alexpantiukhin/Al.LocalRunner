@@ -113,6 +113,8 @@ impl Activity {
                 .collect(),
             queued: self.queued.clone(),
             note: self.note.clone(),
+            listing: self.listing,
+            unreadable: self.unreadable.clone(),
         }
     }
 
