@@ -842,7 +842,13 @@ impl Engine {
             .values()
             .filter(|row| self.is_slot_row(&row.name))
             .map(|row| {
-                let (client_label, priority) = self.slot_standing(&row.name, None, row.taken_at);
+                let (client_label, priority) = match self.slot_holders.get(&row.name) {
+                    Some(h) => (
+                        (!h.client.label.is_empty()).then(|| h.client.label.clone()),
+                        h.priority,
+                    ),
+                    None => self.slot_standing(&row.name, None, row.taken_at),
+                };
                 HeldSlot {
                     runner: row.name.clone(),
                     held_since: row.taken_at,

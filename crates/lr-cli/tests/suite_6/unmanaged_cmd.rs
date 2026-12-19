@@ -1023,7 +1023,7 @@ fn write_hooks_with_max_wait_writes_the_exact_started_hook_and_an_unchanged_comp
 }
 
 #[test]
-fn write_hooks_without_max_wait_are_byte_for_byte_the_hooks_of_before() {
+fn write_hooks_without_max_wait_get_the_default_wait() {
     let dir = TempDir::new("hooks-no-max-wait");
     let runner = spaced_runner_dir(&dir);
     for (os, exe) in [(Os::Linux, "/opt/lr"), (Os::Windows, "C:\\lr.exe")] {

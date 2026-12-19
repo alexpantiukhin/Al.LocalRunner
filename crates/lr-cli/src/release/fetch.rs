@@ -75,6 +75,15 @@ impl Fetch for UreqFetch {
                     other => format!("{url}: {other}"),
                 })?;
                 let resumed = response.status() == 206;
+                if resumed
+                    && !response
+                        .header("Content-Range")
+                        .is_some_and(|v| v.trim().starts_with(&format!("bytes {from}-")))
+                {
+                    return Err(format!(
+                        "{url}: the server answered another range than bytes={from}-"
+                    ));
+                }
                 let length = response
                     .header("Content-Length")
                     .and_then(|v| v.trim().parse::<u64>().ok());

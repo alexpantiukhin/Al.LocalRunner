@@ -140,6 +140,7 @@ impl Engine {
         }
         if let Some(track) = self.tracks.get_mut(job) {
             track.order.broker = Some(found.broker.clone());
+            track.asked_back = 0;
             track.order.last_seq = 0;
         }
     }

@@ -351,6 +351,14 @@ async fn waiting_and_held_slots_report_their_label_and_priority() {
     );
     assert_eq!(view.slots[0].client_label.as_deref(), Some("ci"));
     assert_eq!(view.slots[0].priority, Some(50));
+    labelled(&mut alex, "b", None).await;
+    let view = status_of(
+        agent
+            .read(ReadRequest::Status(StatusFilter::default()))
+            .await,
+    );
+    assert_eq!(view.slots[0].client_label.as_deref(), Some("ci"));
+    assert_eq!(view.slots[0].priority, Some(50));
 }
 
 fn history_ids(reply: ReadReply) -> Vec<(JobId, JobState)> {

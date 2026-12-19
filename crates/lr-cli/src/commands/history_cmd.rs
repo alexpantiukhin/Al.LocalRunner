@@ -517,7 +517,13 @@ pub async fn history(layout: &Layout, f: HistoryFilters) -> Result<i32, String> 
     let limit = filter.effective_limit() as usize;
     let rows = newest_first(per, limit);
     if f.json {
-        let total = total.map_or(matched, |t| t.max(matched));
+        let narrowed_here = f.result == Some(ResultArg::Rejected)
+            || filter.ran_since.is_some()
+            || filter.ran_until.is_some();
+        let total = match (narrowed_here, total) {
+            (false, Some(t)) => t.max(matched),
+            _ => matched,
+        };
         let shown = rows.len() as u64;
         print_json(&json!({
             "jobs": json_entries(&rows),

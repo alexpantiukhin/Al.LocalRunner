@@ -242,6 +242,7 @@ impl Engine {
                     return;
                 }
                 track.order.broker = Some(name.clone());
+                track.asked_back = 0;
                 track.stage = Stage::Sent;
                 track.wait_reason = None;
                 self.flush(&name).await;
