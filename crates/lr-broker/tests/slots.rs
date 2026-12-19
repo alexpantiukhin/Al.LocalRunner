@@ -392,7 +392,7 @@ async fn a_released_slot_is_a_passed_history_record_that_the_kind_filter_selects
 async fn stats_count_the_wait_for_a_slot_as_wait_and_the_hold_as_the_run() {
     let h = Harness::start("");
     let (r, _agent) = busy_runner(&h).await;
-    let mut hook = h.local_slot("alex").await;
+    let mut hook = h.local_hub("alex").await;
     added(&mut hook, "ci", 3600).await;
     hook.send(&acquire("ci")).await;
     assert!(hook.sync().await.is_empty());
