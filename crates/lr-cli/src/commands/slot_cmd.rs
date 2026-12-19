@@ -102,7 +102,7 @@ impl<'a> Hook<'a> {
             format!("; held by: {}", w.holders.join("; "))
         };
         format!(
-            "localrunner: waiting for the pool of {}: place {} of {}, waited {}{holders}{reason}",
+            "localrunner: waiting for the pool of {}: place {} of {} in the queue of this machine's broker, waited {}{holders}{reason}",
             self.name,
             w.position,
             w.of,
