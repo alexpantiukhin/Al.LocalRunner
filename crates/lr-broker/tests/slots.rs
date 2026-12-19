@@ -389,6 +389,34 @@ async fn a_released_slot_is_a_passed_history_record_that_the_kind_filter_selects
 }
 
 #[tokio::test]
+async fn stats_count_the_wait_for_a_slot_as_wait_and_the_hold_as_the_run() {
+    let h = Harness::start("");
+    let (r, _agent) = busy_runner(&h).await;
+    let mut hook = h.local_slot("alex").await;
+    added(&mut hook, "ci", 3600).await;
+    hook.send(&acquire("ci")).await;
+    assert!(hook.sync().await.is_empty());
+    h.clock.advance(Duration::from_secs(30));
+    end_j1(&r).await;
+    granted(&mut hook).await;
+    h.clock.advance(Duration::from_secs(20));
+    assert!(released(&mut hook, "ci").await);
+    let mut alex = h.local_hub("alex").await;
+    let ReadReply::Stats(stats) = alex.read(ReadRequest::Stats(StatsFilter::default())).await
+    else {
+        panic!("stats")
+    };
+    let slot = stats
+        .profiles
+        .iter()
+        .find(|p| p.profile.is_empty())
+        .expect("the slot is counted");
+    assert_eq!(slot.runs, 1, "{stats:?}");
+    assert_eq!(slot.wait_ms.median, Some(30_000), "{slot:?}");
+    assert_eq!(slot.duration_ms.median, Some(20_000), "{slot:?}");
+}
+
+#[tokio::test]
 async fn a_slot_cut_by_its_ttl_is_a_timeout_history_record() {
     let h = Harness::start("");
     let mut hook = h.local_slot("alex").await;
