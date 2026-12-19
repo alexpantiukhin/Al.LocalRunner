@@ -396,7 +396,7 @@ async fn stats_count_the_wait_for_a_slot_as_wait_and_the_hold_as_the_run() {
     added(&mut hook, "ci", 3600).await;
     hook.send(&acquire("ci")).await;
     assert!(hook.sync().await.is_empty());
-    h.clock.advance(Duration::from_secs(30));
+    h.clock.advance(Duration::from_secs(5));
     end_j1(&r).await;
     granted(&mut hook).await;
     h.clock.advance(Duration::from_secs(20));
@@ -412,7 +412,7 @@ async fn stats_count_the_wait_for_a_slot_as_wait_and_the_hold_as_the_run() {
         .find(|p| p.profile.is_empty())
         .expect("the slot is counted");
     assert_eq!(slot.runs, 1, "{stats:?}");
-    assert_eq!(slot.wait_ms.median, Some(30_000), "{slot:?}");
+    assert_eq!(slot.wait_ms.median, Some(5_000), "{slot:?}");
     assert_eq!(slot.duration_ms.median, Some(20_000), "{slot:?}");
 }
 
