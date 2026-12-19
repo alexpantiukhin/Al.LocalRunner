@@ -429,6 +429,7 @@ impl Engine {
             let stage = match (&o.broker, entry) {
                 (None, _) => Stage::Selecting,
                 (Some(_), Some(_)) => Stage::Sent,
+                (Some(_), None) if o.last_seq > 0 => Stage::Started,
                 (Some(_), None) => Stage::Accepted,
             };
             if unreadable || (o.broker.is_none() && spec.is_none()) {
