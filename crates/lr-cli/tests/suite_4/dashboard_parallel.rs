@@ -213,7 +213,11 @@ fn status_view(items: &[(&str, Option<i64>, u64)]) -> lr_proto::StatusView {
 fn positions(views: &[(String, lr_proto::StatusView)]) -> Vec<(String, u32)> {
     views
         .iter()
-        .flat_map(|(_, v)| v.queue.iter().map(|q| (q.summary.job.0.clone(), q.position)))
+        .flat_map(|(_, v)| {
+            v.queue
+                .iter()
+                .map(|q| (q.summary.job.0.clone(), q.position))
+        })
         .collect()
 }
 

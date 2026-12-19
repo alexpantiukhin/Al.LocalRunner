@@ -1081,7 +1081,12 @@ pub async fn status(layout: &Layout, args: StatusArgs, json_out: bool) -> Result
             .iter()
             .flat_map(|(b, v)| {
                 v.queue.iter().map(|q| {
-                    crate::dashboard_model::queue_key(q.priority, q.summary.queued_at, b, &q.summary.job)
+                    crate::dashboard_model::queue_key(
+                        q.priority,
+                        q.summary.queued_at,
+                        b,
+                        &q.summary.job,
+                    )
                 })
             })
             .collect()
