@@ -965,6 +965,28 @@ pub async fn refused_at_intake(
     }
 }
 
+/// Gives the waiting orders of every broker their number in the one sequence of the hub
+/// (`order`, sorted), the same numbers the dashboard shows; an order that `order` does not
+/// hold keeps the number of its broker.
+pub fn number_hub_queue(
+    views: &mut [(String, StatusView)],
+    order: &[crate::dashboard_model::QueueKey],
+) {
+    for (b, v) in views.iter_mut() {
+        for q in v.queue.iter_mut() {
+            let key = crate::dashboard_model::queue_key(
+                q.priority,
+                q.summary.queued_at,
+                b,
+                &q.summary.job,
+            );
+            if let Ok(at) = order.binary_search(&key) {
+                q.position = at as u32 + 1;
+            }
+        }
+    }
+}
+
 /// `status`.
 pub async fn status(layout: &Layout, args: StatusArgs, json_out: bool) -> Result<i32, String> {
     let StatusArgs {
@@ -1042,6 +1064,30 @@ pub async fn status(layout: &Layout, args: StatusArgs, json_out: bool) -> Result
             ));
         }
     }
+    let narrowed = broker.is_some()
+        || filter.project.is_some()
+        || filter.label.is_some()
+        || filter.source.is_some();
+    let mut order: Vec<_> = if narrowed {
+        let live: Vec<String> = known_brokers(&client)
+            .await?
+            .into_iter()
+            .filter(|b| b.available)
+            .map(|b| b.name)
+            .collect();
+        crate::dashboard_model::whole_queue_keys(&client, &live).await
+    } else {
+        views
+            .iter()
+            .flat_map(|(b, v)| {
+                v.queue.iter().map(|q| {
+                    crate::dashboard_model::queue_key(q.priority, q.summary.queued_at, b, &q.summary.job)
+                })
+            })
+            .collect()
+    };
+    order.sort();
+    number_hub_queue(&mut views, &order);
     add_typical_waits(&client, &mut views).await;
     let remembered = match down.is_empty() {
         true => Vec::new(),

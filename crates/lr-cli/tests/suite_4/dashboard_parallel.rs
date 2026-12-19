@@ -179,3 +179,83 @@ fn the_queue_of_all_brokers_is_one_sequence_by_priority_then_age() {
         (Some(1), Some(2), Some(3), Some(4))
     );
 }
+
+fn status_view(items: &[(&str, Option<i64>, u64)]) -> lr_proto::StatusView {
+    lr_proto::StatusView {
+        slots: Vec::new(),
+        waiting_slots: Vec::new(),
+        running: Vec::new(),
+        queue: items
+            .iter()
+            .map(|(job, priority, at)| lr_proto::QueueItem {
+                summary: queued("any", job, *priority, *at).detail.summary,
+                position: 1,
+                wait_reason: None,
+                wait_code: None,
+                priority: *priority,
+                requested: None,
+                detail: None,
+                needs: None,
+            })
+            .collect(),
+        recent: Vec::new(),
+        pool: lr_proto::PoolLoad {
+            used_mem_mb: 0,
+            total_mem_mb: 0,
+            used_cpu: 0,
+            total_cpu: 0,
+        },
+        next: None,
+        queue_total: None,
+    }
+}
+
+fn positions(views: &[(String, lr_proto::StatusView)]) -> Vec<(String, u32)> {
+    views
+        .iter()
+        .flat_map(|(_, v)| v.queue.iter().map(|q| (q.summary.job.0.clone(), q.position)))
+        .collect()
+}
+
+#[test]
+fn status_numbers_the_waiting_orders_of_all_brokers_in_one_sequence() {
+    use lr_cli::commands::view::number_hub_queue;
+    use lr_cli::dashboard_model::queue_key;
+    let mut views = vec![
+        (
+            "a".to_string(),
+            status_view(&[("a1", None, 20), ("a2", Some(5), 30)]),
+        ),
+        ("b".to_string(), status_view(&[("b1", None, 10)])),
+    ];
+    let mut order: Vec<QueueKey> = views
+        .iter()
+        .flat_map(|(b, v)| {
+            v.queue
+                .iter()
+                .map(|q| queue_key(q.priority, q.summary.queued_at, b, &q.summary.job))
+        })
+        .collect();
+    order.sort();
+    number_hub_queue(&mut views, &order);
+    assert_eq!(
+        positions(&views),
+        vec![("a1".into(), 3), ("a2".into(), 1), ("b1".into(), 2)]
+    );
+}
+
+#[test]
+fn a_status_of_one_broker_keeps_the_numbers_of_the_whole_hub() {
+    use lr_cli::commands::view::number_hub_queue;
+    use lr_cli::dashboard_model::queue_key;
+    let whole = [
+        queue_key(Some(5), Timestamp(30), "a", &JobId("a2".into())),
+        queue_key(None, Timestamp(10), "b", &JobId("b1".into())),
+        queue_key(None, Timestamp(20), "a", &JobId("a1".into())),
+    ];
+    let mut order = whole.to_vec();
+    order.sort();
+    let mut views = vec![("b".to_string(), status_view(&[("b1", None, 10)]))];
+    number_hub_queue(&mut views, &order);
+    assert_eq!(positions(&views), vec![("b1".into(), 2)]);
+}

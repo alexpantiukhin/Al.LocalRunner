@@ -406,24 +406,36 @@ async fn hub_queue_order(
             .filter(|b| b.available)
             .map(|b| b.name.clone())
             .collect();
-        let whole = StatusFilter {
-            limit: Some(lr_proto::STATUS_LIMIT_MAX),
-            ..StatusFilter::default()
-        };
-        let asked = live
-            .iter()
-            .map(|b| (b.clone(), ReadRequest::Status(whole.clone())))
-            .collect();
-        for (b, reply) in live.iter().zip(read_all(client, asked).await) {
-            if let Ok(ReadReply::Status(v)) = reply {
-                for q in &v.queue {
-                    keys.push(key_of(q.priority, q.summary.queued_at, b, &q.summary.job));
-                }
-            }
-        }
+        keys = whole_queue_keys(client, &live).await;
     }
     keys.sort();
     keys
+}
+
+/// The keys of the whole queues of `brokers`, read without any filter, unsorted.
+pub async fn whole_queue_keys(client: &IpcClient, brokers: &[String]) -> Vec<QueueKey> {
+    let whole = StatusFilter {
+        limit: Some(lr_proto::STATUS_LIMIT_MAX),
+        ..StatusFilter::default()
+    };
+    let asked = brokers
+        .iter()
+        .map(|b| (b.clone(), ReadRequest::Status(whole.clone())))
+        .collect();
+    let mut keys = Vec::new();
+    for (b, reply) in brokers.iter().zip(read_all(client, asked).await) {
+        if let Ok(ReadReply::Status(v)) = reply {
+            for q in &v.queue {
+                keys.push(key_of(q.priority, q.summary.queued_at, b, &q.summary.job));
+            }
+        }
+    }
+    keys
+}
+
+/// The key of a queued order in the one order of the hub.
+pub fn queue_key(priority: Option<i64>, queued: Timestamp, broker: &str, job: &JobId) -> QueueKey {
+    key_of(priority, queued, broker, job)
 }
 
 fn key_of(priority: Option<i64>, queued: Timestamp, broker: &str, job: &JobId) -> QueueKey {
