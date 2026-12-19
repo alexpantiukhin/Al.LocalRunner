@@ -98,8 +98,13 @@ fn write_hooks_quotes_a_directory_with_spaces() {
     let log = runner.join("localrunner-hook.log");
     for (text, verb) in [(&started, "acquire"), (&completed, "release")] {
         assert!(text.contains(&format!("'{}'", exe().display())), "{text}");
+        let wait = if verb == "acquire" {
+            " --max-wait 3600s"
+        } else {
+            ""
+        };
         assert!(
-            text.contains(&format!("slot {verb} 'ci' --log '{}'", log.display())),
+            text.contains(&format!("slot {verb} 'ci'{wait} --log '{}'", log.display())),
             "{text}"
         );
     }
@@ -582,8 +587,13 @@ fn write_hooks_with_flags_puts_them_before_slot_quoted_for_each_shell() {
     let unix = write_hooks_with(Os::Linux, &runner, Path::new("/opt/lr"), "ci", &flags).unwrap();
     for (path, verb) in [(&unix.started, "acquire"), (&unix.completed, "release")] {
         let text = std::fs::read_to_string(path).unwrap();
+        let wait = if verb == "acquire" {
+            " --max-wait 3600s"
+        } else {
+            ""
+        };
         let want = format!(
-            "'/opt/lr' --state-dir '/var/lib/my state/o'\\''brien' --config-dir '/etc/my config' slot {verb} 'ci' --log "
+            "'/opt/lr' --state-dir '/var/lib/my state/o'\\''brien' --config-dir '/etc/my config' slot {verb} 'ci'{wait} --log "
         );
         assert!(text.contains(&want), "{text}");
     }
@@ -1013,7 +1023,7 @@ fn write_hooks_with_max_wait_writes_the_exact_started_hook_and_an_unchanged_comp
 }
 
 #[test]
-fn write_hooks_without_max_wait_are_byte_for_byte_the_hooks_of_before() {
+fn write_hooks_without_max_wait_get_the_default_wait() {
     let dir = TempDir::new("hooks-no-max-wait");
     let runner = spaced_runner_dir(&dir);
     for (os, exe) in [(Os::Linux, "/opt/lr"), (Os::Windows, "C:\\lr.exe")] {
@@ -1021,7 +1031,7 @@ fn write_hooks_without_max_wait_are_byte_for_byte_the_hooks_of_before() {
             write_hooks_with(os, &runner, Path::new(exe), "ci", &HookFlags::default()).unwrap();
         assert_eq!(
             std::fs::read_to_string(&files.started).unwrap(),
-            full_hook(os, exe, "ci", "acquire", "", &files.log)
+            full_hook(os, exe, "ci", "acquire", " --max-wait 3600s", &files.log)
         );
         assert_eq!(
             std::fs::read_to_string(&files.completed).unwrap(),

@@ -53,6 +53,12 @@ pub(crate) struct Track {
     pub(crate) next_select: Option<Timestamp>,
     /// Until when the order is left alone by the check that moves waiting orders.
     pub(crate) moved_until: Option<Timestamp>,
+    /// The broker that answered `NotWaiting` to the request to give the order back: it does not
+    /// queue it any more, so the check that moves waiting orders does not ask it again.
+    pub(crate) move_declined: Option<String>,
+    /// How many times in a row the broker holding the order was asked to give it back and it
+    /// stayed there.
+    pub(crate) asked_back: u32,
     /// The tail of the output of the running step, to name what a failed step did not find.
     pub(crate) last_output: String,
     /// The seq gap the broker repeats for this order: what was expected, what came, how often.
@@ -113,6 +119,8 @@ impl Track {
             finished_at: None,
             next_select: None,
             moved_until: None,
+            move_declined: None,
+            asked_back: 0,
             last_output: String::new(),
             gap: None,
             intake: None,

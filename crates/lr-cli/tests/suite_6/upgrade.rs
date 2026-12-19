@@ -140,6 +140,7 @@ struct Case {
     dashboard: bool,
     dashboard_fails: bool,
     listed: Option<Vec<RunningJob>>,
+    unreadable: Vec<String>,
     outcomes: Vec<(&'static str, &'static str)>,
 }
 
@@ -171,6 +172,7 @@ async fn run(case: Case) -> Outcome {
     roles.dashboard = case.dashboard;
     roles.dashboard_fails = case.dashboard_fails;
     *roles.listed.lock().unwrap() = case.listed.clone();
+    *roles.unreadable.lock().unwrap() = case.unreadable.clone();
     *roles.outcomes.lock().unwrap() = case
         .outcomes
         .iter()
@@ -272,6 +274,7 @@ fn case(old: &'static str, new: &'static str) -> Case {
         dashboard: false,
         dashboard_fails: false,
         listed: Some(Vec::new()),
+        unreadable: Vec::new(),
         outcomes: Vec::new(),
     }
 }
@@ -397,6 +400,7 @@ fn busy() -> Activity {
         }],
         queued: vec!["j2".into(), "j3".into()],
         note: None,
+        ..Activity::default()
     }
 }
 
@@ -629,6 +633,47 @@ async fn an_unreadable_job_list_after_the_wait_is_not_taken_for_an_empty_one() {
     assert!(
         o.said_err.iter().any(|l| l.contains("could not be read")),
         "{:?}",
+        o.said_err
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_unreadable_broker_is_named_when_the_job_list_cannot_be_read() {
+    let mut c = busy_case();
+    c.running = running(true, true, &["r1"]);
+    c.answers = 3;
+    c.listed = None;
+    c.unreadable = vec!["broker vps2 is unreachable".into()];
+    let o = run(c).await;
+    assert_eq!(o.result, Ok(1));
+    assert!(
+        o.said_err
+            .iter()
+            .any(|l| l.contains("broker vps2 is unreachable")),
+        "{:?}",
+        o.said_err
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_broker_that_does_not_answer_does_not_stop_the_upgrade_when_the_others_say_the_jobs_ended(
+) {
+    let mut c = busy_case();
+    c.running = running(true, true, &["r1"]);
+    c.answers = 3;
+    c.listed = Some(Vec::new());
+    c.unreadable = vec!["broker vps2 is unreachable".into()];
+    let o = run(c).await;
+    assert!(
+        !o.copies.is_empty(),
+        "the binary is replaced: {:?}",
+        o.said_err
+    );
+    assert!(
+        o.said_err
+            .iter()
+            .any(|l| l.contains("broker vps2 is unreachable")),
+        "the broker is named: {:?}",
         o.said_err
     );
 }
@@ -1142,6 +1187,21 @@ async fn a_hub_that_does_not_answer_ends_the_reconnect_check_within_the_bound() 
         took <= never_back,
         "a hub that does not answer ends the check like a runner that is not back: {took:?} against {never_back:?}"
     );
+    let said = report_of(&o);
+    assert!(
+        said.contains("r1: not known whether it reconnected"),
+        "{said}"
+    );
+    assert!(said.contains("could not read the pool"), "{said}");
+    assert!(!said.contains("did not reconnect"), "{said}");
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_runner_missing_from_a_readable_pool_did_not_reconnect() {
+    let mut c = case("0.1.0 (protocol 1.0)", "0.1.1 (protocol 1.0)");
+    c.pool = vec![peer("local:r1", "local:alex", Some("0.1.0"), true)];
+    c.after_restart = vec![peer("local:other", "local:alex", Some("0.1.1"), true)];
+    let o = run(c).await;
     let said = report_of(&o);
     assert!(said.contains("r1: did not reconnect within 60 s"), "{said}");
 }

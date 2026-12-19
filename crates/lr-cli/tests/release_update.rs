@@ -409,7 +409,12 @@ fn a_service_that_stays_old_gives_exit_code_2_and_failures_keep_their_codes() {
     assert_eq!(exit_with_service(0, 0, false), 0);
     assert_eq!(exit_with_service(0, 0, true), 2);
     assert_eq!(exit_with_service(1, 0, true), 1);
-    assert_eq!(exit_with_service(0, 1, true), 1);
+    assert_eq!(
+        exit_with_service(0, 1, true),
+        2,
+        "a refused or failed elevation leaves the service old: exit 2"
+    );
+    assert_eq!(exit_with_service(0, 1, false), 1);
 }
 
 #[test]
@@ -447,4 +452,109 @@ fn a_403_or_429_from_the_github_api_names_the_rate_limit_and_the_way_around_it()
         status_error(url, 404, |_| None, 0),
         "https://api.github.com/repos/x/y/releases: status code 404"
     );
+}
+
+mod resuming_download {
+    use lr_cli::release::{download_resuming, Opened};
+    use std::io::{Cursor, Read};
+
+    struct CutAfter {
+        data: Cursor<Vec<u8>>,
+        left: usize,
+    }
+
+    impl Read for CutAfter {
+        fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+            let more = (self.data.position() as usize) < self.data.get_ref().len();
+            if self.left == 0 && more {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::TimedOut,
+                    "connection reset",
+                ));
+            }
+            let room = buf.len().min(self.left);
+            let n = self.data.read(&mut buf[..room])?;
+            self.left -= n;
+            Ok(n)
+        }
+    }
+
+    fn body() -> Vec<u8> {
+        (0..200_000u32).map(|i| (i % 251) as u8).collect()
+    }
+
+    #[test]
+    fn a_cut_connection_continues_from_the_bytes_already_held() {
+        let whole = body();
+        let mut asked = Vec::new();
+        let got = download_resuming(
+            "https://example.test/a.tar.gz",
+            5,
+            |from| {
+                asked.push(from);
+                let rest = whole[from as usize..].to_vec();
+                let cut = if from == 0 { 70_000 } else { usize::MAX };
+                Ok(Opened {
+                    length: Some(rest.len() as u64),
+                    reader: Box::new(CutAfter {
+                        data: Cursor::new(rest),
+                        left: cut,
+                    }),
+                    resumed: from > 0,
+                })
+            },
+            &mut |_, _| {},
+        )
+        .expect("the download finishes");
+        assert_eq!(got, whole);
+        assert_eq!(asked.len(), 2, "{asked:?}");
+        assert!(asked[1] > 0 && asked[1] <= 70_000, "{asked:?}");
+    }
+
+    #[test]
+    fn a_server_that_ignores_the_range_restarts_the_download() {
+        let whole = body();
+        let mut opened = 0;
+        let got = download_resuming(
+            "https://example.test/a.tar.gz",
+            5,
+            |_| {
+                opened += 1;
+                let cut = if opened == 1 { 50_000 } else { usize::MAX };
+                Ok(Opened {
+                    length: Some(whole.len() as u64),
+                    reader: Box::new(CutAfter {
+                        data: Cursor::new(whole.clone()),
+                        left: cut,
+                    }),
+                    resumed: false,
+                })
+            },
+            &mut |_, _| {},
+        )
+        .expect("the download finishes");
+        assert_eq!(got, whole);
+    }
+
+    #[test]
+    fn a_link_that_keeps_failing_ends_with_the_offline_way_out() {
+        let err = download_resuming(
+            "https://example.test/a.tar.gz",
+            2,
+            |_| {
+                Ok(Opened {
+                    length: Some(10),
+                    reader: Box::new(CutAfter {
+                        data: Cursor::new(vec![1; 10]),
+                        left: 0,
+                    }),
+                    resumed: false,
+                })
+            },
+            &mut |_, _| {},
+        )
+        .expect_err("it never gets the body");
+        assert!(err.contains("upgrade --offline ARCHIVE"), "{err}");
+        assert!(err.contains("gh release download"), "{err}");
+    }
 }

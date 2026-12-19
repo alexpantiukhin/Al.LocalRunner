@@ -27,6 +27,15 @@ pub trait BrokerStore: Send + Sync {
     /// The order queue (rows before grant), oldest `enqueued_at` first.
     async fn orders(&self) -> Result<Vec<OrderRow>, StoreError>;
 
+    /// Stores a finished run that never queued as an order, with its final state already set:
+    /// the hold of a slot of an unmanaged runner, so it shows in the history and survives a
+    /// restart. Nothing is stored for a key that is there. A store that keeps no such runs
+    /// ignores the call.
+    async fn record_slot_run(&self, run: JobRecord) -> Result<(), StoreError> {
+        let _ = run;
+        Ok(())
+    }
+
     /// Grants a waiting order to `runner`: the `order` row is removed and the run records the
     /// runner. Fails with `NotFound` when no order row exists.
     async fn grant(&self, key: &JobKey, runner: &str) -> Result<(), StoreError>;

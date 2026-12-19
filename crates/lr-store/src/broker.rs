@@ -74,6 +74,10 @@ impl BrokerStore for SqliteBrokerStore {
         self.db.run(move |c| job_write::accept(c, intake)).await
     }
 
+    async fn record_slot_run(&self, run: JobRecord) -> Result<(), StoreError> {
+        self.db.run(move |c| job_write::slot_run(c, &run)).await
+    }
+
     async fn orders(&self) -> Result<Vec<OrderRow>, StoreError> {
         self.db.run(|c| read(c, job_read::orders)).await
     }

@@ -79,6 +79,8 @@ impl Engine {
                 ))
             })
             .collect();
+        let waiting_ids: Vec<JobId> = plan.waiting.iter().map(|(id, _)| id.clone()).collect();
+        self.tell_slot_waiters(&waiting_ids, now);
         self.evict_idle(plan.waiting.first().map(|(_, w)| w));
         self.note_waits(&plan.waiting);
         self.note_offline(&plan.waiting, now);
@@ -412,7 +414,7 @@ impl Engine {
         match msg {
             RunnerToBroker::Heartbeat { load } => self.runner_heartbeat(&name, load).await,
             RunnerToBroker::Bye(_) => {
-                self.runner_gone(&name).await;
+                self.runner_gone(&name, "the runner said bye").await;
                 self.close(conn);
             }
             RunnerToBroker::Started(s) => {

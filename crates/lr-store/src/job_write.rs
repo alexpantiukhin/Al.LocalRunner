@@ -50,6 +50,77 @@ fn insert_order(tx: &Transaction<'_>, o: &OrderRow) -> R<()> {
     Ok(())
 }
 
+fn insert_job(tx: &Transaction<'_>, j: &lr_abstractions::JobRow) -> R<()> {
+    tx.execute(
+        "INSERT INTO job (client_key, id, project, source, label, note, cwd, profile, \
+         platform, runner_name, client_machine, client_label, os_user, secrets, \
+         queued_at, started_at, finished_at, state, exit_code, cancelled_by, \
+         cancel_reason, peak_mem_mb, peak_disk_mb) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,\
+         ?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?22,?23)",
+        params![
+            j.key.client,
+            j.key.job.0,
+            j.project,
+            j.source.text(),
+            j.label,
+            j.note,
+            j.cwd,
+            j.profile,
+            j.platform,
+            j.runner,
+            j.client_machine,
+            j.client_label,
+            j.os_user,
+            json(&j.secrets),
+            time(j.queued_at),
+            opt_time(j.started_at),
+            opt_time(j.finished_at),
+            j.state.text(),
+            j.exit_code,
+            j.cancelled_by,
+            j.cancel_reason,
+            opt_int(j.peak_mem_mb),
+            opt_int(j.peak_disk_mb)
+        ],
+    )?;
+    Ok(())
+}
+
+pub(crate) fn slot_run(conn: &mut Connection, record: &lr_abstractions::JobRecord) -> R<()> {
+    write(conn, |tx| {
+        let j = &record.job;
+        let exists = tx
+            .query_row(
+                "SELECT 1 FROM job WHERE client_key = ?1 AND id = ?2",
+                [&j.key.client, &j.key.job.0],
+                |_| Ok(()),
+            )
+            .optional()?;
+        if exists.is_some() {
+            return Ok(());
+        }
+        insert_job(tx, j)?;
+        tx.execute(
+            "UPDATE job SET zone = ?3, priority = ?4, rule = ?5, runner_os = ?6 \
+             WHERE client_key = ?1 AND id = ?2",
+            params![
+                j.key.client,
+                j.key.job.0,
+                j.zone,
+                j.priority,
+                j.rule,
+                j.runner_os
+            ],
+        )?;
+        tx.execute(
+            "INSERT INTO job_spec (client_key, job_id, resolved_json, order_json) \
+             VALUES (?1,?2,?3,?4)",
+            params![j.key.client, j.key.job.0, record.spec.resolved_json, "{}"],
+        )?;
+        Ok(())
+    })
+}
+
 pub(crate) fn accept(conn: &mut Connection, intake: Intake) -> R<Admission> {
     write(conn, |tx| {
         let (c, id) = (&intake.job.key.client, &intake.job.key.job.0);
@@ -68,39 +139,7 @@ pub(crate) fn accept(conn: &mut Connection, intake: Intake) -> R<Admission> {
                 "intake needs a queued job and an order of the same key".into(),
             )));
         }
-        let j = &intake.job;
-        tx.execute(
-            "INSERT INTO job (client_key, id, project, source, label, note, cwd, profile, \
-             platform, runner_name, client_machine, client_label, os_user, secrets, \
-             queued_at, started_at, finished_at, state, exit_code, cancelled_by, \
-             cancel_reason, peak_mem_mb, peak_disk_mb) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,\
-             ?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?22,?23)",
-            params![
-                j.key.client,
-                j.key.job.0,
-                j.project,
-                j.source.text(),
-                j.label,
-                j.note,
-                j.cwd,
-                j.profile,
-                j.platform,
-                j.runner,
-                j.client_machine,
-                j.client_label,
-                j.os_user,
-                json(&j.secrets),
-                time(j.queued_at),
-                opt_time(j.started_at),
-                opt_time(j.finished_at),
-                j.state.text(),
-                j.exit_code,
-                j.cancelled_by,
-                j.cancel_reason,
-                opt_int(j.peak_mem_mb),
-                opt_int(j.peak_disk_mb)
-            ],
-        )?;
+        insert_job(tx, &intake.job)?;
         for s in &intake.steps {
             tx.execute(
                 "INSERT INTO step (client_key, job_id, ord, name, command, state, exit_code, \

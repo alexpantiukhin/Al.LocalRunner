@@ -1,7 +1,9 @@
 #[path = "../common/mod.rs"]
 mod common;
+mod dashboard_parallel;
 mod dry_run_output;
 
+mod log_unreachable;
 mod profile_summary;
 mod programs_on_up;
 mod protocol_refusal;

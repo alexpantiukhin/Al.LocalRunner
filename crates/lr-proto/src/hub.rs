@@ -118,6 +118,30 @@ pub struct EventMsg {
 pub struct SlotAcquire {
     /// Name of the unmanaged runner.
     pub name: String,
+    /// The hook wants `SlotWaiting` messages while it waits. Absent from older hooks, which
+    /// are never sent one.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub progress: bool,
+}
+
+/// What a waiting slot waits for, sent to a hook that asked for it whenever it changes.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SlotWaiting {
+    /// Name of the unmanaged runner.
+    pub name: String,
+    /// Place in the broker's waiting list, from 1: orders and slots together, in the order the
+    /// planner will serve them.
+    pub position: u32,
+    /// How many wait in all.
+    pub of: u32,
+    /// How long the slot has waited, in seconds.
+    pub waited_s: u64,
+    /// Why it waits, as the wait reason of an order.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+    /// Who holds the pool, one text each: a running job (client label and time) or a held slot.
+    #[serde(default)]
+    pub holders: Vec<String>,
 }
 
 /// The unmanaged runner gives its slot back or stops waiting for it.
@@ -285,6 +309,8 @@ pub enum BrokerToHub {
     SlotGranted(SlotGranted),
     /// The slot is refused.
     SlotDenied(SlotDenied),
+    /// A waiting slot's position and what it waits for; sent only to a hook that asked.
+    SlotWaiting(SlotWaiting),
     /// The slot was released.
     SlotReleased(SlotReleased),
     /// An unmanaged runner was added or removed.
@@ -347,6 +373,7 @@ message!(
         "bye",
         "slot_granted",
         "slot_denied",
+        "slot_waiting",
         "slot_released",
         "unmanaged_done",
         "error"

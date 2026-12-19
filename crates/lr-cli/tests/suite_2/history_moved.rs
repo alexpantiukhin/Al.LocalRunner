@@ -1,4 +1,6 @@
-use lr_cli::commands::history_cmd::{continues_at, history_lines_for, is_moved, shown_state};
+use lr_cli::commands::history_cmd::{
+    continues_at, history_lines_for, is_moved, json_entries, shown_state,
+};
 use lr_cli::render::Out;
 use lr_core::{JobId, JobState, Timestamp};
 use lr_proto::{JobSummary, ReasonCode};
@@ -115,4 +117,35 @@ fn history_takes_wide_and_json() {
         lr_cli::commands::Cli::try_parse_from(["localrunner", "history", "--wide", "--json"])
             .is_ok()
     );
+}
+
+#[test]
+fn json_has_one_entry_per_job_and_names_where_a_moved_order_came_from() {
+    let rows = vec![
+        (
+            "local".to_string(),
+            summary("j1", JobState::Cancelled, Some(ReasonCode::Moved)),
+        ),
+        ("vps".to_string(), summary("j1", JobState::Passed, None)),
+        ("vps".to_string(), summary("j2", JobState::Passed, None)),
+    ];
+    let entries = json_entries(&rows);
+    assert_eq!(entries.len(), 2, "{entries:?}");
+    let j1 = entries.iter().find(|e| e["job"] == "j1").unwrap();
+    assert_eq!(j1["broker"], "vps");
+    assert_eq!(j1["outcome"], "passed");
+    assert_eq!(j1["moved_from"], "local");
+    let j2 = entries.iter().find(|e| e["job"] == "j2").unwrap();
+    assert!(j2.get("moved_from").is_none(), "{j2}");
+}
+
+#[test]
+fn json_keeps_a_moved_record_whose_continuation_is_not_in_the_page() {
+    let rows = vec![(
+        "local".to_string(),
+        summary("j1", JobState::Cancelled, Some(ReasonCode::Moved)),
+    )];
+    let entries = json_entries(&rows);
+    assert_eq!(entries.len(), 1);
+    assert_eq!(entries[0]["outcome"], "moved");
 }

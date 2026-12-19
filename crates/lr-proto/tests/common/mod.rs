@@ -447,7 +447,10 @@ pub fn hub_to_broker() -> Vec<HubToBroker> {
             req: 9,
             request: ReadRequest::Runners,
         }),
-        HubToBroker::SlotAcquire(SlotAcquire { name: "ci".into() }),
+        HubToBroker::SlotAcquire(SlotAcquire {
+            name: "ci".into(),
+            progress: true,
+        }),
         HubToBroker::SlotRelease(SlotRelease { name: "ci".into() }),
         HubToBroker::UnmanagedAdd(UnmanagedAdd {
             name: "ci".into(),
@@ -547,6 +550,14 @@ pub fn broker_to_hub() -> Vec<BrokerToHub> {
         BrokerToHub::SlotDenied(SlotDenied {
             name: "ci".into(),
             message: "unknown runner".into(),
+        }),
+        BrokerToHub::SlotWaiting(SlotWaiting {
+            name: "ci".into(),
+            position: 2,
+            of: 3,
+            waited_s: 90,
+            reason: Some("needs 4096 MB, 3584 free".into()),
+            holders: vec!["job of laptop, running 4 min".into()],
         }),
         BrokerToHub::SlotReleased(SlotReleased {
             name: "ci".into(),

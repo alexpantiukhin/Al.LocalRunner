@@ -4,7 +4,7 @@ use crate::api::{
     detail_of, mask_detail, mask_summary, record_summary, wire_source, Access, Viewer,
 };
 use lr_abstractions::{JobFilter, JobRecord};
-use lr_proto::{HistoryFilter, JobDetail, JobSummary, ReadReply, WireSource};
+use lr_proto::{HistoryFilter, JobDetail, JobSummary, ReadReply, RunKind, WireSource};
 
 fn start_of(f: &HistoryFilter) -> Option<String> {
     f.offset.map(|o| o.to_string()).or_else(|| f.cursor.clone())
@@ -46,6 +46,7 @@ impl Engine {
         };
         Ok(rows
             .into_iter()
+            .filter(|rec| f.kind.is_none_or(|k| RunKind::of(&rec.job.key.job) == k))
             .filter_map(|rec| {
                 let a = self.access_to(viewer, &rec.job.key.client);
                 let s = mask_summary(record_summary(&rec), a)?;

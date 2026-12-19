@@ -152,6 +152,8 @@ impl Broker {
                 unmanaged: BTreeMap::new(),
                 slot_waits: BTreeMap::new(),
                 slot_wait_reasons: BTreeMap::new(),
+                slot_holders: BTreeMap::new(),
+                slot_positions: BTreeMap::new(),
                 served: ServeLog::default(),
                 waits: HashMap::new(),
                 wait_codes: HashMap::new(),
@@ -376,6 +378,8 @@ pub(crate) struct Engine {
     pub(crate) unmanaged: BTreeMap<String, lr_abstractions::UnmanagedRow>,
     pub(crate) slot_waits: BTreeMap<String, slot::SlotWait>,
     pub(crate) slot_wait_reasons: BTreeMap<String, (String, &'static str)>,
+    pub(crate) slot_holders: BTreeMap<String, slot::SlotHolder>,
+    pub(crate) slot_positions: BTreeMap<String, (u32, u32)>,
     pub(crate) served: ServeLog,
     pub(crate) waits: HashMap<JobKey, String>,
     pub(crate) wait_codes: HashMap<JobKey, &'static str>,
@@ -458,7 +462,7 @@ impl Engine {
             Role::Slot(_) => self.drop_slot_waits(conn).await,
             Role::Runner(name) => {
                 if self.runners.get(&name).and_then(|r| r.conn) == Some(conn) {
-                    self.runner_gone(&name).await;
+                    self.runner_gone(&name, "connection closed").await;
                 }
             }
             Role::Pending => {}

@@ -559,7 +559,7 @@ pub enum SlotAction {
         /// Name the runner is registered with (`unmanaged add`).
         name: String,
         /// Give up after this long (`90s`, `15m`, `2h`) and exit 1; without it the hook waits as
-        /// long as the job lets it.
+        /// long as the job lets it (the hooks `unmanaged add` writes always carry one).
         #[arg(long, value_name = "TIME", value_parser = super::upgrade_cmd::parse_duration)]
         max_wait: Option<std::time::Duration>,
         /// The file the reason of a failure is appended to.
@@ -602,7 +602,8 @@ pub enum UnmanagedAction {
         #[arg(long, value_name = "TIME", default_value = "6h", value_parser = super::upgrade_cmd::parse_duration)]
         ttl: std::time::Duration,
         /// Write `--max-wait` into the `job-started` hook: it gives up after this long (`90s`,
-        /// `15m`, `2h`) and fails the job; without it the hook waits as long as the job lets it.
+        /// `15m`, `2h`) and fails the job; default 1h. The wait counts against the
+        /// `timeout-minutes` of the job: set that with a margin above it.
         #[arg(long, value_name = "TIME", value_parser = super::upgrade_cmd::parse_duration)]
         max_wait: Option<std::time::Duration>,
         /// Client label the slots of this runner are planned with, so a `[[rule]]` with `when = { client_label = "LABEL" }` can give them a priority apart from the orders of the OS user that runs the hooks; without it the slots carry the label of that user.

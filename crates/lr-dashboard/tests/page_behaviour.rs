@@ -2204,3 +2204,58 @@ fn a_waiting_slot_is_a_waiting_row_after_the_queued_orders() {
     assert_eq!(out["view"]["runner"], true, "{out}");
     assert_eq!(out["view"]["job"], false, "{out}");
 }
+
+#[test]
+fn the_nodes_tab_shows_the_same_nodes_as_a_table_after_the_switch() {
+    let scenario = r##"
+  var find = function (root, pred, out) { out = out || []; if (pred(root)) out.push(root); (root.children || []).forEach(function (c) { find(c, pred, out); }); return out; };
+  location.hash = "#tab=nodes";
+  handlers.hashchange();
+  out.graph = find($("tab-nodes"), function (n) { return n.attrs && n.attrs["data-node"]; }).length;
+  out.tableBefore = find($("tab-nodes"), function (n) { return n.attrs && n.attrs.id === "node-table"; }).length;
+  find($("tab-nodes"), function (n) { return n.tagName === "BUTTON" && n.textContent === "Table"; })[0].fire("click");
+  out.tableAfter = find($("tab-nodes"), function (n) { return n.attrs && n.attrs.id === "node-table"; }).length;
+  out.graphAfter = find($("tab-nodes"), function (n) { return n.attrs && n.attrs["data-node"]; }).length;
+  out.header = find($("tab-nodes"), function (n) { return n.tagName === "TH"; }).map(function (n) { return n.textContent; });
+  out.rows = find($("tab-nodes"), function (n) { return n.tagName === "TR" && n.className.indexOf("node-row") >= 0; }).map(function (n) { return n.text(); });
+  find($("tab-nodes"), function (n) { return n.tagName === "TH" && n.textContent === "Name"; })[0].fire("click");
+  out.sorted = find($("tab-nodes"), function (n) { return n.tagName === "TR" && n.className.indexOf("node-row") >= 0; }).map(function (n) { return n.text(); });
+"##;
+    let out = run_snapshot(
+        "{ live: true, logs: {} }",
+        &nodes_snapshot(),
+        scenario,
+        "the_nodes_tab_shows_the_same_nodes_as_a_table",
+    );
+    assert!(out["graph"].as_u64().unwrap() >= 1, "{out}");
+    assert_eq!(out["tableBefore"], 0, "{out}");
+    assert_eq!(out["tableAfter"], 1, "{out}");
+    assert_eq!(out["graphAfter"], 0, "{out}");
+    let header: Vec<&str> = out["header"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|h| h.as_str().unwrap())
+        .collect();
+    assert_eq!(
+        header,
+        [
+            "Name",
+            "Kind",
+            "Zone",
+            "State",
+            "Version",
+            "Tags",
+            "Free resources",
+            "Queue"
+        ]
+    );
+    let rows = out["rows"].as_array().unwrap();
+    assert!(rows.len() >= 2, "{out}");
+    assert!(
+        rows.iter().any(|r| r.as_str().unwrap().contains("box-1")),
+        "{out}"
+    );
+    let sorted = out["sorted"].as_array().unwrap();
+    assert_eq!(sorted.len(), rows.len(), "{out}");
+}

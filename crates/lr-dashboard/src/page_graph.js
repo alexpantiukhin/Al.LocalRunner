@@ -81,6 +81,7 @@ function graphMachine(name, entry, jobs, showAll) {
     broker: name,
     zone: graphZone(status && status.zone),
     state: reachable ? "online" : "offline",
+    note: group && group.note ? group.note : null,
     pool: graphPool(group && group.pool),
     queue: jobs.filter(function (j) { return j.list === "queued" && j.broker === name; }).length,
     outbox: status && typeof status.outbox === "number" ? status.outbox : null,

@@ -38,6 +38,10 @@ pub fn history_filter(f: &HistoryFilters, now: Timestamp) -> HistoryFilter {
         cursor: None,
         offset: None,
         mine: f.client.is_none() && !f.all,
+        kind: f.kind.map(|k| match k {
+            super::read_args::KindArg::Order => lr_proto::RunKind::Order,
+            super::read_args::KindArg::Slot => lr_proto::RunKind::Slot,
+        }),
     }
 }
 
@@ -417,11 +421,26 @@ pub async fn fetch_history(
     broker: Option<&str>,
     filter: &HistoryFilter,
 ) -> Result<(Vec<(String, Vec<JobSummary>)>, Vec<String>), String> {
+    let (per, problems, _) = fetch_history_counted(client, broker, filter).await?;
+    Ok((per, problems))
+}
+
+/// [`fetch_history`] and how many records the brokers match in all (their `total` summed with
+/// the refused orders of the hub); `None` when a broker did not say.
+pub async fn fetch_history_counted(
+    client: &IpcClient,
+    broker: Option<&str>,
+    filter: &HistoryFilter,
+) -> Result<(Vec<(String, Vec<JobSummary>)>, Vec<String>, Option<u64>), String> {
     let (names, mut problems) = reachable(client, broker).await?;
     let mut per = Vec::new();
+    let mut total = Some(0u64);
     for b in names {
         match read(client, &b, ReadRequest::History(filter.clone())).await {
-            Ok(ReadReply::History { jobs, .. }) => per.push((b, jobs)),
+            Ok(ReadReply::History { jobs, total: t, .. }) => {
+                total = total.zip(t).map(|(a, b)| a + b);
+                per.push((b, jobs));
+            }
             Ok(other) => problems.push(problem(&b, &other)),
             Err(e) => problems.push(e),
         }
@@ -429,17 +448,50 @@ pub async fn fetch_history(
     if broker.is_none_or(|b| b == "hub") {
         let refused = super::view::refused_at_intake(client, filter.clone()).await;
         if !refused.is_empty() {
+            total = total.map(|t| t + refused.len() as u64);
             per.push(("hub".to_string(), refused));
         }
     }
-    Ok((per, problems))
+    Ok((per, problems, total))
+}
+
+/// The entries of the JSON list: a moved record is folded into the record of the broker that
+/// runs the order (it gets `moved_from`), so a job is counted once; a moved record whose
+/// continuation is not in the page stays as it is.
+pub fn json_entries(rows: &[(String, JobSummary)]) -> Vec<Value> {
+    let mut out = Vec::new();
+    for (b, s) in rows {
+        let to = continues_at(rows, b, s);
+        if to.is_some() {
+            continue;
+        }
+        let mut v = serde_json::to_value(s).unwrap_or(Value::Null);
+        v["broker"] = json!(b);
+        v["outcome"] = json!(shown_state(s));
+        v["continues"] = json!(Option::<String>::None);
+        let from = rows
+            .iter()
+            .find(|(ob, o)| {
+                is_moved(o)
+                    && o.job == s.job
+                    && o.client_label == s.client_label
+                    && continues_at(rows, ob, o).as_deref() == Some(b.as_str())
+            })
+            .map(|(ob, _)| ob.clone());
+        if let Some(from) = from {
+            v["moved_from"] = json!(from);
+        }
+        out.push(v);
+    }
+    out
 }
 
 /// `history [filters]`.
 pub async fn history(layout: &Layout, f: HistoryFilters) -> Result<i32, String> {
     let client = hub(layout).await?;
     let filter = history_filter(&f, now());
-    let (per, problems) = fetch_history(&client, f.broker.as_deref(), &filter).await?;
+    let (per, problems, total) =
+        fetch_history_counted(&client, f.broker.as_deref(), &filter).await?;
     client.close().await;
     let per = if f.result == Some(ResultArg::Rejected) {
         per.into_iter()
@@ -461,19 +513,25 @@ pub async fn history(layout: &Layout, f: HistoryFilters) -> Result<i32, String> 
     } else {
         per
     };
-    let rows = newest_first(per, filter.effective_limit() as usize);
+    let matched = per.iter().map(|(_, j)| j.len() as u64).sum::<u64>();
+    let limit = filter.effective_limit() as usize;
+    let rows = newest_first(per, limit);
     if f.json {
-        let jobs: Vec<Value> = rows
-            .iter()
-            .map(|(b, s)| {
-                let mut v = serde_json::to_value(s).unwrap_or(Value::Null);
-                v["broker"] = json!(b);
-                v["outcome"] = json!(shown_state(s));
-                v["continues"] = json!(continues_at(&rows, b, s));
-                v
-            })
-            .collect();
-        print_json(&json!({ "jobs": jobs, "problems": problems }))?;
+        let narrowed_here = f.result == Some(ResultArg::Rejected)
+            || filter.ran_since.is_some()
+            || filter.ran_until.is_some();
+        let total = match (narrowed_here, total) {
+            (false, Some(t)) => t.max(matched),
+            _ => matched,
+        };
+        let shown = rows.len() as u64;
+        print_json(&json!({
+            "jobs": json_entries(&rows),
+            "problems": problems,
+            "limit": limit,
+            "total": total,
+            "truncated": total > shown,
+        }))?;
     } else {
         let out = match f.wide {
             true => Out::detect().unshortened(),

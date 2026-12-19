@@ -10,13 +10,13 @@ use super::reserve::requirements_of;
 use super::{Client, Engine, Role};
 use lr_abstractions::{Level, ReserveRow, UnmanagedRow};
 use lr_core::{
-    ClientView, Declared, Endpoint, JobId, Order, QueueEntry, RunnerView, Timestamp, Zone,
-    SLOT_PREFIX,
+    ClientView, Declared, Endpoint, JobId, JobState, Order, QueueEntry, RunnerView, Timestamp,
+    Zone, SLOT_PREFIX,
 };
 use lr_proto::{
     BlockingJob, BrokerToHub, HeldSlot, ProtocolError, ProtocolErrorCode, QueueEvent, RunnerInfo,
-    RunnerKind, RunnerLiveness, SlotDenied, SlotGranted, SlotReleased, UnmanagedAdd, UnmanagedInfo,
-    UnmanagedKind, UnmanagedState, WaitingSlot, WireCapabilities,
+    RunnerKind, RunnerLiveness, SlotDenied, SlotGranted, SlotReleased, SlotWaiting, UnmanagedAdd,
+    UnmanagedInfo, UnmanagedKind, UnmanagedState, WaitingSlot, WireCapabilities,
 };
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -24,6 +24,30 @@ use std::collections::{BTreeMap, BTreeSet};
 pub(crate) struct SlotWait {
     pub(crate) conn: ConnId,
     pub(crate) since: Timestamp,
+    /// The hook asked to be told what it waits for.
+    pub(crate) progress: bool,
+    /// What it was told last, so only a change is sent again.
+    pub(crate) told: Option<(u32, u32, Option<String>, Vec<String>)>,
+}
+
+fn span_text(s: u64) -> String {
+    match s {
+        0..=59 => format!("{s} s"),
+        60..=3599 => format!("{} min", s / 60),
+        _ => format!("{} h {} min", s / 3600, s / 60 % 60),
+    }
+}
+
+/// Who holds a granted slot: kept from the grant until the hold ends, to write its history record.
+pub(crate) struct SlotHolder {
+    pub(crate) client: ClientView,
+    pub(crate) queued_at: Timestamp,
+    pub(crate) priority: Option<i64>,
+}
+
+/// The job id of the history record of the hold of `name` that began at `taken_at`.
+pub(crate) fn slot_run_id(name: &str, taken_at: Timestamp) -> JobId {
+    JobId(format!("{name} (slot @{})", taken_at.0))
 }
 
 /// The job id of the slot of the virtual runner `name` in the planner.
@@ -268,6 +292,7 @@ impl Engine {
         };
         let released = self.reserves.contains_key(name);
         if released {
+            self.record_slot_end(name, false).await;
             self.store.drop_reserve(name).await.map_err(storage_error)?;
             self.reserves.remove(name);
         }
@@ -290,6 +315,89 @@ impl Engine {
         self.diag(Level::Info, "unmanaged runner removed", &[("runner", name)]);
         self.plan().await;
         Ok(dir)
+    }
+
+    /// Writes the history record of the hold of `name` that ends now: passed when the holder
+    /// released it, timeout when its time to live ran out, counted up to that time.
+    pub(crate) async fn record_slot_end(&mut self, name: &str, lapsed: bool) {
+        let Some(row) = self.reserves.get(name).filter(|r| r.slot).cloned() else {
+            return;
+        };
+        let holder = self.slot_holders.remove(name);
+        let ended = if lapsed { row.expires_at } else { self.now() };
+        let (client, queued_at, priority) = match holder {
+            Some(h) => (h.client, h.queued_at, h.priority),
+            None => (
+                ClientView {
+                    key: format!("{SLOT_PREFIX}{name}"),
+                    label: self
+                        .unmanaged
+                        .get(name)
+                        .and_then(|r| r.label.clone())
+                        .unwrap_or_default(),
+                    machine_id: String::new(),
+                    endpoint: virtual_endpoint(),
+                },
+                row.taken_at,
+                None,
+            ),
+        };
+        let key = lr_abstractions::JobKey {
+            client: client.key.clone(),
+            job: slot_run_id(name, row.taken_at),
+        };
+        let job = lr_abstractions::JobRow {
+            key,
+            project: String::new(),
+            source: lr_abstractions::SourceKind::Session,
+            label: client.label.clone(),
+            note: Some("slot of the unmanaged runner".into()),
+            cwd: self
+                .unmanaged
+                .get(name)
+                .and_then(|r| r.dir.clone())
+                .unwrap_or_default(),
+            profile: String::new(),
+            platform: None,
+            runner: Some(name.to_string()),
+            client_machine: client.machine_id.clone(),
+            client_label: client.label.clone(),
+            os_user: String::new(),
+            secrets: Vec::new(),
+            queued_at,
+            started_at: Some(row.taken_at),
+            finished_at: Some(ended),
+            state: if lapsed {
+                JobState::Timeout
+            } else {
+                JobState::Passed
+            },
+            exit_code: (!lapsed).then_some(0),
+            cancelled_by: None,
+            cancel_reason: lapsed.then(|| "the time to live of the slot ran out".to_string()),
+            peak_mem_mb: None,
+            peak_disk_mb: None,
+            zone: None,
+            priority,
+            rule: None,
+            runner_os: None,
+        };
+        let record = lr_abstractions::JobRecord {
+            job,
+            steps: Vec::new(),
+            spec: lr_abstractions::JobSpecRow {
+                resolved_json: "{}".into(),
+            },
+            github: None,
+            log: None,
+        };
+        if let Err(e) = self.store.record_slot_run(record).await {
+            self.diag(
+                Level::Error,
+                "storage failed: the history record of a slot was not written",
+                &[("runner", name), ("error", &e.to_string())],
+            );
+        }
     }
 
     /// Sets or clears the client label of the registration `name`; a waiting slot is planned
@@ -365,7 +473,7 @@ impl Engine {
     /// On one connection, a wait that a later request of the same connection replaces or
     /// withdraws is answered only by the reply to that later request; a wait of another
     /// connection is always answered with a denial.
-    pub(crate) async fn slot_acquire(&mut self, conn: ConnId, name: &str) {
+    pub(crate) async fn slot_acquire(&mut self, conn: ConnId, name: &str, progress: bool) {
         let Some(ttl_s) = self.unmanaged.get(name).map(|r| r.ttl_s) else {
             return self.deny(
                 conn,
@@ -395,8 +503,15 @@ impl Engine {
             Some(conn),
             &format!("replaced by a newer slot acquire for {name}"),
         );
-        self.slot_waits
-            .insert(name.to_string(), SlotWait { conn, since: now });
+        self.slot_waits.insert(
+            name.to_string(),
+            SlotWait {
+                conn,
+                since: now,
+                progress,
+                told: None,
+            },
+        );
         self.unmanaged_changed(name);
         self.plan().await;
     }
@@ -415,6 +530,7 @@ impl Engine {
         }
         let held = known && self.held_slot(name).is_some();
         if held {
+            self.record_slot_end(name, false).await;
             if let Err(e) = self.store.drop_reserve(name).await {
                 return self.deny(
                     conn,
@@ -499,7 +615,19 @@ impl Engine {
             self.unmanaged_changed(name);
             return true;
         }
-        self.slot_waits.remove(name);
+        let since = self.slot_waits.remove(name).map_or(now, |w| w.since);
+        if let Some(client) = self.slot_client(conn) {
+            let view = self.slot_view(name, &client);
+            let (_, priority) = self.slot_standing(name, Some(&client), since);
+            self.slot_holders.insert(
+                name.to_string(),
+                SlotHolder {
+                    client: view,
+                    queued_at: since,
+                    priority,
+                },
+            );
+        }
         if let Some(group) = group {
             self.served.record(&group, now);
         }
@@ -523,6 +651,48 @@ impl Engine {
             view.label = label;
         }
         view
+    }
+
+    /// The client label and the priority a slot has: of the hook's client when it is known,
+    /// else of the registration's label alone.
+    fn slot_standing(
+        &self,
+        name: &str,
+        client: Option<&Client>,
+        since: Timestamp,
+    ) -> (Option<String>, Option<i64>) {
+        let view = match client {
+            Some(c) => self.slot_view(name, c),
+            None => ClientView {
+                key: String::new(),
+                label: self
+                    .unmanaged
+                    .get(name)
+                    .and_then(|r| r.label.clone())
+                    .unwrap_or_default(),
+                machine_id: String::new(),
+                endpoint: virtual_endpoint(),
+            },
+        };
+        let entry = QueueEntry {
+            order: Order {
+                job: slot_id(name),
+                requirements: requirements_of(
+                    &self.slot_row(name, self.unmanaged.get(name).map_or(0, |r| r.ttl_s), since),
+                    self.unmanaged.get(name).map_or(0, |r| r.ttl_s),
+                ),
+                enqueued_at: since,
+                declared: Declared::default(),
+                wanted_priority: None,
+            },
+            client: view.clone(),
+            accepted_at: since,
+        };
+        let label = (!view.label.is_empty()).then(|| view.label.clone());
+        (
+            label,
+            Some(self.policy.policy().priority_origin(&entry).priority),
+        )
     }
 
     fn slot_client(&self, conn: ConnId) -> Option<Client> {
@@ -590,16 +760,103 @@ impl Engine {
             .collect()
     }
 
+    /// Who holds the pool now, one text each: a running job by its client label and time, a
+    /// held slot by its runner.
+    fn holder_texts(&self, now: Timestamp) -> Vec<String> {
+        let mut out: Vec<String> = self
+            .active
+            .iter()
+            .filter(|j| j.runner.is_some())
+            .map(|j| {
+                let since = j.started_at.unwrap_or(j.assigned_at);
+                let who = if j.entry.client.label.is_empty() {
+                    j.entry.client.key.clone()
+                } else {
+                    j.entry.client.label.clone()
+                };
+                format!(
+                    "job of {who}, running {}",
+                    span_text(now.millis_since(since) / 1000)
+                )
+            })
+            .collect();
+        out.extend(self.reserves.values().map(|row| {
+            let kind = if self.is_slot_row(&row.name) {
+                "slot"
+            } else {
+                "reservation"
+            };
+            format!(
+                "{kind} of {}, held {}",
+                row.name,
+                span_text(now.millis_since(row.taken_at) / 1000)
+            )
+        }));
+        out
+    }
+
+    /// Records the places of the waiting slots after a planning pass and tells each hook that
+    /// asked what changed: its place, its reason and who holds the pool.
+    pub(crate) fn tell_slot_waiters(&mut self, waiting: &[JobId], now: Timestamp) {
+        let of = u32::try_from(waiting.len()).unwrap_or(u32::MAX);
+        self.slot_positions = waiting
+            .iter()
+            .enumerate()
+            .filter_map(|(i, id)| {
+                let name = slot_name(id)?.to_string();
+                Some((name, (u32::try_from(i + 1).unwrap_or(u32::MAX), of)))
+            })
+            .collect();
+        let holders = self.holder_texts(now);
+        let mut sends = Vec::new();
+        for (name, wait) in self.slot_waits.iter_mut().filter(|(_, w)| w.progress) {
+            let Some(&(position, of)) = self.slot_positions.get(name) else {
+                continue;
+            };
+            let reason = self.slot_wait_reasons.get(name).map(|(t, _)| t.clone());
+            let now_told = (position, of, reason.clone(), holders.clone());
+            if wait.told.as_ref() == Some(&now_told) {
+                continue;
+            }
+            wait.told = Some(now_told);
+            sends.push((
+                wait.conn,
+                SlotWaiting {
+                    name: name.clone(),
+                    position,
+                    of,
+                    waited_s: now.millis_since(wait.since) / 1000,
+                    reason,
+                    holders: holders.clone(),
+                },
+            ));
+        }
+        for (conn, msg) in sends {
+            self.send(conn, &BrokerToHub::SlotWaiting(msg));
+        }
+    }
+
     /// The held slots as rows of `status`, shown with the running jobs.
     pub(crate) fn held_slot_rows(&self, now: Timestamp) -> Vec<HeldSlot> {
         self.reserves
             .values()
             .filter(|row| self.is_slot_row(&row.name))
-            .map(|row| HeldSlot {
-                runner: row.name.clone(),
-                held_since: row.taken_at,
-                held_s: now.millis_since(row.taken_at) / 1000,
-                ttl_s: row.expires_at.millis_since(row.taken_at) / 1000,
+            .map(|row| {
+                let (client_label, priority) = match self.slot_holders.get(&row.name) {
+                    Some(h) => (
+                        (!h.client.label.is_empty()).then(|| h.client.label.clone()),
+                        h.priority,
+                    ),
+                    None => self.slot_standing(&row.name, None, row.taken_at),
+                };
+                HeldSlot {
+                    runner: row.name.clone(),
+                    held_since: row.taken_at,
+                    held_s: now.millis_since(row.taken_at) / 1000,
+                    ttl_s: row.expires_at.millis_since(row.taken_at) / 1000,
+                    client_label,
+                    priority,
+                }
             })
             .collect()
     }
@@ -612,7 +869,13 @@ impl Engine {
             .filter(|(name, _)| self.unmanaged.contains_key(*name))
             .map(|(name, wait)| {
                 let why = self.slot_wait_reasons.get(name);
+                let client = self.slot_client(wait.conn);
+                let (client_label, priority) =
+                    self.slot_standing(name, client.as_ref(), wait.since);
                 WaitingSlot {
+                    client_label,
+                    priority,
+                    position: self.slot_positions.get(name).map(|p| p.0),
                     runner: name.clone(),
                     waiting_since: wait.since,
                     waiting_s: now.millis_since(wait.since) / 1000,

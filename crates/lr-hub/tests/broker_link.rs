@@ -91,3 +91,36 @@ async fn since_moves_to_the_return_when_the_broker_comes_back() {
         "{b:?} lost {lost:?}"
     );
 }
+
+#[tokio::test]
+async fn a_broker_that_goes_away_leaves_a_line_with_the_reason() {
+    let mut rig = Rig::new();
+    let local = rig.local_broker(Script::local_runner());
+    rig.start();
+    until(&local, "connected", || local.hellos() == 1).await;
+    settle().await;
+    rig.net.set_reachable(LOCAL_IPC, false);
+    local.disconnect().await;
+    until_log(&rig.log, "the leaving is logged", || {
+        rig.log
+            .records()
+            .iter()
+            .any(|r| r.message == "broker left the hub's list")
+    })
+    .await;
+    let line = rig
+        .log
+        .records()
+        .into_iter()
+        .find(|r| r.message == "broker left the hub's list")
+        .unwrap();
+    let field = |name: &str| {
+        line.fields
+            .iter()
+            .find(|(k, _)| k == name)
+            .map(|(_, v)| v.clone())
+    };
+    assert_eq!(field("broker").as_deref(), Some("local"));
+    assert!(field("reason").is_some_and(|r| !r.is_empty()), "{line:?}");
+    assert!(field("connected_s").is_some(), "{line:?}");
+}

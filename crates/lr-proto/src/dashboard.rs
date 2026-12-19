@@ -69,9 +69,13 @@ pub struct BrokerRunners {
     pub pool: PoolLoad,
     /// Runners.
     pub runners: Vec<RunnerInfo>,
-    /// The broker is unreachable and these are the last known values.
+    /// The broker is unreachable, or did not answer the read, and these are the last known
+    /// values (empty when none were known).
     #[serde(default)]
     pub stale: bool,
+    /// Why the values are not fresh (`no answer in 3 s`); absent when they are.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
 }
 
 /// Everything the dashboard page shows at one moment (spec 9.1, 9.3); one model feeds the

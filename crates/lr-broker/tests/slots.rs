@@ -31,7 +31,10 @@ fn remove(name: &str) -> HubToBroker {
 }
 
 fn acquire(name: &str) -> HubToBroker {
-    HubToBroker::SlotAcquire(SlotAcquire { name: name.into() })
+    HubToBroker::SlotAcquire(SlotAcquire {
+        name: name.into(),
+        progress: false,
+    })
 }
 
 fn release(name: &str) -> HubToBroker {
@@ -321,6 +324,160 @@ async fn a_slot_registered_with_a_label_is_ordered_by_the_rules_of_that_label() 
     alex.quiet().await;
     assert!(released(&mut second, "b").await);
     assert_eq!(granted(&mut alex).await.name, "a");
+}
+
+#[tokio::test]
+async fn waiting_and_held_slots_report_their_label_and_priority() {
+    let h = Harness::start(CI_FIRST);
+    let (r, mut agent) = busy_runner(&h).await;
+    let mut alex = h.local_hub("alex").await;
+    added_labelled(&mut alex, "b", "ci").await;
+    alex.send(&acquire("b")).await;
+    assert!(alex.sync().await.is_empty());
+    let view = status_of(
+        agent
+            .read(ReadRequest::Status(StatusFilter::default()))
+            .await,
+    );
+    assert_eq!(view.waiting_slots.len(), 1, "{view:?}");
+    assert_eq!(view.waiting_slots[0].client_label.as_deref(), Some("ci"));
+    assert_eq!(view.waiting_slots[0].priority, Some(50));
+    end_j1(&r).await;
+    assert_eq!(granted(&mut alex).await.name, "b");
+    let view = status_of(
+        agent
+            .read(ReadRequest::Status(StatusFilter::default()))
+            .await,
+    );
+    assert_eq!(view.slots[0].client_label.as_deref(), Some("ci"));
+    assert_eq!(view.slots[0].priority, Some(50));
+    labelled(&mut alex, "b", None).await;
+    let view = status_of(
+        agent
+            .read(ReadRequest::Status(StatusFilter::default()))
+            .await,
+    );
+    assert_eq!(view.slots[0].client_label.as_deref(), Some("ci"));
+    assert_eq!(view.slots[0].priority, Some(50));
+}
+
+fn history_ids(reply: ReadReply) -> Vec<(JobId, JobState)> {
+    match reply {
+        ReadReply::History { jobs, .. } => jobs.into_iter().map(|j| (j.job, j.state)).collect(),
+        other => panic!("expected history, got {other:?}"),
+    }
+}
+
+async fn history_of(c: &mut Conn, kind: Option<RunKind>) -> Vec<(JobId, JobState)> {
+    history_ids(
+        c.read(ReadRequest::History(HistoryFilter {
+            kind,
+            ..HistoryFilter::default()
+        }))
+        .await,
+    )
+}
+
+#[tokio::test]
+async fn a_released_slot_is_a_passed_history_record_that_the_kind_filter_selects() {
+    let h = Harness::start("");
+    let mut hook = h.local_slot("alex").await;
+    added(&mut hook, "ci", 3600).await;
+    hook.send(&acquire("ci")).await;
+    granted(&mut hook).await;
+    h.clock.advance(Duration::from_secs(20));
+    assert!(released(&mut hook, "ci").await);
+    let mut alex = h.local_hub("alex").await;
+    let all = history_of(&mut alex, None).await;
+    assert_eq!(all.len(), 1, "{all:?}");
+    assert!(all[0].0 .0.starts_with("ci (slot @"), "{all:?}");
+    assert_eq!(all[0].1, JobState::Passed);
+    assert_eq!(history_of(&mut alex, Some(RunKind::Slot)).await, all);
+    assert!(history_of(&mut alex, Some(RunKind::Order)).await.is_empty());
+}
+
+#[tokio::test]
+async fn stats_count_the_wait_for_a_slot_as_wait_and_the_hold_as_the_run() {
+    let h = Harness::start("");
+    let (r, _agent) = busy_runner(&h).await;
+    let mut hook = h.local_hub("alex").await;
+    added(&mut hook, "ci", 3600).await;
+    hook.send(&acquire("ci")).await;
+    assert!(hook.sync().await.is_empty());
+    h.clock.advance(Duration::from_secs(5));
+    end_j1(&r).await;
+    granted(&mut hook).await;
+    h.clock.advance(Duration::from_secs(20));
+    assert!(released(&mut hook, "ci").await);
+    let mut alex = h.local_hub("alex").await;
+    let ReadReply::Stats(stats) = alex.read(ReadRequest::Stats(StatsFilter::default())).await
+    else {
+        panic!("stats")
+    };
+    let slot = stats
+        .profiles
+        .iter()
+        .find(|p| p.profile.is_empty())
+        .expect("the slot is counted");
+    assert_eq!(slot.runs, 1, "{stats:?}");
+    assert_eq!(slot.wait_ms.median, Some(5_000), "{slot:?}");
+    assert_eq!(slot.duration_ms.median, Some(20_000), "{slot:?}");
+}
+
+#[tokio::test]
+async fn a_slot_cut_by_its_ttl_is_a_timeout_history_record() {
+    let h = Harness::start("");
+    let mut hook = h.local_slot("alex").await;
+    added(&mut hook, "ci", 60).await;
+    hook.send(&acquire("ci")).await;
+    granted(&mut hook).await;
+    h.clock.advance(Duration::from_secs(90));
+    h.poke().await;
+    let mut alex = h.local_hub("alex").await;
+    let all = history_of(&mut alex, Some(RunKind::Slot)).await;
+    assert_eq!(all.len(), 1, "{all:?}");
+    assert_eq!(all[0].1, JobState::Timeout);
+}
+
+#[tokio::test]
+async fn a_hook_that_asks_is_told_its_place_and_the_holders_and_one_that_does_not_is_not() {
+    let h = Harness::start("");
+    let (r, _agent) = busy_runner(&h).await;
+    let mut asking = h.local_hub("alex").await;
+    added(&mut asking, "a", 3600).await;
+    asking
+        .send(&HubToBroker::SlotAcquire(SlotAcquire {
+            name: "a".into(),
+            progress: true,
+        }))
+        .await;
+    let told = match asking.hub().await {
+        BrokerToHub::SlotWaiting(w) => w,
+        other => panic!("expected slot_waiting, got {other:?}"),
+    };
+    assert_eq!((told.position, told.of), (1, 1), "{told:?}");
+    assert!(
+        told.holders
+            .iter()
+            .any(|t| t.starts_with("job of agent, running")),
+        "{told:?}"
+    );
+    assert!(told.reason.is_some(), "{told:?}");
+    let mut quiet = h.local_hub("alex").await;
+    added(&mut quiet, "b", 3600).await;
+    quiet.send(&acquire("b")).await;
+    assert!(quiet.sync().await.is_empty());
+    end_j1(&r).await;
+    loop {
+        match asking.hub().await {
+            BrokerToHub::SlotWaiting(_) => continue,
+            BrokerToHub::SlotGranted(g) => {
+                assert_eq!(g.name, "a");
+                break;
+            }
+            other => panic!("unexpected {other:?}"),
+        }
+    }
 }
 
 #[tokio::test]
@@ -1338,6 +1495,8 @@ async fn a_held_slot_is_a_running_row() {
             held_since: Timestamp(START),
             held_s: 20,
             ttl_s: 3600,
+            client_label: None,
+            priority: Some(0),
         }]
     );
     let filtered = StatusFilter {

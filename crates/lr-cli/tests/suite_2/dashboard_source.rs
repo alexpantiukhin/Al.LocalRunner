@@ -273,7 +273,16 @@ async fn snapshot_collects_queue_runners_and_history_from_every_broker() {
         .iter()
         .find(|j| j.detail.summary.job.0 == "wait-office")
         .unwrap();
-    assert_eq!(waiting.position, Some(1));
+    let home = snap
+        .jobs
+        .iter()
+        .find(|j| j.detail.summary.job.0 == "wait-home")
+        .unwrap();
+    assert_eq!(
+        (home.position, waiting.position),
+        (Some(1), Some(2)),
+        "the queue is one sequence over all brokers, not one per broker"
+    );
     assert_eq!(
         waiting.detail.wait_reason.as_deref(),
         Some("runner of office busy")
@@ -885,6 +894,8 @@ fn with_slot(inner: Answer) -> Answer {
             held_since: Timestamp(1_700_000_000_000),
             held_s: 360,
             ttl_s: 21600,
+            client_label: None,
+            priority: None,
         }];
         CliReply::Read {
             broker: name,
@@ -949,6 +960,9 @@ fn with_waiting_slot(inner: Answer) -> Answer {
             waiting_s: 90,
             wait_reason: Some("needs 4096 MB, 3584 free".into()),
             wait_code: Some("memory".into()),
+            client_label: None,
+            priority: None,
+            position: None,
         }];
         CliReply::Read {
             broker: name,

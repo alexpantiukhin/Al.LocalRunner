@@ -9,7 +9,9 @@ use std::time::Duration;
 pub const REPOSITORY: &str = "alexpantiukhin/Al.LocalRunner";
 
 const MAX_DOWNLOAD: u64 = 256 * 1024 * 1024;
-const TIMEOUT: Duration = Duration::from_secs(120);
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
+const STALL_TIMEOUT: Duration = Duration::from_secs(60);
+const RETRIES: u32 = 5;
 
 /// Gets a URL as bytes; tests replace it with a map.
 pub trait Fetch: Send + Sync {
@@ -46,41 +48,122 @@ impl Fetch for UreqFetch {
             return Err(format!("{url}: only https downloads are allowed"));
         }
         let agent = ureq::AgentBuilder::new()
-            .timeout(TIMEOUT)
+            .timeout_connect(CONNECT_TIMEOUT)
+            .timeout_read(STALL_TIMEOUT)
             .user_agent("localrunner-upgrade")
             .build();
-        let response = agent.get(url).call().map_err(|e| match e {
-            ureq::Error::Status(code, response) => {
-                let now = std::time::SystemTime::now()
-                    .duration_since(std::time::UNIX_EPOCH)
-                    .map_or(0, |d| d.as_secs());
-                status_error(
-                    url,
-                    code,
-                    |name| response.header(name).map(String::from),
-                    now,
-                )
+        download_resuming(
+            url,
+            RETRIES,
+            |from| {
+                let mut request = agent.get(url);
+                if from > 0 {
+                    request = request.set("Range", &format!("bytes={from}-"));
+                }
+                let response = request.call().map_err(|e| match e {
+                    ureq::Error::Status(code, response) => {
+                        let now = std::time::SystemTime::now()
+                            .duration_since(std::time::UNIX_EPOCH)
+                            .map_or(0, |d| d.as_secs());
+                        status_error(
+                            url,
+                            code,
+                            |name| response.header(name).map(String::from),
+                            now,
+                        )
+                    }
+                    other => format!("{url}: {other}"),
+                })?;
+                let resumed = response.status() == 206;
+                if resumed
+                    && !response
+                        .header("Content-Range")
+                        .is_some_and(|v| v.trim().starts_with(&format!("bytes {from}-")))
+                {
+                    return Err(format!(
+                        "{url}: the server answered another range than bytes={from}-"
+                    ));
+                }
+                let length = response
+                    .header("Content-Length")
+                    .and_then(|v| v.trim().parse::<u64>().ok());
+                Ok(Opened {
+                    reader: Box::new(response.into_reader()),
+                    length,
+                    resumed,
+                })
+            },
+            progress,
+        )
+    }
+}
+
+/// One answer of the server to a request for the body of a URL from some byte on.
+pub struct Opened {
+    /// The body as it comes.
+    pub reader: Box<dyn Read>,
+    /// How many bytes this answer carries, when the server says so.
+    pub length: Option<u64>,
+    /// The server honored the start byte (status 206); otherwise the body starts at byte 0.
+    pub resumed: bool,
+}
+
+/// Reads a body through `open(from)`, which opens the URL from byte `from`. A body that ends
+/// early or a read that fails is not the end: the download continues from the bytes already
+/// held, up to `retries` times, and a server that ignores the start byte restarts it. The
+/// limit on time is on silence (set by the caller on the connection), not on the whole
+/// download, so a slow link that keeps delivering finishes. The final error names
+/// `upgrade --offline ARCHIVE` as the way out.
+pub fn download_resuming(
+    url: &str,
+    retries: u32,
+    mut open: impl FnMut(u64) -> Result<Opened, String>,
+    progress: &mut dyn FnMut(u64, Option<u64>),
+) -> Result<Vec<u8>, String> {
+    let mut body: Vec<u8> = Vec::new();
+    let mut total: Option<u64> = None;
+    let mut failures = 0u32;
+    let mut chunk = vec![0u8; 64 * 1024];
+    loop {
+        let from = body.len() as u64;
+        let attempt = open(from).and_then(|opened| {
+            if from > 0 && !opened.resumed {
+                body.clear();
             }
-            other => format!("{url}: {other}"),
-        })?;
-        let total = response
-            .header("Content-Length")
-            .and_then(|v| v.trim().parse::<u64>().ok());
-        let mut reader = response.into_reader().take(MAX_DOWNLOAD + 1);
-        let mut body = Vec::new();
-        let mut chunk = vec![0u8; 64 * 1024];
-        loop {
-            let n = reader.read(&mut chunk).map_err(|e| format!("{url}: {e}"))?;
-            if n == 0 {
-                break;
+            let base = body.len() as u64;
+            total = opened.length.map(|l| base + l).or(total);
+            let mut reader = opened.reader.take(MAX_DOWNLOAD + 1);
+            loop {
+                let n = reader.read(&mut chunk).map_err(|e| format!("{url}: {e}"))?;
+                if n == 0 {
+                    break;
+                }
+                body.extend_from_slice(&chunk[..n]);
+                progress(body.len() as u64, total);
+                if body.len() as u64 > MAX_DOWNLOAD {
+                    return Err(format!("{url}: larger than {} MB", MAX_DOWNLOAD >> 20));
+                }
             }
-            body.extend_from_slice(&chunk[..n]);
-            progress(body.len() as u64, total);
+            match total {
+                Some(t) if (body.len() as u64) < t => Err(format!(
+                    "{url}: the connection ended after {} of {t} bytes",
+                    body.len()
+                )),
+                _ => Ok(()),
+            }
+        });
+        match attempt {
+            Ok(()) => return Ok(body),
+            Err(e) if e.contains("larger than") => return Err(e),
+            Err(e) => {
+                failures += 1;
+                if failures > retries {
+                    return Err(format!(
+                        "{e}; the download was retried {retries} times: fetch the release archive by hand (`gh release download`) and run `localrunner upgrade --offline ARCHIVE`"
+                    ));
+                }
+            }
         }
-        if body.len() as u64 > MAX_DOWNLOAD {
-            return Err(format!("{url}: larger than {} MB", MAX_DOWNLOAD >> 20));
-        }
-        Ok(body)
     }
 }
 

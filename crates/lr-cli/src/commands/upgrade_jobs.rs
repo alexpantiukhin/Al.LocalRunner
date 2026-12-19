@@ -30,6 +30,12 @@ pub struct Activity {
     pub queued: Vec<String>,
     /// Why the jobs are not known, when they are not.
     pub note: Option<String>,
+    /// The running jobs were read from the runners of this machine or from the brokers that
+    /// answered, so the list of own jobs can be trusted even when `note` names a broker that
+    /// did not answer.
+    pub listing: bool,
+    /// A line per broker that could not be read, with the reason.
+    pub unreadable: Vec<String>,
 }
 
 impl Activity {
@@ -107,6 +113,8 @@ impl Activity {
                 .collect(),
             queued: self.queued.clone(),
             note: self.note.clone(),
+            listing: self.listing,
+            unreadable: self.unreadable.clone(),
         }
     }
 
@@ -192,6 +200,7 @@ pub fn activity_from_runners(reports: &[(String, Option<String>)]) -> Activity {
             "the hub is not running: the running jobs are read from the runners of this machine; waiting orders are not known"
                 .into(),
         ),
+        listing: true,
         ..Activity::default()
     };
     for (name, job) in reports {
@@ -231,12 +240,15 @@ pub async fn activity(layout: &Layout) -> Activity {
     match known_brokers(&client).await {
         Err(e) => out.note = Some(format!("jobs are not known: {e}")),
         Ok(brokers) => {
+            out.listing = true;
             for b in brokers {
                 if !b.available {
                     out.note = Some(format!(
                         "broker {} is unreachable: its jobs are not known",
                         b.name
                     ));
+                    out.unreadable
+                        .push(format!("broker {} is unreachable", b.name));
                     continue;
                 }
                 let (client, name) = (&client, &b.name);
@@ -262,7 +274,10 @@ pub async fn activity(layout: &Layout) -> Activity {
                             out.add(&first);
                         }
                     }
-                    Err(e) => out.note = Some(e),
+                    Err(e) => {
+                        out.unreadable.push(e.clone());
+                        out.note = Some(e);
+                    }
                 }
             }
         }

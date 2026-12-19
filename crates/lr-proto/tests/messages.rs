@@ -506,6 +506,7 @@ fn slot_and_unmanaged_messages_round_trip() {
                 m,
                 BrokerToHub::SlotGranted(_)
                     | BrokerToHub::SlotDenied(_)
+                    | BrokerToHub::SlotWaiting(_)
                     | BrokerToHub::SlotReleased(_)
                     | BrokerToHub::UnmanagedDone(_)
             )
@@ -526,6 +527,7 @@ fn slot_and_unmanaged_messages_round_trip() {
             "unmanaged_label",
             "slot_granted",
             "slot_denied",
+            "slot_waiting",
             "slot_released",
             "unmanaged_done"
         ]

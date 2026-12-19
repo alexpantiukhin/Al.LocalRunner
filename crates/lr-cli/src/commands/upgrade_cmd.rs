@@ -348,20 +348,17 @@ pub fn service_warning(old: Option<&str>, new: &str, command: &str) -> Option<St
 }
 
 /// The exit code of `upgrade` after the broker service step: the code of the upgrade itself
-/// when it failed, then the code of the service update when that failed, and 2 when the
-/// service is still on the old version (the node is not fully updated).
+/// when it failed, then 2 whenever the service is still on the old version (the node is not
+/// fully updated, whatever the step that was to update it returned), then the code of the
+/// service update when that failed.
 pub fn exit_with_service(upgraded: i32, updated: i32, service_old: bool) -> i32 {
     if upgraded != 0 {
         return upgraded;
     }
-    if updated != 0 {
-        return updated;
-    }
     if service_old {
-        2
-    } else {
-        0
+        return 2;
     }
+    updated
 }
 
 /// `upgrade` as the command line runs it: refused as root or administrator unless
@@ -755,10 +752,12 @@ impl Job<'_> {
         }
         let until = tokio::time::Instant::now() + RECONNECT_WITHIN;
         let mut now = Vec::new();
+        let mut read_once = false;
         loop {
             let answer = tokio::time::timeout_at(until, roles.pool_after_restart()).await;
             let late = answer.is_err();
             if let Ok(listed) = answer {
+                read_once |= !listed.is_empty();
                 now = listed;
             }
             let seen: Vec<(String, Reconnected)> = names
@@ -772,6 +771,14 @@ impl Job<'_> {
                 let seen = seen
                     .into_iter()
                     .map(|(n, back)| match back {
+                        Reconnected::No if !read_once => (
+                            n,
+                            Reconnected::Unread(if late {
+                                "the broker did not answer in time".into()
+                            } else {
+                                "the broker listed no runners".into()
+                            }),
+                        ),
                         Reconnected::No => {
                             match super::upgrade_pool::runner_refusal(self.layout, &n) {
                                 Some(why) => (n, Reconnected::Refused(why)),
@@ -923,10 +930,20 @@ impl Job<'_> {
             tokio::time::sleep(RECONNECT_POLL).await;
         };
         if !readable {
-            roles.say_err(
-                "the list of running jobs could not be read from the hub or the broker, so it is not known whether the awaited jobs ended: the hub and the broker keep running, nothing replaced; run `upgrade` again",
-            );
+            let why = roles.unreadable_brokers().await;
+            let why = match why.is_empty() {
+                true => "the hub did not answer".to_string(),
+                false => why.join("; "),
+            };
+            roles.say_err(&format!(
+                "the list of running jobs could not be read ({why}), so it is not known whether the awaited jobs ended: the hub and the broker keep running, the runners start again, nothing replaced; run `upgrade` again"
+            ));
             return false;
+        }
+        for line in roles.unreadable_brokers().await {
+            roles.say_err(&format!(
+                "warn  {line}: its jobs are not counted; the list is built from the brokers that answered"
+            ));
         }
         for job in blocking
             .running_jobs

@@ -215,6 +215,7 @@ fn history_flags_become_the_brokers_filter() {
             cursor: None,
             offset: None,
             mine: false,
+            kind: None,
         }
     );
     let Command::History(own) = parse(&["history"]) else {

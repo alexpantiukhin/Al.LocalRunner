@@ -194,6 +194,40 @@ async fn a_started_order_is_never_asked_back() {
 }
 
 #[tokio::test]
+async fn an_order_that_started_before_a_hub_restart_is_never_asked_back() {
+    let mut rig = Rig::new();
+    rig.join("far").await;
+    rig.join("lan-a").await;
+    let far = rig.broker(
+        "far",
+        Zone::Remote,
+        Script::linux(Zone::Remote).start_now(false),
+    );
+    let lan = rig.broker(
+        "lan-a",
+        Zone::Lan,
+        Script::linux(Zone::Lan).start_now(false),
+    );
+    let hub = rig.start();
+    wait_connected(&[&far, &lan]).await;
+    rig.cli()
+        .await
+        .submit(submit("remote", Some("linux")))
+        .await;
+    until(&lan, "order placed", || lan.orders().len() == 1).await;
+    let job = lan.orders()[0].job.clone();
+    lan.started(&job).await;
+    settle().await;
+    let _hub = rig.restart(hub).await;
+    until(&lan, "reconnected", || lan.hellos() == 2).await;
+    until(&far, "reconnected", || far.hellos() == 2).await;
+    far.set(|s| s.start_now = Some(true));
+    rig.leap(200).await;
+    assert_eq!(lan.withdraws(), 0);
+    assert!(far.orders().is_empty());
+}
+
+#[tokio::test]
 async fn a_broker_that_does_not_say_start_now_is_not_asked_to_give_an_order_back() {
     let mut rig = Rig::new();
     rig.join("far").await;
@@ -245,6 +279,42 @@ async fn an_order_that_stays_is_asked_again_only_after_the_pause() {
     assert_eq!(lan.withdraws(), 1, "the order is left alone for 60 s");
     rig.leap(30).await;
     until(&lan, "asked again", || lan.withdraws() == 2).await;
+}
+
+#[tokio::test]
+async fn a_broker_that_keeps_the_order_is_not_asked_over_and_over() {
+    let mut rig = Rig::new();
+    rig.join("far").await;
+    rig.join("lan-a").await;
+    let far = rig.broker(
+        "far",
+        Zone::Remote,
+        Script::linux(Zone::Remote).start_now(false),
+    );
+    let lan = rig.broker(
+        "lan-a",
+        Zone::Lan,
+        Script::linux(Zone::Lan).start_now(false),
+    );
+    rig.start();
+    wait_connected(&[&far, &lan]).await;
+    rig.cli()
+        .await
+        .submit(submit("remote", Some("linux")))
+        .await;
+    until(&lan, "order placed", || lan.orders().len() == 1).await;
+    settle().await;
+    far.set(|s| s.start_now = Some(true));
+    rig.leap(16).await;
+    until(&lan, "asked back", || lan.withdraws() == 1).await;
+    rig.leap(70).await;
+    until(&lan, "asked again", || lan.withdraws() == 2).await;
+    rig.leap(600).await;
+    assert_eq!(
+        lan.withdraws(),
+        2,
+        "after two answers that keep the order the hub stops asking"
+    );
 }
 
 #[tokio::test]
